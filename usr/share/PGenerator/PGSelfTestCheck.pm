@@ -484,4 +484,81 @@ sub dv_vsif_describe {
  return sprintf("%s %s %s, length 0x%02x, PB4 0x%02x, PB5 0x%02x",uc($o[2]),uc($o[1]),uc($o[0]),$v->{length},$v->{pb4},$v->{pb5});
 }
 
+# Extract the DOVI_OUTPUT_METADATA blob bytes of the first connected HDMI
+# connector from "modetest -a -c" (or "modetest -c") output.
+# Returns:
+#   undef  when no connected HDMI connector or no DOVI_OUTPUT_METADATA property
+#          was found, or the hex payload is malformed;
+#   ""     when the property is present on the connected HDMI connector with an
+#          empty value (no DV metadata blob attached);
+#   bytes  binary blob bytes (struct dovi_output_metadata) when set.
+sub dovi_blob_from_modetest {
+ my ($text)=@_;
+ return undef if(!defined($text) || $text eq "");
+ my ($in_hdmi,$seen_prop,$in_prop,$seen_value,$in_value)=(0,0,0,0,0);
+ my $hex="";
+ foreach my $line (split(/\r?\n/,$text)) {
+  if($line=~/^\d+\s+\d+\s+(connected|disconnected|unknown)\s+(\S+)/) {
+   last if($in_hdmi);
+   $in_hdmi=($1 eq "connected" && $2=~/^HDMI/) ? 1 : 0;
+   next;
+  }
+  next if(!$in_hdmi);
+  if($line=~/^[ \t]+\d+[ \t]+([^:\r\n]+):\s*$/) {
+   last if($in_prop);
+   if($1 eq "DOVI_OUTPUT_METADATA") {
+    $seen_prop=1;
+    $in_prop=1;
+    $in_value=0;
+   }
+   next;
+  }
+  next if(!$in_prop);
+  if($line=~/^[ \t]+value:\s*$/) {
+   $seen_value=1;
+   $in_value=1;
+   next;
+  }
+  if($in_value) {
+   if($line=~/^[ \t]+([0-9a-fA-F]+)\s*$/) {
+    $hex.=$1;
+   } elsif($line=~/\S/) {
+    last;
+   }
+  }
+ }
+ return undef if(!$seen_prop || !$seen_value);
+ return "" if($hex eq "");
+ return undef if(length($hex) % 2 != 0);
+ return pack("H*",$hex);
+}
+
+# Classify Dolby Vision vendor infoframe signalling on a Raspberry Pi 5
+# (BCM2712, where /dev/mem packet RAM is not read) from two hardware/kernel
+# facts:
+#   1. HDMI_RAM_PACKET_CONFIG ($pkt_cfg): global VC4_HDMI_RAM_PACKET_ENABLE
+#      (bit 16, 0x10000) and slot 1 (bit 1, 0x02). When off, no vendor/DV VSIF
+#      is transmitted on the cable.
+#   2. DOVI_OUTPUT_METADATA blob ($dovi_blob, from dovi_blob_from_modetest):
+#      struct dovi_output_metadata (uint32_t oui LE, uint8_t dv_status,
+#      uint8_t dv_interface, ...). On the Pi 5 DV kernel vc4_hdmi writes slot 1
+#      exclusively from this blob.
+# Returns { kind => ..., label => ... } matching pgen_selftest.pl's
+# vendor_infoframe(), without synthetic packet-RAM pb4 bytes.
+sub pi5_vendor_from_state {
+ my ($pkt_cfg,$dovi_blob)=@_;
+ return { kind=>"unreadable", label=>"HDMI registers not readable" } if(!defined($pkt_cfg));
+ my $slot1_on=(($pkt_cfg & 0x10000) && ($pkt_cfg & 0x02)) ? 1 : 0;
+ return { kind=>"none", label=>"none" } if(!$slot1_on);
+ return { kind=>"unreadable", label=>"slot 1 on, DOVI_OUTPUT_METADATA not readable" } if(!defined($dovi_blob));
+ return { kind=>"other", label=>"vendor infoframe (slot 1 on, no DOVI_OUTPUT_METADATA)" } if($dovi_blob eq "");
+ return { kind=>"other", label=>sprintf("truncated DOVI_OUTPUT_METADATA (%d bytes)",length($dovi_blob)) } if(length($dovi_blob) < 6);
+ my ($oui,$dv_status,$dv_if)=unpack("VCC",$dovi_blob);
+ return { kind=>"other", label=>sprintf("DOVI_OUTPUT_METADATA inactive (dv_status=%d)",$dv_status) } if($dv_status != 1);
+ return { kind=>"Dolby VSIF", label=>"Dolby VSIF (connector blob + slot 1 gate)", pi5_blob=>1 } if($oui == 0x00d046 && $dv_if == 1);
+ return { kind=>"Standard DV VSIF", label=>"Standard DV VSIF (connector blob + slot 1 gate)", pi5_blob=>1 } if($oui == 0x000c03 && $dv_if == 0);
+ return { kind=>"Standard DV VSIF", label=>"Standard DV VSIF (Dolby form, connector blob + slot 1 gate)", pi5_blob=>1 } if($oui == 0x00d046 && $dv_if == 0);
+ return { kind=>"other", label=>sprintf("DOVI_OUTPUT_METADATA OUI 0x%06x dv_interface=%d",$oui,$dv_if) };
+}
+
 1;

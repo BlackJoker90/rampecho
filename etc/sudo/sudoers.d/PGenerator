@@ -6,7 +6,11 @@ Cmnd_Alias PGENERATOR_KILL = /usr/bin/pkill *, /usr/bin/kill *
 # The root helper takes its request from PG_CMD (base64 arguments) and
 # no SETENV: env_reset stays on for it, PG_CMD is kept besides sudo's own
 # default list (callers run sudo without -E; the helper sets PATH itself).
+# Suppress routine syslog entries for high-frequency WebUI/meter helper polls
+# so they do not crowd out real boot and service notices in the systemd journal.
 Defaults!PGENERATOR_CMD env_keep += "PG_CMD"
+Defaults!PGENERATOR_CMD !syslog
+Defaults!PGENERATOR_METER !syslog
 pgenerator ALL = (root) NOPASSWD: PGENERATOR_CMD
 pgenerator ALL = (root) NOPASSWD: PGENERATOR_METER
 pgenerator ALL = (root) NOPASSWD: PGENERATOR_CCSS

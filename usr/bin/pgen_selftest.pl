@@ -304,12 +304,34 @@ sub infoframes {
  return { bytes=>\@b, drm=>($drm ne "" ? 1 : 0), count=>scalar(() = $dmesg=~/AVI IF:/g), unread=>$unread };
 }
 
+# DOVI_OUTPUT_METADATA connector blob on the connected HDMI connector,
+# via modetest (atomic cap first, then legacy fallback).
+sub dovi_connector_blob {
+ for my $flags ("-a","") {
+  my $out=`timeout 5 modetest -M vc4 $flags -c 2>/dev/null`;
+  next if($? || !defined($out) || $out eq "");
+  my $blob=PGSelfTestCheck::dovi_blob_from_modetest($out);
+  return $blob if(defined($blob));
+ }
+ return undef;
+}
+
 # The vendor infoframe on the wire (pgen_hdmi_packet reads the packet RAM,
-# as root through PGenerator_cmd.pl).
+# as root through PGenerator_cmd.pl). On a Pi 5 (BCM2712, where /dev/mem
+# packet RAM is not read), verify slot 1 from the hardware packet gate
+# (HDMI_RAM_PACKET_CONFIG bit 16 + bit 1) and, when active, the connected
+# HDMI connector's DOVI_OUTPUT_METADATA blob.
 sub vendor_infoframe {
+ my ($reg)=@_;
  my $line=&sudo_cmd("HDMI_PACKET",1);
- return { kind=>"unreadable", label=>"packet RAM not readable" }
-  if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m);
+ if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m) {
+  if(ref($reg) eq "HASH" && &board_is_pi5()) {
+   my $pkt=$reg->{HDMI_RAM_PACKET_CONFIG};
+   my $slot1_on=(defined($pkt) && ($pkt & 0x10000) && ($pkt & 0x02)) ? 1 : 0;
+   return PGSelfTestCheck::pi5_vendor_from_state($pkt,$slot1_on ? &dovi_connector_blob() : "");
+  }
+  return { kind=>"unreadable", label=>"packet RAM not readable" };
+ }
  my ($on,$type,$ver,$len,@b)=($1,hex($2),hex($3),hex($4),map { hex($_) } split(/:/,$5));
  return { kind=>"none", label=>"none" } if($on ne "1");
  my $label=sprintf("infoframe type 0x%02x",$type);
@@ -372,10 +394,11 @@ sub dv_vsif_form_check {
  return if(($sc->{config}{signal_mode} || "") ne "dv");
  my $transport=(($sc->{config}{dv_transport} || "") eq "standard") ? "standard" : "lldv";
  my $want_kind=($transport eq "standard") ? "Standard DV VSIF" : "Dolby VSIF";
- return if(($vsif->{kind} || "") ne $want_kind || !defined($vsif->{pb4}));
- my $got=PGSelfTestCheck::dv_vsif_describe($vsif);
+ return if(($vsif->{kind} || "") ne $want_kind || (!defined($vsif->{pb4}) && !$vsif->{pi5_blob}));
+ my $has_wire_bytes=defined($vsif->{pb4}) ? 1 : 0;
+ my $got=$has_wire_bytes ? PGSelfTestCheck::dv_vsif_describe($vsif) : "";
  if(ref($conf) ne "HASH" || !%$conf) {
-  add_check($entry,"Dolby Vision VSIF form","form from the conf","not verified (conf not readable), read $got",0,1);
+  add_check($entry,"Dolby Vision VSIF form","form from the conf","not verified (conf not readable)".($got ne "" ? ", read $got" : ""),0,1);
   $entry->{unverified}=1;
   return;
  }
@@ -395,6 +418,15 @@ sub dv_vsif_form_check {
   }
  }
  my $want=PGSelfTestCheck::dv_vsif_expect($transport,$conf->{dv_vsif_form},$conf->{dv_ll_bt2020},1);
+ if(!$has_wire_bytes) {
+  # Pi 5 connector blob + slot 1 gate prove DV signalling is active for the
+  # requested transport, but the packed wire bytes (checksum, length, PB4..27)
+  # are not read from packet RAM: keep the wire-form check honestly unverified.
+  add_check($entry,"Dolby Vision VSIF form",$want->{form}.": ".PGSelfTestCheck::dv_vsif_describe($want).", PB6 and up 0",
+            "not verified (packet RAM not readable; connector blob + slot 1 gate active)",0,1);
+  $entry->{unverified}=1;
+  return;
+ }
  my $needs_patch=(($want->{form} // "") !~ /kernel/) ? 1 : 0;
  if($needs_patch && !defined $module_forms) {
   add_check($entry,"Dolby Vision VSIF form","form from the conf","not verified (vc4 module version not readable), read $got",0,1);
@@ -850,7 +882,7 @@ for(my $n=0;$n<@scenarios;$n++) {
  # (OUI 00:0C:03) with the DV length 0x18 or, for a v1-12 / v2 VSVDB with
  # the patched vc4.ko, by the Dolby VSIF without Low_Latency (PB4 0x02).
  # Outside DV neither may be sent.
- my $vsif=&vendor_infoframe();
+ my $vsif=&vendor_infoframe(\%reg);
  my $dv_kind=$vsif->{kind};
  my $want_dv=(($sc->{config}{signal_mode} || "") eq "dv") ? ((($sc->{config}{dv_transport} || "") eq "standard") ? "Standard DV VSIF" : "Dolby VSIF") : "none";
  if($dv_kind eq "unreadable") {
