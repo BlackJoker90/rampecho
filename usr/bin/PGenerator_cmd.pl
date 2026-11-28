@@ -189,8 +189,52 @@ sub pgen_system_quiet(@) {
  return $? >> 8;
 }
 
+BEGIN {
+ $pgen_systemd_dir="/run/systemd/system";
+ $pgen_self_cgroup="/proc/self/cgroup";
+ @pgen_systemd_unit_dirs=("/etc/systemd/system","/lib/systemd/system","/usr/lib/systemd/system","/run/systemd/generator.late");
+}
+
+sub pgen_systemd_unit_exists(@) {
+ my $service=shift;
+ return 0 if(!defined $service || $service eq "");
+ my $unit=($service=~/\.service$/) ? $service : "$service.service";
+ foreach my $dir (@pgen_systemd_unit_dirs) {
+  return 1 if(defined $dir && $dir ne "" && -e "$dir/$unit");
+ }
+ return 0;
+}
+
+# True when this helper runs inside rcPGenerator.service during boot.
+# On the Pi 5 Bookworm image, rcPGenerator.service has Before=network-pre.target
+# while hostapd.service and dnsmasq.service have After=network.target (which
+# waits on network-pre.target). A synchronous systemctl start/restart from
+# inside rcPGenerator.service therefore deadlocks until timeout kills the call.
+sub pgen_in_rc_boot_service () {
+ return 0 if(!defined $pgen_self_cgroup || $pgen_self_cgroup eq "");
+ open(my $fh,"<",$pgen_self_cgroup) or return 0;
+ my $in_rc=0;
+ while(my $line=<$fh>) {
+  if($line=~m{(?:^|/)rcPGenerator\.service(?:\s|$)}) {
+   $in_rc=1;
+   last;
+  }
+ }
+ close($fh);
+ return $in_rc;
+}
+
 sub pgen_service_action(@) {
  my ($init,$service,$verb)=@_;
+ my $systemd_running=(defined $pgen_systemd_dir && $pgen_systemd_dir ne "" && -d $pgen_systemd_dir
+                      && defined $systemctl && &pgen_cmd_exists($systemctl)) ? 1 : 0;
+ my $use_systemctl=($systemd_running && defined $service && $service ne ""
+                    && (&pgen_systemd_unit_exists($service) || !defined $init || $init eq "" || !-x $init)) ? 1 : 0;
+ if($use_systemctl) {
+  my @args;
+  push(@args,"--no-block") if(&pgen_in_rc_boot_service() && defined $verb && $verb=~/^(?:start|restart|reload)$/);
+  return &pgen_system_quiet($systemctl,@args,$verb,$service);
+ }
  if(defined $init && $init ne "" && -x $init) {
   return &pgen_system_quiet($init,$verb);
  }
@@ -238,10 +282,9 @@ sub pgen_service_active(@) {
 sub pgen_service_exists(@) {
  my $service=shift;
  return 0 if(!defined $service || $service eq "");
- my $unit=($service=~/\.service$/) ? $service : "$service.service";
  my $init=$service;
  $init=~s/\.service$//;
- return 1 if(-e "/etc/systemd/system/$unit" || -e "/lib/systemd/system/$unit");
+ return 1 if(&pgen_systemd_unit_exists($service));
  return 1 if(-x "/etc/init.d/$init");
  return 0;
 }
@@ -663,7 +706,10 @@ sub wifi_ap_prepare_interface(@) {
    &pgen_system_quiet($iw,"dev",$base_interface,"interface","add","ap0","type","__ap");
    $ap_info=&pgen_capture($iw,"dev","ap0","info");
   }
-  $ap_interface="ap0" if($ap_info ne "");
+  if($ap_info ne "") {
+   $ap_interface="ap0";
+   &pgen_system_quiet($iw,"dev",$ap_interface,"set","power_save","off");
+  }
  }
  $ap_interface=$base_interface if($ap_interface eq "");
  &pgen_system_quiet($ip,"link","set",$ap_interface,"up") if(defined $ip && &pgen_cmd_exists($ip));
