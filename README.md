@@ -5,11 +5,11 @@
   </picture>
 </p>
 
-<h3 align="center">The Raspberry Pi 4 pattern generator that proves its codes on the HDMI cable: bit-exact, Dolby Vision aware, driven from your TV remote</h3>
+<h3 align="center">The Raspberry Pi 4 &amp; Pi 5 pattern generator that proves its codes on the HDMI cable: bit-exact, Dolby Vision aware, driven from your TV remote</h3>
 
 <p align="center">
   <a href="https://github.com/BlackJoker90/rampecho/releases/latest"><img src="https://img.shields.io/github/v/release/BlackJoker90/rampecho?style=for-the-badge&color=5b7fff&label=release" alt="Latest release"/></a>
-  <img src="https://img.shields.io/badge/Raspberry%20Pi-4-c51a4a?style=for-the-badge&logo=raspberrypi&logoColor=white" alt="Raspberry Pi 4"/>
+  <img src="https://img.shields.io/badge/Raspberry%20Pi-4%20%26%205-c51a4a?style=for-the-badge&logo=raspberrypi&logoColor=white" alt="Raspberry Pi 4 &amp; 5"/>
   <img src="https://img.shields.io/badge/SDR%20%C2%B7%20HDR10%20%C2%B7%20HLG%20%C2%B7%20Dolby%20Vision-1f2433?style=for-the-badge" alt="SDR, HDR10, HLG, Dolby Vision"/>
   <a href="COPYING"><img src="https://img.shields.io/badge/license-GPLv3-3b4252?style=for-the-badge" alt="GPLv3"/></a>
 </p>
@@ -110,7 +110,7 @@ Low Latency DV renders at **12-bit** and really switches the TV into DV, with pa
 <summary>More detail</summary>
 
 - Standard DV always uses the 8-bit tunnel the TV expects, on an **8-bit link** whatever bit depth is set: a 10-bit depth asked for by Calman or the API stays the setting for the signal after DV but is not put on the link (as PiTPG does), so it is no longer refused at 4K60.
-- Tunnel codes: outside a PiTPG session the renderer computes PGenerator 1.6's tunnel (its matrix, its 8-bit grid, its packing), but exactly, in integer arithmetic on the GPU. A CPU model of 1.6's float32 shader puts one Cb or Cr code on the wrong side of .5 for 4601 of the 16.7 million 8-bit colours (BT.2020; 4151 in BT.709; 4525 and 4042 with fused multiply-add); rampecho sends the exactly rounded code for every colour. How 1.6 itself rounds on the Pi's GPU has not been read back. Code 0 gives Y 0, 255 gives Y 4080, and 10- or 12-bit patches land on 1.6's 8-bit grid (1.6 takes the integer part of code / max × 256), their top code (1023, 4095) on step 256 (a grey reads Y 4080). The WebUI's meter series, and every patch the WebUI sends, put their Standard Dolby Vision codes on that grid whenever the cable carries this tunnel (the Patch Companion gets the same codes), so a run or a read records the code the cable carries (a run recorded off the grid keeps its codes when it is shown again), and a grey's target follows that code, as in SDR (a colour's target stays its reference colour, as at 8 bits in SDR; a custom greyscale profile keeps its targets). The experimental Pi 5 renderer flavour has the same tunnel shaders, byte for byte (in a PiTPG session its picture shader is still its own); its tunnel has not yet been read back on a Pi 5. Two faults of 1.6's picture path (DRAW=IMAGE) are fixed: the GPU hands 8-bit texels over as 16-bit floats, which made 240–254 one code too high, and every odd pixel carried its right neighbour's luma. All of it read back at the Pi's HDMI output: every one of the 8752 colours that model rounds wrongly, in both containers. A PiTPG client gets PiTPG 2.0.3's arithmetic instead: exactly rounded, the patch depth kept, clamped to 16–4079 in a limited signal (0–4095 with a Full patch scale).
+- Tunnel codes: outside a PiTPG session the renderer computes PGenerator 1.6's tunnel (its matrix, its 8-bit grid, its packing), but exactly, in integer arithmetic on the GPU. A CPU model of 1.6's float32 shader puts one Cb or Cr code on the wrong side of .5 for 4601 of the 16.7 million 8-bit colours (BT.2020; 4151 in BT.709; 4525 and 4042 with fused multiply-add); rampecho sends the exactly rounded code for every colour. How 1.6 itself rounds on the Pi's GPU has not been read back. Code 0 gives Y 0, 255 gives Y 4080, and 10- or 12-bit patches land on 1.6's 8-bit grid (1.6 takes the integer part of code / max × 256), their top code (1023, 4095) on step 256 (a grey reads Y 4080). The WebUI's meter series, and every patch the WebUI sends, put their Standard Dolby Vision codes on that grid whenever the cable carries this tunnel (the Patch Companion gets the same codes), so a run or a read records the code the cable carries (a run recorded off the grid keeps its codes when it is shown again), and a grey's target follows that code, as in SDR (a colour's target stays its reference colour, as at 8 bits in SDR; a custom greyscale profile keeps its targets). The Pi 5 renderer shares the same tunnel shaders byte for byte (in a PiTPG session its picture shader is still its own); Standard DV and LLDV pixel codes, Default AVI colorimetry (`C=0` in Standard DV), and connector DV signalling have been verified on a Raspberry Pi 5 via the Signal Self-Test. Two faults of 1.6's picture path (DRAW=IMAGE) are fixed: the GPU hands 8-bit texels over as 16-bit floats, which made 240–254 one code too high, and every odd pixel carried its right neighbour's luma. All of it read back at the Pi's HDMI output: every one of the 8752 colours that model rounds wrongly, in both containers. A PiTPG client gets PiTPG 2.0.3's arithmetic instead: exactly rounded, the patch depth kept, clamped to 16–4079 in a limited signal (0–4095 with a Full patch scale).
 - Its AVI infoframe names the timing's own VIC instead of a fixed 1080p60 (CTA-861).
 - Leaving DV signals "DV off" properly.
 - A request that names only the new mode (the API) gets back the SDR colorimetry and, when DV was switched on in the WebUI or over the API, the format, range and depth from before it (a 12-bit depth comes back as 8-bit, and a format or depth the output does not carry at the mode it is in now is left out, which the reply says; after a Dolby Vision that Calman or a port 85 client switched on, the range alone); the page loads the new mode's recommended settings into the form, where you can change them before applying.
@@ -172,7 +172,7 @@ One button in **Output** runs thirteen signal modes (SDR RGB Limited/Full and YC
 - In each mode it draws known codes (greys, colours checked against the BT.709/BT.2020 Y'CbCr formulas, 8-bit and 12-bit source codes), **reads back what the Pi scans out** and checks the link depth and the AVI infoframe: format, range, colorimetry and the VIC of the running mode.
 - It also reads the infoframes from the HDMI packet RAM: HDR metadata only in HDR (the SDR mode straight after HDR10 proves the HDR infoframe is switched off again; without an HDR infoframe read right before it, it is not run), field by field against your settings (ST 2084 primaries and luminances; HLG without mastering data), and in Dolby Vision the infoframe the display switches on (the Dolby VSIF with low latency for Low Latency; for Standard the HDMI 1.4b VSIF or the Dolby VSIF without low latency).
 - Your signal settings come back afterwards; a quick check covers five modes (SDR, HDR10 in 4:2:2 and 4:4:4, and back to SDR) in about a minute; at 4K50/60, where the 10-bit RGB and 4:4:4 modes do not fit the link, HDR10 4:2:2 and back to SDR still run.
-- A mode it cannot read back is marked **Not provable** with the reason, not failed: the scanout or the HDMI registers could not be read, or the kernel does not log the AVI infoframe (the Pi 5's driver). A run in which no mode could be proven ends as **No mode could be fully verified** instead of a pass. What it reads but does not match, a framebuffer it cannot decode included, still fails.
+- A mode it cannot read back is marked **Not provable** with the reason, not failed: the scanout or the HDMI registers could not be read, or the kernel does not expose the AVI infoframe (on Pi 5, AVI and HDR infoframes are read via `debugfs` and Dolby Vision signalling via the HDMI slot 1 packet gate plus `DOVI_OUTPUT_METADATA`, while raw packed VSIF wire bytes stay honestly marked `not verified` because Pi 5 does not expose HDMI packet RAM directly). A run in which no mode could be proven ends as **No mode could be fully verified** instead of a pass. What it reads but does not match, a framebuffer it cannot decode included, still fails.
 - **Download Logs** includes the last self-test result, its output and a fresh scanout probe, so a failed or unverified run can be explained from the report.
 
 </details>
@@ -445,15 +445,18 @@ rampecho: **off by default** (Settings → Network Access); patterns and signal 
 
 ### 💾 New install: flash the image
 
-1. Download the newest release that has image parts, from [Releases](https://github.com/BlackJoker90/rampecho/releases) (`PGenerator_Plus_vX.Y.Z_pi4.img.xz.001` and `.002`).
-   Image releases are rare by design. Most releases are OTA-only, so grab the latest image and update from there.
-2. Join the parts and flash:
-   - **Windows:** open `.001` with [7-Zip](https://www.7-zip.org/) to get the `.img`, then flash it with [Balena Etcher](https://etcher.balena.io/) or [Rufus](https://rufus.ie/).
-   - **macOS / Linux:** `cat PGenerator_Plus_*_pi4.img.xz.0* > pgen.img.xz`, then flash `pgen.img.xz` with [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Imager reads `.xz` directly.
-   - Use a microSD card or USB stick of at least 8 GB.
-3. Boot the Pi and connect to it, using one of the methods below.
+Pi 4 and Pi 5 use separate images — do not flash a Pi 4 image onto a Pi 5 or vice versa.
+
+1. Download the matching image from [Releases](https://github.com/BlackJoker90/rampecho/releases):
+   - **Raspberry Pi 4 / Pi 400:** the newest release with split Pi 4 image parts (`PGenerator_Plus_vX.Y.Z_pi4.img.xz.001` and `.002`). Image releases are rare by design — grab the latest image and OTA-update from there.
+   - **Raspberry Pi 5:** the Pi 5 `.img.xz` release (`rampecho_vX.Y.Z_pi5_bookworm_armhf_EXPERIMENTAL.img.xz`, single file — no splitting/joining needed).
+2. Flash to a microSD card or USB stick of at least 8 GB:
+   - **Pi 4 (Windows):** open `.001` with [7-Zip](https://www.7-zip.org/) to get the `.img`, then flash it with [Balena Etcher](https://etcher.balena.io/) or [Rufus](https://rufus.ie/).
+   - **Pi 4 (macOS / Linux):** `cat PGenerator_Plus_*_pi4.img.xz.0* > pgen.img.xz`, then flash `pgen.img.xz` with [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
+   - **Pi 5:** flash the `.img.xz` directly with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (**Use custom**, skip OS customisation). Imager reads `.xz` directly.
+3. Boot the Pi (connect HDMI to **HDMI0**, next to USB-C) and connect to it, using one of the methods below.
 4. Open **`http://rampecho.local`** (or the Pi's IP address). `http://pgenerator.local` still works and forwards to `rampecho.local`.
-5. Go to **System → Software Update → Check for Updates** to move to the newest OTA release.
+5. On Pi 4 (and on Pi 5 once Pi 5 OTA tarballs are published for newer releases), go to **System → Software Update → Check for Updates** to move to the newest OTA release.
 
 <details>
 <summary><b>Connection methods (Bluetooth PAN, Wi-Fi AP, Ethernet)</b></summary>
@@ -505,7 +508,7 @@ From then on the Pi follows this fork's releases. The update source is `usr/shar
 
 ## 🎨 What rampecho does
 
-rampecho is a free, open-source display calibration suite for the Raspberry Pi 4, built around a precision HDMI test pattern generator. It produces SDR, HDR10, HLG and Dolby Vision patterns. The calibration software on your laptop drives it over TCP/IP, or it runs closed-loop SDR and HDR workflows on the Pi itself with a USB colorimeter.
+rampecho is a free, open-source display calibration suite for the Raspberry Pi 4 and Raspberry Pi 5, built around a precision HDMI test pattern generator. It produces SDR, HDR10, HLG and Dolby Vision patterns. The calibration software on your laptop drives it over TCP/IP, or it runs closed-loop SDR and HDR workflows on the Pi itself with a USB colorimeter.
 
 - **Precision HDMI patterns:** full-screen patches, windows, APL backgrounds, custom RGB triplets and patch sizes, drawn through DRM/KMS.
 - **HDR and Dolby Vision:** HDR10 (ST.2084 PQ with mastering metadata), HLG, standard and Low Latency Dolby Vision. AVI, DRM and DOVI infoframes are set correctly, and capabilities are detected from the EDID.
@@ -912,8 +915,8 @@ PGenerator 1.6 treats this as a normal `GETSTATUS`. rampecho also shows the sani
 
 ### 🍓 Hardware
 
-- **Raspberry Pi 4** (or Pi 400). This is required for HDR10/DV and the KMS driver. Other Pi models are not supported.
-- HDMI connection to the display
+- **Raspberry Pi 4** (or Pi 400) and **Raspberry Pi 5** (each with its own image under [Releases](https://github.com/BlackJoker90/rampecho/releases)). Required for HDR10/Dolby Vision and the KMS driver; older Pi models are not supported.
+- HDMI connection to the display (use **HDMI0**, next to USB-C)
 - Network: Ethernet, Wi-Fi, Bluetooth or the Wi-Fi AP
 
 <details>
