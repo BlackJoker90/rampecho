@@ -13229,29 +13229,26 @@ sub webui_signal_compare_request (@) {
  return \%c;
 }
 
-# The Dolby Vision vendor frame the connected display's Dolby Vision block
-# asks for (PGEdidDolby::dolby_vsif_form, the self-test's rule), into
-# $creq for signal_wire_compare. Nothing (no frame verdict) unless the EDID
-# was read whole, base block and every extension it announces: a missing
-# extension is not "the display has no Dolby Vision block".
+# The Dolby Vision vendor frame expected on the cable, into $creq for
+# signal_wire_compare: PGenerator 1.6's (PGEdidDolby::dolby_vsif_form, no
+# override since 2026-11-25, whatever the display's Dolby Vision block
+# says; the expectation of the self-test's "Dolby Vision VSIF override"
+# row), so the display's EDID is not read.
 # dv_vsif_module: 1/0 the loaded vc4.ko can/cannot send the form, undef
 # when its version is not readable.
 sub webui_signal_dv_vsif_expect (@) {
  my ($creq,$driving)=@_;
  require PGEdidDolby;
  require PGSelfTestCheck;
- my ($ecaps,$dv,$eport,$raw)=eval { &signal_display_caps() };
- # The EDID of the connector the renderer drives, the one whose frame was
- # read: a port that changed since (or an unknown one) judges nothing.
- # Without an expectation the reason goes with the request (the page says
- # why the frame was not compared).
+ my ($eport)=eval { &signal_connected_port() };
+ # The frame is read from the connected port: only when that is the one
+ # the renderer drives is it this renderer's (an unknown port judges
+ # nothing). Without an expectation the reason goes with the request (the
+ # page says why the frame was not compared).
  $creq->{dv_vsif_unknown}="port";
  return if(!defined($driving) || $driving eq "" || !defined($eport) || $eport ne $driving);
- $creq->{dv_vsif_unknown}="edid";
- return if(ref($ecaps) ne "HASH" || !$ecaps->{known} || !defined($raw) || length($raw) < 128);
- return if(length($raw) < 128*(1+ord(substr($raw,126,1))));
  delete $creq->{dv_vsif_unknown};
- my ($form,$bt2020)=PGEdidDolby::dolby_vsif_form($dv);
+ my ($form,$bt2020)=PGEdidDolby::dolby_vsif_form();
  $creq->{dv_vsif_expect}=PGSelfTestCheck::dv_vsif_expect($creq->{dv_transport},$form,$bt2020,1);
  my $v;
  if(open(my $fh,"<",$webui_vc4_srcversion_file)) { $v=<$fh>; close($fh); }
@@ -13300,11 +13297,11 @@ sub webui_signal_json (@) {
  # the frames and the link registers belong to different connectors.
  my $elsewhere=($link && $run && $port_before ne "" && $driving ne "" && $driving ne $port_before) ? 1 : 0;
  my $creq=($link && $run && !$elsewhere) ? &webui_signal_compare_request($req,$run) : undef;
- # The display's Dolby Vision block is an input too: read before the
- # renderer is checked again.
+ # The expected Dolby Vision frame and the vc4 version are inputs too: read
+ # before the renderer is checked again.
  &webui_signal_dv_vsif_expect($creq,$driving) if($creq && $creq->{signal_mode} eq "dv");
- # The EDID read from another port than the one the renderer drives: the
- # display moved, nothing of this reading is compared.
+ # The connected port read there is another one than the renderer drives:
+ # the display moved, nothing of this reading is compared.
  $creq=undef if($creq && ($creq->{dv_vsif_unknown} || "") eq "port" && $driving ne "");
  # And the ports again after the last read: a display that moved or was
  # unplugged while the cable was read leaves no verdict (the port block
@@ -13351,7 +13348,7 @@ sub webui_signal_json (@) {
  my $mode=PGSignalCheck::signal_mode_label($label_req);
  my $wire=PGSignalCheck::signal_wire_label($w,$mode,$label_req);
  my $parts=PGSignalCheck::signal_wire_parts($w,$mode,$label_req);
- # A Dolby Vision frame in another form than the display's block asks for:
+ # A Dolby Vision frame in another form than the expected (1.6's) one:
  # the label names the form, so "sent" does not read like the setting.
  if($cmp->{dv_form} && $parts && $parts->{signal} ne "") {
   $wire=~s/\Q$parts->{signal}\E$/$parts->{signal} ($cmp->{dv_form})/;
@@ -16368,8 +16365,8 @@ sub webui_rgb_limited_passthrough (@) {
  return ($v=~/RQ3V1/) ? 1 : 0;
 }
 
-# vc4 that sends the Dolby Vision VSIF in the form the display's VSVDB asks
-# for, PB5 0x10 included (patch_vc4_dv_vsif.py, srcversion ...RQ3V1SPDVICHMVS).
+# vc4 that can send the Dolby Vision VSIF forms a dv_vsif_form override
+# names, PB5 0x10 included (patch_vc4_dv_vsif.py, srcversion ...RQ3V1SPDVICHMVS).
 sub webui_vc4_dv_vsif_forms (@) {
  open(my $fh,"<",$webui_vc4_srcversion_file) or return 0;
  my $v=<$fh> // "";

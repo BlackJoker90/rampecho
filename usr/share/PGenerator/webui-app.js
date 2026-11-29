@@ -2627,7 +2627,7 @@ function pgSignalTipText(){
  // frame (wire.dv null) leaves the signal text empty: not a condition here.
  const wf=w&&w.sending&&w.wire;
  if(wf&&wf.compared&&String(wf.compared.signal_mode||'')==='dv'&&!(wf.fields||{}).signal)
-  lines.push(wf.dv===null?'Dolby Vision frame: not compared yet (read a few seconds after a mode change)':wf.dv_unknown==='port'?'Dolby Vision frame: not compared (the port the output drives could not be read)':'Dolby Vision frame: not compared (the display’s EDID was not read whole)');
+  lines.push(wf.dv===null?'Dolby Vision frame: not compared yet (read a few seconds after a mode change)':wf.dv_unknown==='port'?'Dolby Vision frame: not compared (the port the output drives could not be read)':'Dolby Vision frame: not compared');
  const adj=pgSignalAdjustmentsShown();
  if(adj.length) lines.push('Adjusted: '+adj.join(' '));
  const r=pgSignalState&&pgSignalState.refused;
@@ -2881,8 +2881,7 @@ function pgRenderFieldWire(){
    :(key==='depth'||key==='range')&&fields.format==='differs'&&!fields[key]?'not compared: the format sent differs from the setting'
    :fields[key]||!sameAs(deps)?'not compared: the output runs with other settings than the ones shown here (being applied, or set by a calibration program)'
    :key==='signal'&&wire.dv===null?'not compared yet: the Dolby Vision vendor frame is read a few seconds after a mode change'
-   :key==='signal'&&dv&&wire.dv_unknown==='port'?'not compared: the port the output drives could not be read, so the display whose Dolby Vision block applies is not known'
-   :key==='signal'&&dv?'not compared: the display’s EDID was not read whole, so the Dolby Vision frame its block asks for is not known'
+   :key==='signal'&&dv&&wire.dv_unknown==='port'?'not compared: the port the output drives could not be read, so the vendor frame read may belong to the other port'
    :key==='range'&&String(saved.rgb_quant_range??'0')==='0'?'not compared: Default range, and the renderer has not recorded what it resolved Default to'
    :'not compared with this setting';
   pgFieldWireSet(el,'read','Sent: '+v,'Read inside the Pi from its HDMI output, '+why+'.'+oldTitle);

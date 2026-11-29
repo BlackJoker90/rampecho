@@ -347,8 +347,8 @@ sub signal_check {
 # same rules as the self-test: "standard" = HDMI 1.4b VSIF (OUI 00:0c:03)
 # of length 0x18, the one the Pi sends for standard Dolby Vision, or the
 # Dolby VSIF (OUI 00:d0:46, length 0x1b) with Dolby_Vision_Signal and
-# without Low_Latency (PB4 0x02, the patched vc4.ko for a v1-12 / v2
-# VSVDB as pitpgd dv_vsif_build); "lldv" =
+# without Low_Latency (PB4 0x02, the patched vc4.ko with a dv_vsif_form 2
+# override, pitpgd dv_vsif_build's form); "lldv" =
 # Dolby VSIF (OUI 00:d0:46, length 0x1b) with Dolby_Vision_Signal and
 # Low_Latency set (PB4 bits 1 and 0); "" = no Dolby Vision signal (slot
 # off or another vendor frame); undef = not readable.
@@ -393,10 +393,10 @@ sub signal_vsif_form_name {
  return $n;
 }
 
-# The Dolby Vision vendor frame on the cable against the one the display's
-# Dolby Vision block asks for ($want: PGSelfTestCheck::dv_vsif_expect with
-# the form PGEdidDolby::dolby_vsif_form reads from the block, the same rule
-# as the self-test's "Dolby Vision VSIF form" check): the whole payload,
+# The Dolby Vision vendor frame on the cable against the expected one
+# ($want: PGSelfTestCheck::dv_vsif_expect with PGEdidDolby::dolby_vsif_form,
+# PGenerator 1.6's form, the expectation of the self-test's "Dolby Vision
+# VSIF override" row): the whole payload,
 # PB6 and up 0. Returns "" when they match, else the sentence for the field.
 # $module_forms 0: the loaded vc4.ko cannot send the form (no VSIF patch);
 # undef: its version was not read (nothing said about it).
@@ -505,7 +505,7 @@ sub signal_wire_adjustments {
 # for each field the cable was compared on, {adjustments=>[[field,text]]}
 # for each difference. A field that was not compared gets no mark either
 # way (4:2:2 depth, YCbCr range, format and depth under Dolby Vision, the
-# Dolby Vision frame without the display's block). dv_form: the name of
+# Dolby Vision frame without an expected one). dv_form: the name of
 # the Dolby Vision frame on the cable when its form differs (for the label).
 sub signal_wire_compare {
  my ($req,$w)=@_;
@@ -519,10 +519,10 @@ sub signal_wire_compare {
    $checked{signal}=1;
    push(@adj,[signal=>signal_hdr_label($req)." setting is sent ".($w->{dv} eq "" ? "without Dolby Vision signalling." : "with ".($mode eq "dv" ? "the $DV_WIRE_NAME{$w->{dv}} signal." : "Dolby Vision signalling."))]);
   } elsif($mode eq "dv" && ref($req->{dv_vsif_expect}) eq "HASH" && ref($w->{dv_frame}) eq "HASH") {
-   # The right transport: then the whole frame against the one the
-   # display's Dolby Vision block asks for (dv_vsif_expect from the caller).
-   # Without it (the display's EDID not read whole) the frame is not
-   # compared: the transport alone does not make it the right one.
+   # The right transport: then the whole frame against the expected one
+   # (dv_vsif_expect from the caller). Without it (the port the renderer
+   # drives not known) the frame is not compared: the transport alone does
+   # not make it the right one.
    $checked{signal}=1;
    my $d=signal_dv_vsif_form_difference($w->{dv_frame},$req->{dv_vsif_expect},$req->{dv_vsif_module});
    if($d ne "") {
