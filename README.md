@@ -38,7 +38,7 @@ What no other PGenerator build does today. The comparison basis is the latest up
 
 ### 🔬 Codes proven on the cable
 
-The Pi reads back its own scanout. The built-in **Signal Self-Test** draws known codes in thirteen signal modes and checks the pixels, the link depth, the AVI infoframe (format, range, colorimetry, VIC), the HDR metadata field by field and the Dolby Vision infoframe, in the form the display's Dolby block asks for. 10-bit codes stay 10-bit, and **RGB Limited goes out without the kernel's compression** (patched vc4). A full 0–1023 sweep comes back exact.
+The Pi reads back its own scanout. The built-in **Signal Self-Test** draws known codes in thirteen signal modes and checks the pixels, the link depth, the AVI infoframe (format, range, colorimetry, VIC), the HDR metadata field by field and the Dolby Vision infoframe, in PGenerator 1.6's form with no override left in the configuration. 10-bit codes stay 10-bit, and **RGB Limited goes out without the kernel's compression** (patched vc4). A full 0–1023 sweep comes back exact.
 
 ### 🕶️ A silent source: no SPD InfoFrame
 
@@ -218,7 +218,7 @@ Signal Mode, Bit Depth, Color Format and Range each have a **Sent** line: what t
 <details>
 <summary>More detail</summary>
 
-- In Dolby Vision the Signal Mode field compares the whole vendor infoframe with the one the display's Dolby Vision block asks for, by the Signal Self-Test's rule, and names the form when another one goes out.
+- In Dolby Vision the Signal Mode field compares the whole vendor infoframe with PGenerator 1.6's form, by the Signal Self-Test's rule, and names the form when another one goes out.
 - A field that is not compared (the 12-bit container of 4:2:2, the range of YCbCr, a new output before its first picture) or was compared against other settings (Calman changed them) shows the value without a verdict.
 - It proves what the Pi sends, not what the display receives.
 - Hover over the signal or the calibration program in the header for the same.
@@ -261,10 +261,10 @@ rampecho: **never sent**: removed in the vc4 driver (Pi 4)
 ### 🔬 Proving and checking the signal
 
 **What goes out on the cable**<br/>
-New in rampecho: **shown in each setting field**, checked against the setting, quiet adjustments named (e.g. 12-bit sent as 10-bit); in Dolby Vision the vendor infoframe against the display's Dolby block
+New in rampecho: **shown in each setting field**, checked against the setting, quiet adjustments named (e.g. 12-bit sent as 10-bit); in Dolby Vision the vendor infoframe against PGenerator 1.6's form
 
 **Self-test of the HDMI output**<br/>
-New in rampecho: **built in**: scanout readback, link depth, AVI (colorimetry, VIC), HDR metadata fields and Dolby Vision infoframes per mode (form checked against the display's Dolby block), HLG included
+New in rampecho: **built in**: scanout readback, link depth, AVI (colorimetry, VIC), HDR metadata fields and Dolby Vision infoframes per mode (form checked against PGenerator 1.6's, no leftover override), HLG included
 
 **HDMI link readout**<br/>
 New in rampecho: measured link depth and clock
@@ -301,7 +301,7 @@ rampecho: **the VIC of the timing on the cable** (e.g. 1080p24 → 32, 2160p24 �
 
 **Dolby Vision vendor infoframe**<br/>
 Original: Standard and Low Latency always in the HDMI 1.4b form with HDMI_VIC 1 (4K30), also in other timings (Low Latency did not switch the TV into DV)<br/>
-rampecho: **Standard in the form the display's Dolby block asks for** (HDMI 1.4b or Dolby form, Amlogic's rule with PiTPG's two exceptions, see above; patched vc4); Low Latency in the Dolby form (PB4 0x03, PB5 0) as PGenerator 1.6
+rampecho: **Standard in the HDMI 1.4b form as PGenerator 1.6 and Murideo SIX-G** (PB4 0x20, PB5 0x01); Low Latency in the Dolby form (PB4 0x03, PB5 0) as PGenerator 1.6
 
 **Display's Dolby Vision block**<br/>
 Original: only "DV supported"<br/>

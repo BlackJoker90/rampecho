@@ -440,17 +440,17 @@ sub drm_differences {
 }
 
 # The Dolby Vision vendor infoframe the Pi sends for a DV mode: OUI,
-# length, PB4 and PB5 (the bytes the forms differ in). With the patched
-# vc4.ko (patch_vc4_dv_vsif.py, srcversion ...HMVS) and a form from the
-# daemon (dv_vsif_form, command.pm dv_vsif_conf_for_vsvdb, as pitpgd 2.0.3
-# dv_vsif_build) drm_override.c dovi_vsif_marker picks it:
-#   standard, form 2 (v1-12 / v2 VSVDB): Dolby VSIF 46 D0 00, PB4 0x02;
-#   standard, form 1 (v0 / v1-15):       HDMI 1.4b VSIF 03 0C 00, PB4/PB5 0;
-#   low latency:                         Dolby VSIF, PB4 0x03, PB5 0x10 with
-#                                        dv_ll_bt2020 1, else 0 (the daemon
-#                                        leaves it empty, PB5 0 as 1.6).
-# Otherwise the kernel's own frames go out: standard as HDMI 1.4b with
-# PB4 0x20 / PB5 0x01 (forced HDMI_VIC 1), low latency PB4 0x03, PB5 0.
+# length, PB4 and PB5 (the bytes the forms differ in). The daemon writes
+# no form since 2026-11-25 (PGEdidDolby::dolby_vsif_form, command.pm
+# dv_vsif_conf_for_vsvdb), so the kernel's own frames go out, as
+# PGenerator 1.6 sends them: standard as HDMI 1.4b with PB4 0x20 / PB5
+# 0x01 (forced HDMI_VIC 1), low latency PB4 0x03, PB5 0. A dv_vsif_form /
+# dv_ll_bt2020 left from an older conf (pitpgd 2.0.3 dv_vsif_build forms),
+# with the patched vc4.ko (patch_vc4_dv_vsif.py, srcversion ...HMVS),
+# makes drm_override.c dovi_vsif_marker pick:
+#   standard, form 2: Dolby VSIF 46 D0 00, PB4 0x02;
+#   standard, form 1: HDMI 1.4b VSIF 03 0C 00, PB4/PB5 0;
+#   low latency:      Dolby VSIF, PB4 0x03, PB5 0x10 with dv_ll_bt2020 1.
 # Returns {oui, length, pb4, pb5, form}.
 sub dv_vsif_expect {
  my ($transport,$form,$ll_bt2020,$module_forms)=@_;

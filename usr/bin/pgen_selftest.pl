@@ -382,8 +382,8 @@ sub vendor_infoframe {
  return { kind=>"other", label=>"vendor infoframe, OUI $oui, length ".sprintf("0x%02x",$len) };
 }
 
-# 1 when the running vc4.ko sends the DV VSIF in the form the VSVDB asks
-# for (patch_vc4_dv_vsif.py, srcversion ...HMVS; webui.pm
+# 1 when the running vc4.ko can send the DV VSIF forms a dv_vsif_form
+# override names (patch_vc4_dv_vsif.py, srcversion ...HMVS; webui.pm
 # webui_vc4_dv_vsif_forms reads the same file), 0 for another module,
 # undef when the file cannot be read.
 our $vc4_srcversion_file="/sys/module/vc4/srcversion";
@@ -395,22 +395,21 @@ sub vc4_dv_vsif_forms {
  return ($v=~/HMVS/) ? 1 : 0;
 }
 
-# A DV mode's vendor infoframe against the form the display's VSVDB asks
-# for, in two steps: the conf's dv_vsif_form / dv_ll_bt2020 against the
-# display's VSVDB ($caps: GET /api/capabilities, its dv_vsvdb, by the
-# daemon's own rule PGEdidDolby::dolby_vsif_form), then the whole frame on
-# the wire against that form (PGSelfTestCheck::dv_vsif_expect /
+# A DV mode's vendor infoframe, in two steps: the conf's dv_vsif_form /
+# dv_ll_bt2020 against the daemon's rule (PGEdidDolby::dolby_vsif_form:
+# no override since 2026-11-25, so the kernel's frames go out as
+# PGenerator 1.6 sends them, whatever the display's Dolby block says; a
+# value left from an older conf fails here), then the whole frame on the
+# wire against the conf's form (PGSelfTestCheck::dv_vsif_expect /
 # dv_vsif_payload, the bytes tools/signal_audit/audit_infoframes.pl
-# expects). The wire is judged by what the display asks for, not by what
-# the running vc4.ko can send: a module without the VSIF patch (no reboot
-# after an update) fails with that named. The signalling check only
+# expects). A module without the VSIF patch (no reboot after an update)
+# fails a form that needs it, with that named. The signalling check only
 # proves that a DV frame goes out, both HDMI 1.4b and Dolby form count
 # there. Added only in DV and when that check found a DV frame of the
-# transport; without the conf (GET /api/config failed), the display's
-# EDID (edid_parsed false) or the module version a step is not verified,
-# never a pass.
+# transport; without the conf (GET /api/config failed) or the module
+# version a step is not verified, never a pass.
 sub dv_vsif_form_check {
- my ($entry,$sc,$conf,$vsif,$module_forms,$caps)=@_;
+ my ($entry,$sc,$conf,$vsif,$module_forms)=@_;
  return if(($sc->{config}{signal_mode} || "") ne "dv");
  my $transport=(($sc->{config}{dv_transport} || "") eq "standard") ? "standard" : "lldv";
  my $want_kind=($transport eq "standard") ? "Standard DV VSIF" : "Dolby VSIF";
@@ -422,21 +421,15 @@ sub dv_vsif_form_check {
   $entry->{unverified}=1;
   return;
  }
- if(ref($caps) ne "HASH" || !exists($caps->{dv_vsvdb})) {
-  add_check($entry,"Dolby Vision VSIF form for the display","form from the display's VSVDB","not verified (capabilities not readable)",0,1);
-  $entry->{unverified}=1;
- } else {
-  my ($form,$bt2020)=PGEdidDolby::dolby_vsif_form($caps->{dv_vsvdb});
-  if(!$caps->{edid_parsed}) {
-   # No EDID read: no block is not "the display has none".
-   add_check($entry,"Dolby Vision VSIF form for the display","form from the display's VSVDB","not verified (display EDID not read)",0,1);
-   $entry->{unverified}=1;
-  } else {
-  my $name=sub { my ($f,$b)=@_; return ($f eq "1" ? "HDMI 1.4b form" : $f eq "2" ? "Dolby form" : "kernel form").($b eq "1" ? ", low latency PB5 0x10" : ""); };
-  my ($cf,$cb)=(defined($conf->{dv_vsif_form}) ? "$conf->{dv_vsif_form}" : "",defined($conf->{dv_ll_bt2020}) ? "$conf->{dv_ll_bt2020}" : "");
-  add_check($entry,"Dolby Vision VSIF form for the display",$name->($form,$bt2020),$name->($cf,$cb),($cf eq $form && $cb eq $bt2020));
-  }
- }
+ my ($form,$bt2020)=PGEdidDolby::dolby_vsif_form();
+ my $name=sub {
+  my ($f,$b)=@_;
+  return "none (kernel form, as PGenerator 1.6)" if($f eq "" && $b eq "");
+  return join(", ",($f eq "1" ? "HDMI 1.4b form (dv_vsif_form 1)" : $f eq "2" ? "Dolby form (dv_vsif_form 2)" : $f ne "" ? "dv_vsif_form $f" : ()),
+                   ($b eq "1" ? "low latency PB5 0x10 (dv_ll_bt2020 1)" : $b ne "" ? "dv_ll_bt2020 $b" : ()));
+ };
+ my ($cf,$cb)=(defined($conf->{dv_vsif_form}) ? "$conf->{dv_vsif_form}" : "",defined($conf->{dv_ll_bt2020}) ? "$conf->{dv_ll_bt2020}" : "");
+ add_check($entry,"Dolby Vision VSIF override",$name->($form,$bt2020),$name->($cf,$cb),($cf eq $form && $cb eq $bt2020));
  my $want=PGSelfTestCheck::dv_vsif_expect($transport,$conf->{dv_vsif_form},$conf->{dv_ll_bt2020},1);
  if(!$has_wire_bytes) {
   # Pi 5 connector blob + slot 1 gate prove DV signalling is active for the
@@ -899,9 +892,10 @@ for(my $n=0;$n<@scenarios;$n++) {
  }
  # Dolby Vision is signalled by the vendor infoframe, not the pixels: LLDV
  # by the Dolby VSIF (OUI 00:D0:46), standard DV by the HDMI 1.4b VSIF
- # (OUI 00:0C:03) with the DV length 0x18 or, for a v1-12 / v2 VSVDB with
- # the patched vc4.ko, by the Dolby VSIF without Low_Latency (PB4 0x02).
- # Outside DV neither may be sent.
+ # (OUI 00:0C:03) with the DV length 0x18 (as PGenerator 1.6) or, with a
+ # dv_vsif_form 2 left from before 2026-11-25 and the patched vc4.ko, by
+ # the Dolby VSIF without Low_Latency (PB4 0x02). Outside DV neither may
+ # be sent.
  my $want_dv=(($sc->{config}{signal_mode} || "") eq "dv") ? ((($sc->{config}{dv_transport} || "") eq "standard") ? "Standard DV VSIF" : "Dolby VSIF") : "none";
  my $vsif=&vendor_infoframe(\%reg,$want_dv);
  my $dv_kind=$vsif->{kind};
@@ -919,12 +913,7 @@ for(my $n=0;$n<@scenarios;$n++) {
  # expected with.
  my ($ccode,$conf)=&http_json("GET","/api/config");
  $conf={} if($ccode != 200 || ref($conf) ne "HASH");
- if(($sc->{config}{signal_mode} || "") eq "dv") {
-  # /api/capabilities is cached by the daemon for up to 300 s; the display
-  # does not change during a self-test run.
-  my ($capcode,$caps)=&http_json("GET","/api/capabilities");
-  &dv_vsif_form_check($entry,$sc,$conf,$vsif,scalar(&vc4_dv_vsif_forms()),($capcode == 200 && ref($caps) eq "HASH") ? $caps : undef);
- }
+ &dv_vsif_form_check($entry,$sc,$conf,$vsif,scalar(&vc4_dv_vsif_forms())) if(($sc->{config}{signal_mode} || "") eq "dv");
  $sc->{matrix}=%$conf ? PGSelfTestCheck::ycc_matrix_for(@{PGSelfTestCheck::avi_colorimetry_expect($sc->{config}{signal_mode},$format,$conf->{colorimetry},$sc->{config}{dv_transport})},$h) : "";
  &infoframe_checks($entry,$sc,$format,$conf,\@avi,&dri_state(),$sc->{drm} ? &sudo_cmd("HDMI_PACKET",7) : "",($avi_unread || $avi_slot_off));
 

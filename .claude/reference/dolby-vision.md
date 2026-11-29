@@ -6,17 +6,52 @@ from a standard, the maintainer decides. This file holds the Dolby Vision
 decisions taken so far, with who decided and when where that is recorded,
 and the tests named with them.
 
-## Decided exceptions to 1.6 (maintainer, 2026-11-17)
+## Decided exception to 1.6 (maintainer, 2026-11-17)
 
 - In a Calman session the DV packet is Calman's own (with
   `signal_color_space` 0).
-- The Standard DV infoframe follows the display's Dolby block (Amlogic's
-  rule; 1.6 sends HDMI 1.4b with HDMI_VIC 1 in every timing when a client
-  sets 1.6's dv_interface to 1, its kernel value for that layout; our
-  conf's dv_interface 1 is Low Latency), with PiTPG's two departures from
-  that rule kept (maintainer, 2026-11-09 and 2026-11-17):
-  - a 12-byte version 1 block always gets the Dolby form;
-  - 4K24/25/30 and 4096x2160p24 no HDMI_VIC.
+
+## Vendor and AVI infoframes (maintainer, 2026-11-25)
+
+Standard DV and LLDV send 1.6's vendor infoframe and 1.6's AVI
+colorimetry, whatever the display's Dolby block says (commit cd472652,
+which matched Murideo SIX-G and 1.6). This replaces the rule of
+2026-11-17 that the Standard DV VSIF follows the display's Dolby block
+(Amlogic's rule, with PiTPG's departures: a 12-byte version 1 block
+always the Dolby form, no HDMI_VIC at 4K24/25/30 and 4096x2160p24).
+
+- Standard DV: the kernel's HDMI 1.4b VSIF, `81 01 18 | 03 0C 00 | 20 01
+  | 0...` (PB5 is HDMI_VIC 1, in every timing), and AVI colorimetry
+  Default (C=0). 1.6 sends this layout when a client sets 1.6's
+  dv_interface to 1, its kernel value for it; our conf's dv_interface 1
+  is Low Latency. Which value Calman or ColourSpace set on 1.6 is not
+  confirmed.
+- The AVI VIC is not 1.6's: the patched vc4 keeps the timing's VIC
+  (1080p24 → 32, 2160p24 → 93; `patch_vc4_dv_vic.py`, TASKS.md D8), where
+  the vendor kernel writes 16. What 1.6's own vc4.ko writes there outside
+  1080p60 is not read back.
+- LLDV: the Dolby VSIF, `81 01 1B | 46 D0 00 | 03 | 00 | 0...`, and AVI
+  BT.2020 (C=3, EC=6).
+- No VSIF form override: `PGEdidDolby::dolby_vsif_form` returns empty,
+  and the next DV start deletes a `dv_vsif_form` or `dv_ll_bt2020` that an
+  older conf still holds.
+- Read back on the Pi 4 at 1080p60 (audit-20261129, code 698e9f5a): slot 1
+  `81 01 18 36 03 0C 00 20 01 00...` in Standard DV and `81 01 1B 4A 46
+  D0 00 03 00 00...` in LLDV. No 4K timing has been read back since the
+  change.
+- Pi 5 renderer: `dv_vsif_h14b=1` (an opt-in conf key) sets the HDMI 1.4b
+  OUI in the DV metadata blob for LLDV too (`ofxRPI4Window.cpp`, not read
+  back on a Pi 5; the Pi 5 kernel's packer is not in the repo). The Self-
+  Test's "Dolby Vision signalling" row fails that mode and names the
+  override (maintainer, 2026-11-29).
+- The Self-Test row "Dolby Vision VSIF override" checks the conf for a
+  `dv_vsif_form` / `dv_ll_bt2020` value (expected: none, the kernel form).
+  The row reads only the conf, not the display's EDID. It had been named
+  "Dolby Vision VSIF form for the display" until 2026-11-29.
+
+Tests named with these: `t/std_dv_murideo_wire.t`,
+`t/selftest_vsif_form.t`, `t/pi5_selftest_vsif_and_diag_fixes.t`,
+`t/review_3013_fixes.t`.
 
 ## Standard DV packet
 
