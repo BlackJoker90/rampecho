@@ -127,13 +127,13 @@ Without a display, the renderer waits instead of failing. The UI says so in a ba
 
 ### 🖥️ A reworked Web UI
 
-**13 themes**, ten dark and three light, and workspace navigation. Every theme has the same look and differs only in its colours: Output laid out as a dashboard, the settings as tiles with an icon, each with a line for what the generator actually sends, the HDR metadata on its ST 2084 curve, and the Signal Self-Test as a ring with one segment per mode.
+**14 themes**, eleven dark and three light, and workspace navigation. Every theme has the same look and differs in its colours (Nachhall, a port of a T3 Code theme, also keeps that theme's grey glass and red gradient button): Output laid out as a dashboard, the settings as tiles with an icon, each with a line for what the generator actually sends, the HDR metadata on its ST 2084 curve, and the Signal Self-Test as a ring with one segment per mode.
 
 <details>
 <summary>More detail</summary>
 
 - One accent colour is kept for the signal (the port in use, a value not applied yet, the action that sends it).
-- The default, **Glow**, is warm near-black with an orange accent; the others (dark, light, OLED, Natrium, the lime Volt …) bring their own ground and accent.
+- The default, **Glow**, is warm near-black with an orange accent; the others (dark, light, OLED, Natrium, the lime Volt, the red Nachhall …) bring their own ground and accent.
 - The typefaces are served by the Pi itself, so the page looks the same without internet.
 - Only sending patterns (for example from Calman or HCFR)?
 - Hide the Measure workspaces with one switch in Settings.
@@ -360,7 +360,7 @@ New in rampecho: **8-bit SDR picture**, H.264 via V4L2 hardware decode and zero-
 
 **WebUI themes**<br/>
 Original: dark / light / system<br/>
-rampecho: **13 themes** (10 dark, 3 light) in one look with a dashboard layout for Output, each in its own colours: Glow (the default), Natrium dark & light, Volt, Scope, Ultraviolet …
+rampecho: **14 themes** (11 dark, 3 light) in one look with a dashboard layout for Output, each in its own colours: Glow (the default), Natrium dark & light, Volt, Scope, Ultraviolet, Nachhall …
 
 **WebUI look**<br/>
 New in rampecho: signal settings as keys with their name inside, each with its read-back line, own typeface served by the Pi (works offline); a select's menu opens above or below its key, never over its name
@@ -636,7 +636,7 @@ Active signal, the infoframe decoder (AVI, DRM and SPD), the measured HDMI link 
 
 **Settings**
 
-Layout, zoom, **13 themes** in a Dark and a Light group (Glow is the default), Show/Hide for the Measure workspaces, settings backup and restore, and **Network Access** (whether software on ports 85 and 2100 may send device commands such as boot configuration, network or reboot; off by default)
+Layout, zoom, **14 themes** in a Dark and a Light group (Glow is the default), Show/Hide for the Measure workspaces, settings backup and restore, and **Network Access** (whether software on ports 85 and 2100 may send device commands such as boot configuration, network or reboot; off by default)
 
 **Don't need the meter tools?** Settings → UI Settings → **Measure Workspaces → Hide** removes Calibration, Meter Profiler, 3D LUT and Display Profiler from the navigation, along with the meter status in the header. Saved measurements, profiles and LUTs are kept, and **Show** brings everything back. The choice is stored per browser.
 

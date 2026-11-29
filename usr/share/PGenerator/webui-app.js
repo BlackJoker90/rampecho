@@ -2506,9 +2506,9 @@ function pgShowDaemonNotice(notice){
  root.setAttribute('aria-describedby','pgDaemonNoticeBody');
  root.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:100002;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
  const card=document.createElement('div');
- card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--orange,#ffa726);border-left:6px solid var(--orange,#ffa726);border-radius:10px;max-width:520px;width:100%;padding:22px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
+ card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--orange,#ffa726);border-left:6px solid var(--orange,#ffa726);border-radius:10px;max-width:520px;width:100%;padding:24px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
  const title=document.createElement('div');
- title.style.cssText='display:flex;align-items:center;gap:10px;font-size:1.1rem;font-weight:700;margin-bottom:12px';
+ title.style.cssText='display:flex;align-items:center;gap:12px;font-size:1.1rem;font-weight:700;margin-bottom:12px';
  const icon=document.createElement('span');
  icon.textContent='i';
  icon.setAttribute('aria-hidden','true');
@@ -2518,7 +2518,7 @@ function pgShowDaemonNotice(notice){
  titleText.id='pgDaemonNoticeTitle';
  title.appendChild(icon);title.appendChild(titleText);
  const body=document.createElement('div');
- body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.55;margin-bottom:18px;white-space:pre-line';
+ body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.55;margin-bottom:20px;white-space:pre-line';
  body.id='pgDaemonNoticeBody';
  body.textContent=String(notice.text||'');
  const actions=document.createElement('div');
@@ -3221,7 +3221,7 @@ function rangeCheckEdidHtml(rc){
  if(!rc||!rc.verdict) return '';
  const label={match:'Match',mismatch:'Mismatch',uncertain:'Uncertain'}[rc.verdict]||'No data';
  const color={match:'var(--status-success)',mismatch:'var(--status-error)',uncertain:'var(--status-warning)'}[rc.verdict]||'var(--text2)';
- return '<div style="margin-top:6px"><b>EDID check, display range on Auto: <span style="color:'+color+'">'+label+'</span></b> &mdash; '+pgHtmlEsc(rc.reason||'')+' A range set by hand on the display is not visible to the Pi: the panel on screen shows how it decodes.</div>';
+ return '<div style="margin-top:8px"><b>EDID check, display range on Auto: <span style="color:'+color+'">'+label+'</span></b> &mdash; '+pgHtmlEsc(rc.reason||'')+' A range set by hand on the display is not visible to the Pi: the panel on screen shows how it decodes.</div>';
 }
 function diagSetInfoHtml(html){
  const el=document.getElementById('diagInfo');
@@ -5096,7 +5096,7 @@ async function cecScan(){
    return v==='00e091'?'LG':'';
   };
   let html='<table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm)">';
-  html+='<tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:2px 6px">Device</th><th style="text-align:left;padding:2px 6px">Type</th><th style="text-align:left;padding:2px 6px">Address</th><th style="text-align:left;padding:2px 6px">Vendor</th><th style="text-align:left;padding:2px 6px">Power</th></tr>';
+  html+='<tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:2px 8px">Device</th><th style="text-align:left;padding:2px 8px">Type</th><th style="text-align:left;padding:2px 8px">Address</th><th style="text-align:left;padding:2px 8px">Vendor</th><th style="text-align:left;padding:2px 8px">Power</th></tr>';
   devs.forEach(d=>{
    const vendor=cecVendorName(d.vendor)||d.vendor||'';
    const cleanName=cecCleanName(d.name);
@@ -5106,11 +5106,11 @@ async function cecScan(){
    const pwrColor=d.power===0?'var(--status-success)':d.power===1?'var(--orange)':'var(--text2)';
    html+='<tr style="border-bottom:1px solid var(--border)">';
    // Names and addresses come from the devices on the HDMI bus.
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(name)+'</td>';
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(type)+'</td>';
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(d.phys||'')+'</td>';
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(vendor)+'</td>';
-   html+='<td style="padding:2px 6px;color:'+pwrColor+'">'+pgHtmlEsc(pwr)+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(name)+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(type)+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(d.phys||'')+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(vendor)+'</td>';
+   html+='<td style="padding:2px 8px;color:'+pwrColor+'">'+pgHtmlEsc(pwr)+'</td>';
    html+='</tr>';
   });
   html+='</table>';
@@ -5568,7 +5568,7 @@ function pgUpdateLayoutControls(){
 // theme; Glow's colours are its own (data-theme-id="glow") over the Dark
 // base and carry no data-palette. The inline script in webui.html holds the
 // same list and the same default.
-const PG_THEMES={glow:'dark',dark:'dark',light:'light',oled:'dark',graphite:'dark',nord:'dark',amber:'dark',paper:'light',natrium:'dark','natrium-light':'light',volt:'dark',scope:'dark',ultraviolet:'dark'};
+const PG_THEMES={glow:'dark',dark:'dark',light:'light',oled:'dark',graphite:'dark',nord:'dark',amber:'dark',paper:'light',natrium:'dark','natrium-light':'light',volt:'dark',scope:'dark',ultraviolet:'dark',nachhall:'dark'};
 const PG_THEME_DEFAULT='glow';
 let pgThemeId=PG_THEME_DEFAULT;
 function pgReadThemeMode(){
@@ -6915,13 +6915,6 @@ function pgMarkCurrentTile(state,title){
  tile.classList.add('is-flash');
  tile.addEventListener('animationend',()=>tile.classList.remove('is-flash'),{once:true});
 }
-// OTA package target ("pi4-biasi") as board and OS ("Pi 4 \u00b7 BiasiLinux")
-function pgUpdateTargetLabel(t){
- const m=/^pi(\d+)-?(.*)$/.exec(t||'');
- if(!m) return t||'-';
- const os={biasi:'BiasiLinux',bookworm:'Bookworm'}[m[2]]||m[2];
- return 'Pi '+m[1]+(os?' \u00b7 '+os:'');
-}
 let checkUpdateSeq=0,checkUpdateApplied=0;
 async function checkUpdate(manual,background){
  _updateChecked=true;
@@ -6958,7 +6951,6 @@ async function checkUpdate(manual,background){
  document.getElementById('updateCurrent').textContent='v'+r.current;
  document.getElementById('updateLatest').textContent='v'+r.latest;
  document.getElementById('updatePublished').textContent=r.published?r.published.split('T')[0]:'-';
- document.getElementById('updateTarget').textContent=pgUpdateTargetLabel(r.target);
  // Notes of the latest release: what an update brings, or what the installed
  // build changed when it is the latest.
  pgSetReleaseNotes('updateChangelog',pgReleaseNotesText({notes:r.changelog}),
@@ -7838,9 +7830,9 @@ function pgPrompt(opts){
   input.type='text';
   input.setAttribute('aria-labelledby','pgPromptTitle');
   input.value=String(o.value||'');
-  input.style.cssText='width:100%;box-sizing:border-box;margin-bottom:6px';
+  input.style.cssText='width:100%;box-sizing:border-box;margin-bottom:8px';
   const hint=document.createElement('div');
-  hint.style.cssText='font-size:var(--fs-xs);color:var(--text2,#a8b0c0);margin-bottom:14px';
+  hint.style.cssText='font-size:var(--fs-xs);color:var(--text2,#a8b0c0);margin-bottom:16px';
   hint.textContent=String(o.hint||'');
   if(o.hint){ hint.id='pgPromptHint'; input.setAttribute('aria-describedby','pgPromptHint'); }
   const row=document.createElement('div');
@@ -16784,7 +16776,7 @@ function meterRenderCcssCreateChoices(){
  if(needsReference) wrap.innerHTML=references.map(meter=>{
   const port=meterNormalizePortValue(meter.port_num);
   const active=meterProfilingPort===port;
-  return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 10px" onclick="meterChooseCcssCreationMeter(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
+  return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 12px" onclick="meterChooseCcssCreationMeter(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
  }).join('');
  if(mode==='ccmx'&&targetWrap&&targetStatus){
   const chosenTarget=meterCcssCreateSelectedTarget();
@@ -16794,7 +16786,7 @@ function meterRenderCcssCreateChoices(){
   targetWrap.innerHTML=targetMeters.map(meter=>{
    const port=meterNormalizePortValue(meter.port_num);
    const active=meterCcssCreateTargetPort===port;
-   return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 10px" onclick="meterChooseCcssCreationTarget(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
+   return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 12px" onclick="meterChooseCcssCreationTarget(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
   }).join('');
   targetStatus.textContent=chosenTarget
    ? 'Selected target: '+meterOptionLabel(chosenTarget)+'. The finished CCMX will be selected for this meter.'
@@ -23289,9 +23281,9 @@ function meterRenderGreyProfileEditor(){
   const entry=profile[stepsKey][String(slot)]||{slot:slot,stimulus:slot};
   const val=(entry&&entry.stimulus!=null)?entry.stimulus:slot;
   return '<tr style="border-bottom:1px solid var(--divider)">'
-   +'<td style="padding:6px">'+slot+'%</td>'
-   +'<td style="padding:6px;color:#999">'+slot+'%</td>'
-   +'<td style="padding:6px"><input type="number" min="0" max="100" step="0.1" data-grey-slot="'+slot+'" value="'+val+'" style="width:100%;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:6px;box-sizing:border-box"></td>'
+   +'<td style="padding:8px">'+slot+'%</td>'
+   +'<td style="padding:8px;color:#999">'+slot+'%</td>'
+   +'<td style="padding:8px"><input type="number" min="0" max="100" step="0.1" data-grey-slot="'+slot+'" value="'+val+'" style="width:100%;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:8px;box-sizing:border-box"></td>'
    +'</tr>';
  }).join('');
 }
@@ -24683,8 +24675,10 @@ function meterCloseLutTools(){
   const li=items[i];
   li.classList.add('is-active');
   if(scroll!==false&&menu){
-   if(li.offsetTop<menu.scrollTop) menu.scrollTop=li.offsetTop-6;
-   else if(li.offsetTop+li.offsetHeight>menu.scrollTop+menu.clientHeight) menu.scrollTop=li.offsetTop+li.offsetHeight-menu.clientHeight+6;
+   // Keep the menu's own padding in view around the row (8 px today; read, not copied).
+   const cs=getComputedStyle(menu), padT=parseFloat(cs.paddingTop)||0, padB=parseFloat(cs.paddingBottom)||0;
+   if(li.offsetTop<menu.scrollTop) menu.scrollTop=li.offsetTop-padT;
+   else if(li.offsetTop+li.offsetHeight>menu.scrollTop+menu.clientHeight) menu.scrollTop=li.offsetTop+li.offsetHeight-menu.clientHeight+padB;
   }
  }
  function move(step){

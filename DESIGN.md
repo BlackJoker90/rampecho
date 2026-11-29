@@ -112,23 +112,27 @@ rounded:
   dock: "26px"
   pill: "999px"
 spacing:
-  tile-gap: "10px"
-  card-gap: "12px"
-  card-pad-desktop: "22px 24px 24px"
-  card-pad-tablet: "13px 14px 18px"
+  scale: "4 8 12 16 20 24 32 40 48 64 96 128 192"
+  tile-gap: "12px"
+  card-gap: "16px"
+  card-pad-desktop: "24px"
+  card-pad-tablet: "16px"
+  label-to-field: "8px"
+  field-to-help: "4px"
+  field-to-field: "20px 12px"
   control-h: "36px"
   text-edge: "24px"
 components:
   card:
     backgroundColor: "{colors.night-panel}"
     rounded: "{rounded.lg}"
-    padding: "22px 24px 24px"
+    padding: "24px"
   setting-key:
     backgroundColor: "{colors.night-key}"
     textColor: "{colors.text-lit}"
     typography: "{typography.title}"
     rounded: "{rounded.md}"
-    padding: "9px 6px 3px 14px"
+    padding: "16px 8px 8px 16px"
   setting-key-open:
     backgroundColor: "{colors.night-key-lit}"
     textColor: "{colors.text-lit}"
@@ -145,7 +149,7 @@ components:
   nav-item:
     textColor: "{colors.text-secondary}"
     rounded: "14px"
-    padding: "9px 14px"
+    padding: "8px 16px"
     height: "42px"
   nav-item-current:
     backgroundColor: "{colors.night-panel}"
@@ -156,7 +160,7 @@ components:
     textColor: "{colors.text-secondary}"
     typography: "{typography.label}"
     rounded: "18px"
-    padding: "4px 18px"
+    padding: "4px 20px"
   note-well:
     backgroundColor: "{colors.night-well}"
     textColor: "{colors.text-secondary}"
@@ -174,7 +178,9 @@ components:
      in its own colours. The Glow look (section "Glow look" below and in the
      same stylesheet) is now the look of every theme; a theme gives only
      its colours. The Mesopic sections below still hold the tokens and
-     rules the Glow look builds on. -->
+     rules the Glow look builds on.
+     2026-11-29: the maintainer allowed a ported theme (Nachhall, from T3
+     Code) to keep its original's gradients; see "Ported themes" below. -->
 
 ## Overview
 
@@ -264,9 +270,11 @@ A near-black neutral ladder with one pale aqua voice, and three state hues that 
 
 ## Layout
 
-Two layouts, chosen in Settings: **Desktop** (a 240 px rail of workspaces, cards in a column beside it, Live Information as a right-hand drawer) and **Tablet** for tablets and phones (a bottom dock of workspaces, one workspace at a time, Output first; the default at 800 px and below). Cards stack with a 12 px gap on Desktop, 10 px on Tablet.
+Two layouts, chosen in Settings: **Desktop** (a 240 px rail of workspaces, cards in a column beside it, Live Information as a right-hand drawer) and **Tablet** for tablets and phones (a bottom dock of workspaces, one workspace at a time, Output first; the default at 800 px and below). Cards stack with a 16 px gap on Desktop and Tablet.
 
-Everything that starts a line starts on one edge: the logo glyph, the readout's text, the workspace title and the card text sit 24 px in. Setting keys sit in a grid with a 10 px gap; on a phone two keys to a row (one under 360 px; Resolution and Range take a full row from 360 to 411 px). The header is one row on Desktop; on Tablet the readout takes its own row under logo and power, and stays one line from 700 px.
+Everything that starts a line starts on one edge: the logo glyph, the readout's text, the workspace title and the card text sit 24 px in. Setting keys sit in a grid with a 12 px gap; on a phone two keys to a row, 8 px apart (one under 360 px; Resolution and Range take a full row from 360 to 411 px). The header is one row on Desktop; on Tablet the readout takes its own row under logo and power, and stays one line from 700 px.
+
+Spacing lies on one 4 px scale (4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128, 192): tight inside a group, more between groups (maintainer, 2026-11-29: tiles 12 px apart, cards 16 px, the roomier of the two densities shown). Forms follow a proximity ladder: a label 8 px above its field, help or a status line 4 px under it, field to field 20 px down and 12 px across (12 px both ways in the two compact forms: Meter Profiler's Import column and the meter settings' wrapping row), set with flex or grid `gap` rather than a margin on each element. The edge holds on Tablet as an 8 px page inset plus the card's 16 px padding. Off the scale stay only 1-3 px optical nudges, negative offsets, lengths that mirror another one in `calc()`, and three listed lengths (`t/webui_spacing_scale.t`: the help tip's room beside its label, a mirror of the live rail, the Output title's line-up with the tiles). A select keeps 24 px on the right for its caret.
 
 Touch targets are 44 px on touch and at least 24 px under a fine pointer, grown away from the control below so neither steals the other's taps.
 
@@ -300,7 +308,7 @@ Soft and round. Cards 22 px, keys and notes 16 px, desktop nav items 14 px, menu
 - **Background:** Night Panel on Night Page.
 - **Shadow Strategy:** none (see Elevation).
 - **Border:** none.
-- **Internal Padding:** 22/24/24 px on Desktop, 13/14/18 px on Tablet.
+- **Internal Padding:** 24 px on Desktop, 16 px on Tablet and phone.
 
 ### Inputs / Fields
 - **Style:** Night Key fill, transparent border, 12 px corners.
@@ -336,6 +344,17 @@ Light. High Contrast was removed on 2026-11-14; a browser that still has it
 stored gets Glow, and the TV start screen it left is replaced on the next
 page load. The values below are Glow's.
 
+**Ported themes (maintainer, 2026-11-29).** A theme ported from another app
+keeps that app's look on top of the Glow look, scoped to its
+`data-theme-id`, and only there. Nachhall (T3 Code): T3's red gradient on the
+primary button (white label at 4.5:1 on every stop under it, a deeper
+gradient on hover), grey glass gradients for the current workspace and the
+chosen option (lit, not red, as in every theme), a red track on a switch
+that is on, a sheen on menus, a soft shadow under cards, and T3's halftone
+ground: grey dots lighting up toward the bottom right corner, no corner
+glow. The TV start screen draws the same ground. Calibration colours stay
+out of it: the ground lies behind opaque cards, as in every theme.
+
 - **Ground:** warm near-black #0b0a09 with a dot grid and the corner glow, as a fixed layer behind the page. The glow lies on the ground only; cards are opaque, so no calibration colour is ever under it.
 - **Cards and tiles:** card #191817 with a faint sheen and a line of white at 7 %; a tile is white at 2.5 % with a line at 14 %, radius 16 px, an icon tile top left, the name, then the value.
 - **Fields:** a select or input is a box with its own fill #232120 and a 1 px line #34312e on the card. Other themes mix the fill from their text and card in the same proportion (6 % text). Their line stays at 3:1 on the card, as before the Glow look: in the light themes it is what marks a field, and Dark and Light, which drew none, take the base themes' 3:1 line. Glow's 1.37:1 line is its own. A placeholder is drawn in the secondary text colour, at least 4.5:1 on the fill. A setting tile's value has no box: the tile carries the fill.
@@ -365,6 +384,6 @@ page load. The values below are Glow's.
 ### Don't:
 - **Don't** use monospace, typewriter, stencil or lettering faces for UI text, or anything retro or manual-like (the rejected "Service Manual" direction).
 - **Don't** draw 1 px frames around tiles, tabs or panels.
-- **Don't** add a second accent colour or a gradient to the chrome.
+- **Don't** add a second accent colour or a gradient to the chrome (a ported theme keeps its original's, scoped to it; see "Ported themes").
 - **Don't** tint, blend, filter or overlay a calibration colour, and don't put a translucent layer or drop shadow where swatches scroll under it.
 - **Don't** load fonts or scripts from the internet; the Pi serves everything itself.

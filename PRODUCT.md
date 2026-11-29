@@ -65,8 +65,8 @@ offline; the page is served by the Pi's own Perl daemon as fragments
   the repo and served by the Pi, with the OTA size in mind.
 - Works on older Safari and Chrome tablets.
 - A dark default that does not light the room, and a working light theme.
-  Thirteen colour themes exist (Volt is the README's screenshot theme).
-- README screenshots: Volt theme, 1280x800, Desktop layout, GET-only.
+  Fourteen colour themes exist (Glow is the README's screenshot theme).
+- README screenshots: Glow theme, 1280x800, Desktop layout, GET-only.
 
 ## Brand Commitments
 

@@ -79,8 +79,9 @@ static struct {
  * (webui-layout.css --glow-ground): Glow's own orange for "theme=glow" and
  * when there is no theme file (Glow is the default); the theme's accent for
  * every other "theme=<id>"; none for High Contrast (its --glow-ground is the
- * plain --bg) and for a file that names no theme. */
-enum { GROUND_NONE, GROUND_GLOW, GROUND_ACCENT };
+ * plain --bg) and for a file that names no theme. Nachhall (a port of the T3
+ * Code theme) has a ground of its own, T3's halftone (draw_halftone). */
+enum { GROUND_NONE, GROUND_GLOW, GROUND_ACCENT, GROUND_HALFTONE };
 static int ground = GROUND_GLOW;
 
 #define FPS 30
@@ -163,6 +164,7 @@ static void load_theme(const char *path)
 			line[strcspn(line, "\r\n")] = 0;
 			const char *id = line + 6;
 			ground = !strcmp(id, "glow") ? GROUND_GLOW
+			       : !strcmp(id, "nachhall") ? GROUND_HALFTONE
 			       : (!*id || !strcmp(id, "contrast")) ? GROUND_NONE : GROUND_ACCENT;
 			continue;
 		}
@@ -471,10 +473,42 @@ static void draw_ground(uint32_t *buf)
 	}
 }
 
+/* Nachhall's ground (webui-layout.css, [data-theme-id="nachhall"]
+ * --glow-ground), on th.bg: grey dots rgba(225,225,225) at .28 out to 1.1 px
+ * and gone at 1.8 px, centred in 9 px tiles; over them the background again,
+ * from the bottom-right corner (an ellipse of 1200x576 px on a 1280x720
+ * page): clear at the corner, at .6 at 38 % and whole from 72 %, so the dots
+ * light up toward that corner only. No glow, no accent. CSS pixels are scaled
+ * to the proportions of a 1280 px wide page. The brightest dot centre is
+ * about #454545, at the very corner. */
+static void draw_halftone(uint32_t *buf)
+{
+	const uint32_t dot = 0xe1e1e1;
+	const float s = W / 1280.0f;
+	const float pitch = 9 * s, r0 = 1.1f * s, r1 = 1.8f * s;
+	const float rx = 1200 * s, ry = 576 * s;
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			float px = x + 0.5f, py = y + 0.5f;
+			float ex = (W - px) / rx, ey = (H - py) / ry, e = sqrtf(ex * ex + ey * ey);
+			if (e >= 0.72f)
+				continue;
+			float cover = e <= 0.38f ? 0.6f * e / 0.38f : 0.6f + 0.4f * (e - 0.38f) / (0.72f - 0.38f);
+			float dx = fmodf(px, pitch) - pitch / 2, dy = fmodf(py, pitch) - pitch / 2;
+			float d = sqrtf(dx * dx + dy * dy);
+			float a = d <= r0 ? 0.28f : (d >= r1 ? 0 : 0.28f * (r1 - d) / (r1 - r0));
+			uint32_t c = mix(buf[y * W + x], dot, (int)(a * 255 + 0.5f));
+			buf[y * W + x] = mix(c, th.bg, (int)(cover * 255 + 0.5f));
+		}
+	}
+}
+
 static void draw_base(const layout_t *L)
 {
 	fill(base, 0, 0, W, H, th.bg);
-	if (ground != GROUND_NONE)
+	if (ground == GROUND_HALFTONE)
+		draw_halftone(base);
+	else if (ground != GROUND_NONE)
 		draw_ground(base);
 	put_rgba565(base, sp("logo"), L->logo_x, L->logo_y);
 }

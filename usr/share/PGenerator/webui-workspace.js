@@ -36,7 +36,7 @@ function meterRenderCustomSeriesManager(){
    :(meterCustomSeriesManagerCategory==='color'
      ?'Use New Color or Import to create one.'
      :'Use New Greyscale or Import to create one.');
-  body.innerHTML='<tr><td colspan="6" style="padding:10px;color:var(--text2)">'
+  body.innerHTML='<tr><td colspan="6" style="padding:12px;color:var(--text2)">'
    +(showAll
      ?'No '+meterCustomSeriesManagerCategoryLabel(meterCustomSeriesManagerCategory)+' custom series yet. '+createHint
      :'No '+meterCustomSeriesManagerCategoryLabel(meterCustomSeriesManagerCategory)+' custom series match your current output ('+modeKey.toUpperCase()+' · '+(rangeKey==='full'?'Full':'Limited')+'). Tick “Show all modes &amp; ranges” to see series for other displays, or create one.')
@@ -51,12 +51,12 @@ function meterRenderCustomSeriesManager(){
    :(series.patches.length+' patches');
   const rangeLbl=isLattice?'Any':meterCustomSeriesRangeLabel(series.range);
   return '<tr style="border-bottom:1px solid var(--divider)">'
-   +'<td style="padding:6px">'+esc(series.name)+'</td>'
-   +'<td style="padding:6px">'+(series.kind==='lattice'?'3D LUT':(series.category==='color'?'Color':'Greyscale'))+'</td>'
-   +'<td style="padding:6px"><span style="font-size:var(--fs-2xs);padding:2px 6px;border:1px solid var(--border);border-radius:4px">'+series.mode.toUpperCase()+'</span></td>'
-   +'<td style="padding:6px"><span style="font-size:var(--fs-2xs);padding:2px 6px;border:1px solid var(--border);border-radius:4px" title="'+(isLattice?'Lattice codes are re-derived for the current range at read time':'Signal range these patch codes are authored for')+'">'+rangeLbl+'</span></td>'
-   +'<td style="padding:6px">'+patchInfo+'</td>'
-   +'<td style="padding:6px"><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">'
+   +'<td style="padding:8px">'+esc(series.name)+'</td>'
+   +'<td style="padding:8px">'+(series.kind==='lattice'?'3D LUT':(series.category==='color'?'Color':'Greyscale'))+'</td>'
+   +'<td style="padding:8px"><span style="font-size:var(--fs-2xs);padding:2px 8px;border:1px solid var(--border);border-radius:4px">'+series.mode.toUpperCase()+'</span></td>'
+   +'<td style="padding:8px"><span style="font-size:var(--fs-2xs);padding:2px 8px;border:1px solid var(--border);border-radius:4px" title="'+(isLattice?'Lattice codes are re-derived for the current range at read time':'Signal range these patch codes are authored for')+'">'+rangeLbl+'</span></td>'
+   +'<td style="padding:8px">'+patchInfo+'</td>'
+   +'<td style="padding:8px"><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">'
     +'<button class="btn btn-sm btn-primary" onclick="meterCustomSeriesLoad('+series.id+')" title="Close this window and load the series into the charts">Load</button>'
     +'<button class="btn btn-sm btn-secondary" onclick="meterManagerEditSeries('+series.id+')">Edit</button>'
     +'<button class="btn btn-sm btn-secondary" onclick="meterExportCustomSeriesById('+series.id+',\'calman\')" title="Export as CalMAN 8-bit CSV">CalMAN</button>'
@@ -377,9 +377,9 @@ function meterRenderCubePreview(parsed,filename){
  if(!panel) return;
  const esc=(s)=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
  const fmt3=(t)=>Array.isArray(t)?t.map(v=>Number(v).toFixed(4)).join(' / '):'--';
- let html='<div style="font-weight:700;color:var(--text);margin-bottom:6px">.cube preview: '+esc(filename||'')+'</div>';
+ let html='<div style="font-weight:700;color:var(--text);margin-bottom:8px">.cube preview: '+esc(filename||'')+'</div>';
  if(parsed.errors.length){
-  html+='<div style="color:var(--red);margin-bottom:6px">'+parsed.errors.map(esc).join('<br>')+'</div>';
+  html+='<div style="color:var(--red);margin-bottom:8px">'+parsed.errors.map(esc).join('<br>')+'</div>';
  }
  if(parsed.ok){
   const mid=parsed.neutral[Math.floor(parsed.neutral.length/2)];
@@ -387,7 +387,7 @@ function meterRenderCubePreview(parsed,filename){
    +'<div>Domain: '+fmt3(parsed.domainMin)+' &rarr; '+fmt3(parsed.domainMax)+' &middot; Values: '+Number(parsed.valueMin).toFixed(4)+' .. '+Number(parsed.valueMax).toFixed(4)+'</div>'
    +'<div>Neutral axis: black '+fmt3(parsed.neutral[0])+' &middot; mid '+fmt3(mid)+' &middot; white '+fmt3(parsed.neutral[parsed.neutral.length-1])+'</div>'
    +'<div>Neutral monotonic: '+(parsed.monotonic?'<span style="color:var(--green)">yes</span>':'<span style="color:var(--red)">NO</span>')+'</div>'
-   +'<div style="margin-top:6px;color:var(--text2)">Preview only: this LUT is not applied to the display.</div>'
+   +'<div style="margin-top:8px;color:var(--text2)">Preview only: this LUT is not applied to the display.</div>'
    +'<div class="btn-row" style="margin-top:8px"><button class="btn btn-sm btn-secondary" onclick="meterViewImportedLutIn3d()" title="Render the previewed LUT as a 3D cube (input lattice vs LUT output positions)">View in 3D</button><button class="btn btn-sm btn-secondary" onclick="meterDownloadPreviewedCubeAs3dl()" title="Convert the previewed LUT and download as Autodesk/Kodak .3dl">Download as .3dl</button></div>';
  }
  panel.innerHTML=html;
@@ -1051,7 +1051,7 @@ function meterLutSolveDonePrompt(name,how,state){
   const nodes=(sz===17)?'4,913':(sz===33)?'35,937':String(sz*sz*sz);
   summary.innerHTML='<div style="font-weight:600;color:var(--text)">'+esc(meterLutSolveDoneName)+'</div>'
    +'<div>'+esc(sz)+'&sup3; export ('+esc(nodes)+' nodes) &middot; '+esc(how||'')+'</div>'
-   +'<div style="margin-top:6px">Choose a download format. The LUT also stays under Solved LUTs in LUT Tools.</div>';
+   +'<div style="margin-top:8px">Choose a download format. The LUT also stays under Solved LUTs in LUT Tools.</div>';
  }
  const cubeBtn=document.getElementById('lutSolveDoneDownloadCubeBtn');
  const d3Btn=document.getElementById('lutSolveDoneDownload3dlBtn');
@@ -1561,17 +1561,17 @@ function meterRenderCustomSeriesEditor(){
  const head=document.getElementById('meterCustomSeriesEditorHead');
  const body=document.getElementById('meterCustomSeriesEditorBody');
  if(!head||!body) return;
- const th=(label)=>'<th style="text-align:left;padding:6px">'+label+'</th>';
- head.innerHTML='<th style="width:34px;padding:6px" aria-label="Reorder"></th>'+th('Patch')
+ const th=(label)=>'<th style="text-align:left;padding:8px">'+label+'</th>';
+ head.innerHTML='<th style="width:34px;padding:8px" aria-label="Reorder"></th>'+th('Patch')
   +(isColor?th('R 8-bit')+th('G 8-bit')+th('B 8-bit')+th('R 10-bit')+th('G 10-bit')+th('B 10-bit'):th('8-bit')+th('10-bit'))
   +(isColor?th('Tgt x')+th('Tgt y'):'')
   +(isHdr?th('Target Y (cd/m²)'):'')
   +th('');
- const inputStyle='width:72px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:6px;box-sizing:border-box';
- const codeInput=(row,field,value,max)=>'<td style="padding:6px"><input type="number" min="0" max="'+max+'" step="1" data-cs-row="'+row+'" data-cs-field="'+field+'" value="'+value+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+ const inputStyle='width:72px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:8px;box-sizing:border-box';
+ const codeInput=(row,field,value,max)=>'<td style="padding:8px"><input type="number" min="0" max="'+max+'" step="1" data-cs-row="'+row+'" data-cs-field="'+field+'" value="'+value+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
  body.innerHTML=editor.patches.map((p,i)=>{
-  let cells='<td style="padding:6px 2px;text-align:center"><button type="button" class="custom-series-patch-drag" data-cs-drag-row="'+i+'" onpointerdown="meterCustomSeriesPatchDragStart(event,'+i+')" title="Drag to reorder patch" aria-label="Drag patch '+(i+1)+' to reorder">&#9776;</button></td>';
-  cells+='<td style="padding:6px"><input type="text" maxlength="40" data-cs-row="'+i+'" data-cs-field="name" value="'+String(p.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+';width:120px"></td>';
+  let cells='<td style="padding:8px 2px;text-align:center"><button type="button" class="custom-series-patch-drag" data-cs-drag-row="'+i+'" onpointerdown="meterCustomSeriesPatchDragStart(event,'+i+')" title="Drag to reorder patch" aria-label="Drag patch '+(i+1)+' to reorder">&#9776;</button></td>';
+  cells+='<td style="padding:8px"><input type="text" maxlength="40" data-cs-row="'+i+'" data-cs-field="name" value="'+String(p.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+';width:120px"></td>';
   if(isColor){
    cells+=codeInput(i,'r8',p.r8,255)+codeInput(i,'g8',p.g8,255)+codeInput(i,'b8',p.b8,255);
    cells+=codeInput(i,'r10',p.r10,1023)+codeInput(i,'g10',p.g10,1023)+codeInput(i,'b10',p.b10,1023);
@@ -1579,11 +1579,11 @@ function meterRenderCustomSeriesEditor(){
    cells+=codeInput(i,'grey8',p.g8,255)+codeInput(i,'grey10',p.g10,1023);
   }
   if(isColor){
-   cells+='<td style="padding:6px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity x. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_x" value="'+(p.target_x!=null?p.target_x:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
-   cells+='<td style="padding:6px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity y. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_y" value="'+(p.target_y!=null?p.target_y:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+   cells+='<td style="padding:8px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity x. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_x" value="'+(p.target_x!=null?p.target_x:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+   cells+='<td style="padding:8px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity y. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_y" value="'+(p.target_y!=null?p.target_y:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
   }
-  if(isHdr) cells+='<td style="padding:6px"><input type="number" min="0" max="10000" step="0.1" placeholder="auto" data-cs-row="'+i+'" data-cs-field="target_nits" value="'+(p.target_nits!=null?p.target_nits:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
-  cells+='<td style="padding:6px"><button class="btn btn-sm btn-danger-quiet btn-icon-sq" onclick="meterCustomSeriesEditorRemoveRow('+i+')" title="Remove patch">&#10005;</button></td>';
+  if(isHdr) cells+='<td style="padding:8px"><input type="number" min="0" max="10000" step="0.1" placeholder="auto" data-cs-row="'+i+'" data-cs-field="target_nits" value="'+(p.target_nits!=null?p.target_nits:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+  cells+='<td style="padding:8px"><button class="btn btn-sm btn-danger-quiet btn-icon-sq" onclick="meterCustomSeriesEditorRemoveRow('+i+')" title="Remove patch">&#10005;</button></td>';
   return '<tr data-cs-row-index="'+i+'" class="'+(meterCustomSeriesPatchDrag&&meterCustomSeriesPatchDrag.index===i?'is-patch-dragging':'')+'" style="border-bottom:1px solid var(--border)">'+cells+'</tr>';
  }).join('');
 }
@@ -1979,9 +1979,9 @@ function meterImportWizardRenderCsv(text,filename){
  const bits=meterImportDetectBits(filename);
  const md=meterImportDetectMode(filename);
  const rg=meterImportDetectRangeFromCsv(text,filename);
- const inpStyle='background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:5px;box-sizing:border-box';
+ const inpStyle='background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:4px;box-sizing:border-box';
  const body=document.getElementById('meterImportWizardBody');
- body.innerHTML='<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;font-size:var(--fs-sm);color:var(--text-primary);max-width:560px">'
+ body.innerHTML='<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;font-size:var(--fs-sm);color:var(--text-primary);max-width:560px">'
   +'<label>Series name</label><input type="text" id="meterImpCsvName" maxlength="96" value="'+esc(base)+'" style="'+inpStyle+';width:100%">'
   +'<label>Bit depth</label><select id="meterImpCsvBits" style="'+inpStyle+'">'+meterImportBitOptions(bits)+'</select>'
   +'<label>Mode</label><select id="meterImpCsvMode" style="'+inpStyle+'">'+meterImportModeOptions(md)+'</select>'
@@ -2009,12 +2009,12 @@ function meterImportWizardRenderCcfx(text,filename){
    +'</tr>';
  });
  const body=document.getElementById('meterImportWizardBody');
- body.innerHTML='<div style="font-size:var(--fs-xs);color:var(--text2);margin-bottom:6px">'+sets.length+' series found. Check the ones to import; edit name / bit depth / mode / range as needed (auto-set from the set name).</div>'
-  +'<label style="font-size:var(--fs-xs);color:var(--text-primary);display:inline-flex;gap:4px;align-items:center;cursor:pointer;margin-bottom:6px"><input type="checkbox" id="meterImpCkAll" checked onchange="meterImportToggleAll(this.checked)"> Select all</label>'
+ body.innerHTML='<div style="font-size:var(--fs-xs);color:var(--text2);margin-bottom:8px">'+sets.length+' series found. Check the ones to import; edit name / bit depth / mode / range as needed (auto-set from the set name).</div>'
+  +'<label style="font-size:var(--fs-xs);color:var(--text-primary);display:inline-flex;gap:4px;align-items:center;cursor:pointer;margin-bottom:8px"><input type="checkbox" id="meterImpCkAll" checked onchange="meterImportToggleAll(this.checked)"> Select all</label>'
   +'<div style="max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:6px">'
   +'<table style="width:100%;border-collapse:collapse;font-size:var(--fs-xs);color:var(--text-primary)">'
   +'<thead><tr style="border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface-modal)">'
-  +'<th style="padding:5px">Import</th><th style="text-align:left;padding:5px">Name</th><th style="padding:5px">Bit depth</th><th style="padding:5px">Mode</th><th style="padding:5px">Range</th><th style="padding:5px">Patches</th>'
+  +'<th style="padding:4px">Import</th><th style="text-align:left;padding:4px">Name</th><th style="padding:4px">Bit depth</th><th style="padding:4px">Mode</th><th style="padding:4px">Range</th><th style="padding:4px">Patches</th>'
   +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  const act=document.getElementById('meterImportWizardActions'); act.style.display='';
  document.getElementById('meterImportWizardCommitBtn').textContent='Import checked series';
@@ -6518,12 +6518,12 @@ function meterShowChoiceModal(options){
   card.tabIndex=-1;
   card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--border,#1d2230);border-radius:10px;max-width:480px;width:100%;padding:20px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
   const title=document.createElement('div');
-  title.style.cssText='font-size:1.0rem;font-weight:700;margin-bottom:10px;color:var(--text,#e3e6ef)';
+  title.style.cssText='font-size:1.0rem;font-weight:700;margin-bottom:12px;color:var(--text,#e3e6ef)';
   title.textContent=String(opts.title||'Confirm');
   title.id='meterAutoCalChoiceTitle';
   const body=document.createElement('div');
   body.id='meterAutoCalChoiceBody';
-  body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.5;margin-bottom:14px;white-space:pre-line';
+  body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.5;margin-bottom:16px;white-space:pre-line';
   body.textContent=String(opts.body||'');
   // Optional prebuilt content (e.g. release notes) below the body text.
   if(opts.bodyNode){
@@ -6554,11 +6554,11 @@ function meterShowChoiceModal(options){
   const radios=Array.isArray(opts.radios)?opts.radios:[];
   const radioInputs={};
   const radioHost=document.createElement('div');
-  radioHost.style.cssText='display:grid;gap:10px;margin-bottom:16px';
+  radioHost.style.cssText='display:grid;gap:12px;margin-bottom:16px';
   radios.forEach(g=>{
    if(!g||!g.id||!Array.isArray(g.options)||!g.options.length) return;
    const group=document.createElement('div');
-   group.style.cssText='display:grid;gap:6px';
+   group.style.cssText='display:grid;gap:8px';
    if(g.label){
     const gl=document.createElement('div');
     gl.style.cssText='font-size:var(--fs-xs);color:var(--text2);';
@@ -15459,24 +15459,24 @@ function drawColorReadingsTable(readings){
   const dxCol=dx==null?pgThemeColor('--text-muted','#888'):(Math.abs(dx)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dx)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
   const dyCol=dy==null?pgThemeColor('--text-muted','#888'):(Math.abs(dy)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dy)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
   html+='<tr data-name=\"'+pgHtmlEsc(rd.name||'')+'\" style=\"border-bottom:1px solid var(--divider);cursor:pointer\" onclick=\"colorTableRowClick(this)\">';
-  html+='<td style="padding:5px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+pc+';vertical-align:middle;margin-right:5px"></span>'+pgHtmlEsc(rd.name||'')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.x.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right">'+(measured?measured.x.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.y.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right">'+(measured?measured.y.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+((targetXYZ&&targetXYZ.Y>0)?targetXYZ.Y.toFixed(1):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right">'+((rd.Y!=null?rd.Y:(rd.luminance||0)).toFixed(1))+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:'+dxCol+'">'+(dx==null?'--':(dx>=0?'+':'')+dx.toFixed(4))+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:'+dyCol+'">'+(dy==null?'--':(dy>=0?'+':'')+dy.toFixed(4))+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;font-weight:600;color:'+deCol+'">'+(hasDe?de.toFixed(2):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+pc+';vertical-align:middle;margin-right:4px"></span>'+pgHtmlEsc(rd.name||'')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.x.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right">'+(measured?measured.x.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.y.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right">'+(measured?measured.y.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+((targetXYZ&&targetXYZ.Y>0)?targetXYZ.Y.toFixed(1):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right">'+((rd.Y!=null?rd.Y:(rd.luminance||0)).toFixed(1))+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:'+dxCol+'">'+(dx==null?'--':(dx>=0?'+':'')+dx.toFixed(4))+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:'+dyCol+'">'+(dy==null?'--':(dy>=0?'+':'')+dy.toFixed(4))+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;font-weight:600;color:'+deCol+'">'+(hasDe?de.toFixed(2):'--')+'</td>';
   html+='</tr>';
  });
  if(deCount>0){
   const avg=deSum/deCount;
   const avgCol=avg<1?pgThemeColor('--status-success','#4caf50'):avg<3?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44');
   html+='<tr style="border-top:2px solid var(--border);font-weight:600">';
-  html+='<td style="padding:5px 8px;text-align:left;color:var(--text-secondary)" colspan="9">Average</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:'+avgCol+'">'+avg.toFixed(2)+'</td>';
+  html+='<td style="padding:4px 8px;text-align:left;color:var(--text-secondary)" colspan="9">Average</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:'+avgCol+'">'+avg.toFixed(2)+'</td>';
   html+='</tr>';
  }
  tbody.innerHTML=html;
@@ -15526,13 +15526,13 @@ function drawColorSeriesAverages(readings,colorRefMode){
   const c=!Number.isFinite(aDE)?pgThemeColor('--text-muted','#888'):aDE<1?pgThemeColor('--status-success','#4caf50'):aDE<3?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44');
   const cMax=!Number.isFinite(mDE)?pgThemeColor('--text-muted','#888'):mDE<1?pgThemeColor('--status-success','#4caf50'):mDE<3?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44');
   let r='<tr'+(bold?' style="border-top:2px solid var(--border);font-weight:600"':' style="border-bottom:1px solid var(--divider)"')+'>';
-  r+='<td style="padding:5px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+(g.color||'#666')+';vertical-align:middle;margin-right:5px"></span>'+label+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+g.de.length+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right">'+aDx.toFixed(4)+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right">'+aDy.toFixed(4)+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right">'+aY.toFixed(1)+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right;color:'+c+'">'+(Number.isFinite(aDE)?aDE.toFixed(2):'--')+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right;color:'+cMax+'">'+(Number.isFinite(mDE)?mDE.toFixed(2):'--')+'</td>';
+  r+='<td style="padding:4px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+(g.color||'#666')+';vertical-align:middle;margin-right:4px"></span>'+label+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+g.de.length+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right">'+aDx.toFixed(4)+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right">'+aDy.toFixed(4)+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right">'+aY.toFixed(1)+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right;color:'+c+'">'+(Number.isFinite(aDE)?aDE.toFixed(2):'--')+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right;color:'+cMax+'">'+(Number.isFinite(mDE)?mDE.toFixed(2):'--')+'</td>';
   r+='</tr>';
   return r;
  };
@@ -15652,7 +15652,7 @@ function showColorReadingDetail(rd,opts){
  const el=document.getElementById('colorDetailContent');
  if(!el) return;
  if(!rd){
-  el.innerHTML='<div style="text-align:center;padding:30px 0;color:var(--text-muted);font-size:13px;line-height:1.45">Select a color<br>to see details</div>';
+  el.innerHTML='<div style="text-align:center;padding:32px 0;color:var(--text-muted);font-size:13px;line-height:1.45">Select a color<br>to see details</div>';
   _selectedColorReadingName=null;
   _colorDetailPinned=false;
   return;
@@ -15704,10 +15704,10 @@ function showColorReadingDetail(rd,opts){
  const dxCol=dx==null?pgThemeColor('--text-muted','#888'):(Math.abs(dx)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dx)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
  const dyCol=dy==null?pgThemeColor('--text-muted','#888'):(Math.abs(dy)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dy)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
 
- let h='<div style="margin-bottom:10px;text-align:center">';
- h+='<span style="display:inline-block;width:18px;height:18px;border-radius:3px;background:'+targetColor+';vertical-align:middle;margin-right:6px"></span>';
+ let h='<div style="margin-bottom:12px;text-align:center">';
+ h+='<span style="display:inline-block;width:18px;height:18px;border-radius:3px;background:'+targetColor+';vertical-align:middle;margin-right:8px"></span>';
  h+='<span style="color:var(--text-primary);font-weight:700;font-size:14px">'+pgHtmlEsc(view.name||'')+'</span></div>';
- h+='<div style="display:flex;gap:8px;margin-bottom:10px;justify-content:center">';
+ h+='<div style="display:flex;gap:8px;margin-bottom:12px;justify-content:center">';
  h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+targetColor+'"></div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">Target</div></div>';
  h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+measuredColor+';'+(hasMeasuredXYZ?'':'opacity:.35')+'"></div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">Measured'+(isUnread?' (none)':'')+'</div></div></div>';
  h+='<table style="width:100%;font-size:12px;border-collapse:collapse">';
@@ -18353,7 +18353,7 @@ function meterOpenReportDialog(){
  const items=meterAllSeriesReportOptions();
  const list=document.getElementById('meterReportSeriesList');
  list.innerHTML=items.map(item=>
-  '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface-inset);border:1px solid var(--border);border-radius:6px;padding:8px 10px;cursor:pointer">'
+  '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface-inset);border:1px solid var(--border);border-radius:6px;padding:8px 12px;cursor:pointer">'
   +'<span style="display:flex;align-items:center;gap:8px"><input type="checkbox" value="'+item.key+'" checked> '+item.label+'</span>'
   +'<span style="font-size:var(--fs-xs);color:var(--text2)">'+(item.hasData?(item.count+' readings'):'No data yet')+'</span>'
   +'</label>'
@@ -19774,8 +19774,8 @@ async function loadCustomCcssList(){
   const active=ccssPreviewActiveValue
    ? ccssPreviewActiveValue===('custom\t'+f)
    : customCcssFile===f;
-  return '<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">'
-  +'<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" data-ccss-filename="'+ccssPreviewEscapeHtml(f)+'" style="flex:1;font-size:var(--fs-sm);padding:2px 6px;text-align:left" onclick="selectCustomCcss('+ccssPreviewEscapeHtml(JSON.stringify(f))+')"><span data-ccss-selected-mark>'+(active?'\u2713 ':'')+'</span>['+format+'] '+ccssPreviewEscapeHtml(label)+'</button>'
+  return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">'
+  +'<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" data-ccss-filename="'+ccssPreviewEscapeHtml(f)+'" style="flex:1;font-size:var(--fs-sm);padding:2px 8px;text-align:left" onclick="selectCustomCcss('+ccssPreviewEscapeHtml(JSON.stringify(f))+')"><span data-ccss-selected-mark>'+(active?'\u2713 ':'')+'</span>['+format+'] '+ccssPreviewEscapeHtml(label)+'</button>'
   +'<button class="btn btn-sm btn-danger-quiet btn-icon-sq" onclick="deleteCustomCcss('+ccssPreviewEscapeHtml(JSON.stringify(f))+')">\u2715</button></div>';
  }).join('');
 }

@@ -5,22 +5,22 @@ body.layout-desktop #meter3dLutWorkspaceCard .meter-lut-tools-content{width:calc
 body.layout-desktop #meter3dLutWorkspaceCard .meter-lut-tools-content{display:block}
 body.layout-desktop #meter3dLutWorkspaceCard .meter-lut-tools-close{display:none!important}
 body.layout-desktop #meter3dLutWorkspaceCard #meterSolvedLutSection{min-width:0}
-body.layout-desktop #meter3dLutWorkspaceCard #lutCubeViewWrap{display:block!important;position:absolute;top:0;right:0;width:calc(50% - 9px);min-width:0;padding:14px;box-sizing:border-box;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r-md)}
+body.layout-desktop #meter3dLutWorkspaceCard #lutCubeViewWrap{display:block!important;position:absolute;top:0;right:0;width:calc(50% - 9px);min-width:0;padding:16px;box-sizing:border-box;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r-md)}
 body.layout-desktop #meter3dLutWorkspaceCard #lutCubeView{max-width:none!important}
 /* Before a LUT is chosen: one line in a short box instead of an empty 4:3 canvas and tools that act on nothing (audit 2026-11-16). */
-.lut-cube-empty{display:none;margin:0;padding:28px 16px;border-radius:6px;background:var(--surface-inset);font-size:var(--fs-sm);line-height:1.45;color:var(--text-secondary);text-align:center}
+.lut-cube-empty{display:none;margin:0;padding:32px 16px;border-radius:6px;background:var(--surface-inset);font-size:var(--fs-sm);line-height:1.45;color:var(--text-secondary);text-align:center}
 #lutCubeViewWrap:has(#lutCubeView[data-empty]) .lut-cube-empty{display:block}
 #lutCubeViewWrap:has(#lutCubeView[data-empty]) .lut-cube-tools,#lutCubeView[data-empty]{display:none!important}
 body.layout-desktop #meter3dLutWorkspaceCard #meterSolvedLutList{background:var(--surface-inset)!important}
-.meter-solved-lut-row{display:flex;align-items:center;gap:6px;padding:4px;border-radius:var(--r-sm)}
-.meter-solved-lut-name{flex:1 1 auto;min-width:0;border:0;border-radius:var(--r-xs);padding:7px 8px;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+.meter-solved-lut-row{display:flex;align-items:center;gap:8px;padding:4px;border-radius:var(--r-sm)}
+.meter-solved-lut-name{flex:1 1 auto;min-width:0;border:0;border-radius:var(--r-xs);padding:8px 8px;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 .meter-solved-lut-name:hover{background:var(--selected-bg)}
 .meter-solved-lut-name.is-selected{background:var(--selected-bg);box-shadow:inset 3px 0 0 var(--accent)}
 .meter-solved-lut-name-main{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .meter-solved-lut-name-date{display:block;margin-top:2px;color:var(--text2);font-size:var(--fs-2xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-theme="light"] .meter-solved-lut-name:hover{background:var(--hover-bg)}
 [data-theme="light"] .meter-solved-lut-name.is-selected{background:var(--selected-bg)}
-.meter-3dlut-measure-card{width:min(900px,calc(100vw - 36px));max-height:calc(100vh - 36px);display:flex;flex-direction:column;gap:10px;background:var(--surface-modal);border:1px solid var(--border);border-radius:var(--r-md);padding:14px;box-sizing:border-box}
+.meter-3dlut-measure-card{width:min(900px,calc(100vw - 40px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;gap:12px;background:var(--surface-modal);border:1px solid var(--border);border-radius:var(--r-md);padding:16px;box-sizing:border-box}
 .meter-3dlut-measure-status{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--text);font-size:var(--fs-sm)}
 .meter-3dlut-measure-track{height:9px;border-radius:var(--r-sm);background:#0d0f18;border:1px solid rgba(255,255,255,.12);overflow:hidden}
 .meter-3dlut-measure-fill{height:100%;width:100%;transform:scaleX(0);transform-origin:left;background:var(--accent);transition:transform .2s var(--ease-out)}
@@ -30,15 +30,15 @@ body.layout-desktop #meter3dLutWorkspaceCard #meterSolvedLutList{background:var(
 #meterBuild3dLutCieHost #chartCIEExpandBtn{display:none!important}
 [data-theme="light"] .meter-3dlut-measure-card{background:var(--surface-modal);border-color:var(--border)}
 [data-theme="light"] .meter-3dlut-measure-track{background:var(--surface-inset);border-color:var(--border)}
-body.layout-desktop .dashboard > .card > h2{cursor:default;font-size:var(--fs-lg);margin-bottom:14px}
+body.layout-desktop .dashboard > .card > h2{cursor:default;font-size:var(--fs-lg);margin-bottom:16px}
 body.layout-desktop .dashboard > .card > h2::after{display:none}
 body.layout-desktop .dashboard > .card .drag-handle{display:none}
-body.layout-desktop .dashboard > #applyBar[data-desktop-active="true"]{display:block!important;position:sticky;bottom:12px;z-index:45;margin-top:12px;padding:10px 12px;background:rgb(20,20,31);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:0 8px 28px rgba(0,0,0,.4)}
+body.layout-desktop .dashboard > #applyBar[data-desktop-active="true"]{display:block!important;position:sticky;bottom:12px;z-index:45;margin-top:12px;padding:12px 12px;background:rgb(20,20,31);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:0 8px 28px rgba(0,0,0,.4)}
 #meterGreyLiveRail{display:contents}
-body.layout-desktop #chartsGreyscaleFullWrap{display:grid;grid-template-columns:minmax(0,3fr) minmax(320px,1fr);grid-template-rows:auto auto;gap:10px;align-items:stretch}
-body.layout-desktop #chartsGreyscaleFullWrap #meterGreyscaleLgPrimary{grid-column:1;grid-row:1;display:grid;grid-template-columns:180px minmax(0,1fr);grid-template-rows:var(--desktop-rgb-chart-height) auto;column-gap:8px;row-gap:10px;min-width:0;padding-top:18px}
+body.layout-desktop #chartsGreyscaleFullWrap{display:grid;grid-template-columns:minmax(0,3fr) minmax(320px,1fr);grid-template-rows:auto auto;gap:12px;align-items:stretch}
+body.layout-desktop #chartsGreyscaleFullWrap #meterGreyscaleLgPrimary{grid-column:1;grid-row:1;display:grid;grid-template-columns:180px minmax(0,1fr);grid-template-rows:var(--desktop-rgb-chart-height) auto;column-gap:8px;row-gap:12px;min-width:0;padding-top:20px}
 body.layout-desktop #chartsGreyscaleFullWrap #meterGammaBlock{grid-column:1;grid-row:2;min-width:0;margin:0 0 0 188px!important}
-body.layout-desktop #chartsGreyscaleFullWrap #meterEotfLuminanceGrid{grid-column:2;grid-row:1 / span 2;display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important;min-width:0;margin-bottom:0!important}
+body.layout-desktop #chartsGreyscaleFullWrap #meterEotfLuminanceGrid{grid-column:2;grid-row:1 / span 2;display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px!important;min-width:0;margin-bottom:0!important}
 /* Let the left RGB/Delta-E/Gamma stack establish the shared grid height.
    Splitting that real grid area avoids browser-specific vh rounding and keeps
    the bottom of Luminance aligned with the bottom of Gamma. */
@@ -49,7 +49,7 @@ body.layout-desktop #chartsGreyscaleFullWrap #meterEotfScroller,
 body.layout-desktop #chartsGreyscaleFullWrap #meterLuminanceScroller{height:100%;min-height:0}
 body.layout-desktop #chartsGreyscaleFullWrap #chartEOTF,
 body.layout-desktop #chartsGreyscaleFullWrap #chartGamma{height:100%!important;min-height:0!important}
-body.layout-desktop #chartsGreyscaleFullWrap #meterGreyLiveRail{display:grid;grid-template-rows:subgrid;width:180px;min-width:0;gap:10px;position:relative}
+body.layout-desktop #chartsGreyscaleFullWrap #meterGreyLiveRail{display:grid;grid-template-rows:subgrid;width:180px;min-width:0;gap:12px;position:relative}
 body.layout-desktop #chartsGreyscaleFullWrap #meterGreyRgbLegacyWrap{width:100%!important;height:100%!important;min-height:220px}
 body.layout-desktop #chartsGreyscaleFullWrap .meter-lg-rgb-column.is-readonly{height:auto;grid-template-rows:auto minmax(0,calc(var(--desktop-rgb-chart-height) - 78px)) auto;align-content:start}
 body.layout-desktop #chartsGreyscaleFullWrap #meterGreyscaleRgbBlock,
@@ -62,14 +62,14 @@ body.layout-desktop #chartsGreyscaleFullWrap #chartDeltaE,
 body.layout-desktop #chartsGreyscaleFullWrap #chartGammaValue{height:220px!important}
 body.layout-desktop #chartsGreyscaleFullWrap.lg-calibration-mode #meterGreyscaleLgPrimary{margin-bottom:0}
 body.layout-desktop #chartsGreyscaleFullWrap.lg-calibration-mode #meterGreyTvWrap{grid-row:1;width:100%!important;height:100%!important;min-height:220px!important}
-body.layout-desktop #meterGreyLiveRail #meterLiveReading{position:absolute;top:calc(var(--desktop-rgb-chart-height) + 10px);left:0;width:180px;margin:0!important;padding-top:18px;min-width:0;z-index:1}
+body.layout-desktop #meterGreyLiveRail #meterLiveReading{position:absolute;top:calc(var(--desktop-rgb-chart-height) + 10px);left:0;width:180px;margin:0!important;padding-top:20px;min-width:0;z-index:1}
 body.layout-desktop #meterGreyLiveRail #meterLiveReadingLabel{margin:0 0 4px!important}
-body.layout-desktop #meterGreyLiveRail #meterLiveReading>div:last-child{padding:9px!important;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r-md)}
-body.layout-desktop #meterGreyLiveRail .meter-live-primary-values{display:grid!important;grid-template-columns:1fr;gap:6px!important;margin:0!important;font-size:var(--fs-xs)!important}
+body.layout-desktop #meterGreyLiveRail #meterLiveReading>div:last-child{padding:8px!important;background:var(--surface-card);border:1px solid var(--border);border-radius:var(--r-md)}
+body.layout-desktop #meterGreyLiveRail .meter-live-primary-values{display:grid!important;grid-template-columns:1fr;gap:8px!important;margin:0!important;font-size:var(--fs-xs)!important}
 body.layout-desktop #meterGreyLiveRail .meter-live-primary-values>span{display:block;min-width:0;line-height:1.35;overflow-wrap:anywhere}
 body.layout-desktop #meterGreyLiveRail .meter-live-tgt{display:block;white-space:normal;margin-top:2px}
 body.layout-desktop #meterGreyLiveRail .meter-live-desktop-details{display:grid;grid-template-columns:minmax(0,1fr);gap:1px 8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:var(--fs-2xs);line-height:1.35;font-variant-numeric:tabular-nums}
-body.layout-desktop #meterExportRow{margin-top:22px!important}
+body.layout-desktop #meterExportRow{margin-top:24px!important}
 body.layout-desktop #meterCard.meter-two-point-active #meterThumbsWrap{width:min(360px,100%);margin-left:auto;margin-right:auto}
 body.layout-desktop #meterCard.meter-two-point-active #meterThumbsRow{flex:0 1 360px;width:100%}
 body.layout-desktop #meterCard.meter-two-point-active .meter-thumbs-nav{display:none}
@@ -82,7 +82,7 @@ body.layout-desktop .settings-card .card-section-head{max-width:680px}
 /* The workspace title already says Settings. */
 body.layout-desktop #settingsCard > h2{display:none}
 body.layout-desktop .site-footer{max-width:none;width:100%;margin:auto 0 0;padding:0 24px 20px;flex:0 0 auto}
-body.layout-desktop .site-footer-inner{background:transparent;border:0;border-radius:0;padding:14px 0}
+body.layout-desktop .site-footer-inner{background:transparent;border:0;border-radius:0;padding:16px 0}
 .desktop-utility-toggle,.desktop-utility-drawer{display:none}
 body.layout-desktop .desktop-utility-toggle{display:flex;position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:56;width:18px;height:62px;padding:0;align-items:center;justify-content:center;border:1px solid var(--border);border-right:0;border-radius:6px 0 0 7px;background:var(--surface-popover);color:var(--text2);font-size:22px;line-height:1;cursor:pointer;box-shadow:-4px 0 14px rgba(0,0,0,.3);transition:transform .22s var(--ease-drawer),color .15s ease-out,background-color .15s ease-out}
 body.layout-desktop .desktop-utility-toggle:hover{background:color-mix(in srgb,var(--text-primary) 8%,var(--surface-popover));color:var(--text-primary)}
@@ -92,19 +92,19 @@ body.layout-desktop .desktop-utility-drawer{display:flex;position:fixed;top:var(
 body.layout-desktop.desktop-utility-open .desktop-utility-toggle{transform:translate(calc(0px - var(--desktop-utility-width)),-50%)}
 @media(prefers-reduced-motion:reduce){body.layout-desktop .desktop-utility-toggle{transition:color .15s ease-out,background-color .15s ease-out}body.layout-desktop .desktop-utility-drawer{transition:none}}
 body.layout-desktop.desktop-utility-open .desktop-utility-drawer{transform:translateX(0)}
-.desktop-utility-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;border-bottom:1px solid var(--border);flex:0 0 auto}
+.desktop-utility-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);flex:0 0 auto}
 .desktop-utility-title{font-size:var(--fs-md);font-weight:700;color:var(--text)}
-.desktop-utility-close{border:0;background:transparent;color:var(--text2);font-size:1.2rem;cursor:pointer;padding:2px 5px;border-radius:var(--r-xs)}
+.desktop-utility-close{border:0;background:transparent;color:var(--text2);font-size:1.2rem;cursor:pointer;padding:2px 4px;border-radius:var(--r-xs)}
 .desktop-utility-close:hover{color:#fff;background:rgba(255,255,255,.06)}
-.desktop-utility-scroll{min-height:0;overflow-y:auto;padding:4px 14px 20px;scrollbar-color:#525264 #161621;scrollbar-width:thin}
-.desktop-utility-section{padding:13px 0;border-bottom:1px solid var(--border)}
+.desktop-utility-scroll{min-height:0;overflow-y:auto;padding:4px 16px 20px;scrollbar-color:#525264 #161621;scrollbar-width:thin}
+.desktop-utility-section{padding:12px 0;border-bottom:1px solid var(--border)}
 .desktop-utility-section:last-child{border-bottom:0}
-.desktop-utility-section h3{margin:0 0 9px;color:var(--text-secondary);font-size:var(--fs-sm);font-weight:600}
-.desktop-utility-alert{margin:0 0 10px;padding:9px 11px;border:1px solid color-mix(in srgb,var(--orange) 45%,var(--border));border-radius:var(--r-sm);background:color-mix(in srgb,var(--orange) 8%,var(--warn-base));color:var(--text-primary);font-size:var(--fs-xs);line-height:1.45}
+.desktop-utility-section h3{margin:0 0 8px;color:var(--text-secondary);font-size:var(--fs-sm);font-weight:600}
+.desktop-utility-alert{margin:0 0 12px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--orange) 45%,var(--border));border-radius:var(--r-sm);background:color-mix(in srgb,var(--orange) 8%,var(--warn-base));color:var(--text-primary);font-size:var(--fs-xs);line-height:1.45}
 .desktop-utility-alert strong{color:var(--orange)}
 /* Refused settings and HDMI link interruptions (Display Settings), and what
    is on the cable. */
-.signal-alert{margin:0 0 10px;padding:9px 11px;border:1px solid color-mix(in srgb,var(--orange) 45%,var(--border));border-radius:var(--r-sm);background:color-mix(in srgb,var(--orange) 7%,var(--warn-base));color:var(--text-primary);font-size:var(--fs-sm);line-height:1.45}
+.signal-alert{margin:0 0 12px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--orange) 45%,var(--border));border-radius:var(--r-sm);background:color-mix(in srgb,var(--orange) 7%,var(--warn-base));color:var(--text-primary);font-size:var(--fs-sm);line-height:1.45}
 .signal-alert[data-tone="refused"]{border-color:color-mix(in srgb,var(--status-error) 50%,var(--border));background:color-mix(in srgb,var(--status-error) 8%,var(--warn-base))}
 .signal-alert strong{color:var(--orange)}
 .signal-alert[data-tone="refused"] strong{color:var(--status-error)}
@@ -122,11 +122,11 @@ fieldset.signal-fields:disabled select,fieldset.signal-fields:disabled input{cur
    on, says so in the warning/alert tones the card already uses. */
 /* The port box above the setting tiles, on the tiles' surface; what is on
    the cable stands in the tiles themselves. */
-.signal-overview{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin:0 0 12px}
+.signal-overview{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin:0 0 12px}
 /* One column of the setting tiles below (.grid.setting-tiles: 3/2/1 columns,
-   10px gap), so the port box lines up with Resolution. */
-.signal-port{flex:0 0 calc((100% - 20px) / 3);max-width:100%;min-width:0;display:flex;flex-direction:column;gap:8px;margin:0}
-.signal-port-box{flex:1;display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:2px 12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--text-primary) 6%,transparent);border-radius:var(--r-md);background:var(--surface-inset)}
+   12px gap), so the port box lines up with Resolution. */
+.signal-port{flex:0 0 calc((100% - 24px) / 3);max-width:100%;min-width:0;display:flex;flex-direction:column;gap:8px;margin:0}
+.signal-port-box{flex:1;display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:2px 12px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--text-primary) 6%,transparent);border-radius:var(--r-md);background:var(--surface-inset)}
 .signal-port[hidden]{display:none}
 .signal-port-board{display:block;flex-basis:100%;width:100%;max-width:340px;height:auto;margin:0 auto;overflow:visible}
 .signal-port-board text{text-anchor:middle;font-family:inherit;font-variant-numeric:tabular-nums}
@@ -164,14 +164,14 @@ fieldset.signal-fields:disabled select,fieldset.signal-fields:disabled input{cur
 }
 /* The presets take the rest of the row beside the ports and wrap below them on a phone. */
 .signal-overview>.preset-bar{flex:1 1 320px;min-width:0;margin:0;align-self:flex-start}
-@container (max-width:720px){.signal-port,.signal-overview>.preset-bar{flex-basis:calc((100% - 10px) / 2)}}
+@container (max-width:720px){.signal-port,.signal-overview>.preset-bar{flex-basis:calc((100% - 12px) / 2)}}
 @container (max-width:420px){.signal-port,.signal-overview>.preset-bar{flex-basis:100%}}
 /* Below the fields: the daemon's sentences where the cable differs, or the
    whole readback from a daemon without parts. */
-.signal-wire{display:flex;flex-direction:column;gap:4px;margin:10px 0 0}
+.signal-wire{display:flex;flex-direction:column;gap:4px;margin:12px 0 0}
 /* The readback's live region stays rendered; empty, it takes no room. */
 #signalWireLine{margin:0;gap:0}
-#signalWireLine > :not([hidden]):not(:empty){margin-top:10px}
+#signalWireLine > :not([hidden]):not(:empty){margin-top:12px}
 #signalWireLine > :not([hidden]):not(:empty) ~ :not([hidden]):not(:empty){margin-top:4px}
 .signal-wire[hidden],.signal-wire-text[hidden]{display:none}
 .signal-wire-text{margin:0;font-size:var(--fs-sm);color:var(--text-secondary);font-variant-numeric:tabular-nums}
@@ -179,15 +179,15 @@ fieldset.signal-fields:disabled select,fieldset.signal-fields:disabled input{cur
 .signal-wire-adjusted:empty{display:none}
 #hdrCard input:disabled{opacity:.5;cursor:not-allowed}
 .desktop-utility-alert[hidden]{display:none}
-.desktop-utility-subtitle{margin:10px 0 6px;color:var(--text2);font-size:var(--fs-xs);font-weight:700;}
-.desktop-utility-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:5px 10px;font-size:var(--fs-xs);line-height:1.35}
+.desktop-utility-subtitle{margin:12px 0 8px;color:var(--text2);font-size:var(--fs-xs);font-weight:700;}
+.desktop-utility-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:4px 12px;font-size:var(--fs-xs);line-height:1.35}
 .desktop-utility-label{color:var(--text2);min-width:0}
 .desktop-utility-value{color:var(--text);min-width:0;text-align:right;overflow-wrap:anywhere}
 .desktop-utility-data{padding:8px;background:#0b0b12;border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:var(--fs-2xs);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
-.desktop-utility-data+.desktop-utility-data{margin-top:6px}
+.desktop-utility-data+.desktop-utility-data{margin-top:8px}
 .desktop-utility-cec-status{margin-bottom:8px;color:var(--text2);font-size:var(--fs-xs)}
-.desktop-utility-cec-actions{display:flex;gap:5px;flex-wrap:wrap}
-.desktop-utility-cec-actions .btn{padding:5px 8px;font-size:var(--fs-2xs)}
+.desktop-utility-cec-actions{display:flex;gap:4px;flex-wrap:wrap}
+.desktop-utility-cec-actions .btn{padding:4px 8px;font-size:var(--fs-2xs)}
 body.ui-offline.layout-desktop .desktop-utility-toggle,body.ui-offline.layout-desktop .desktop-utility-drawer,
 body.meter-autocal-active.layout-desktop .desktop-utility-toggle,body.meter-autocal-active.layout-desktop .desktop-utility-drawer,
 body.apply-settings-active.layout-desktop .desktop-utility-toggle,body.apply-settings-active.layout-desktop .desktop-utility-drawer,
@@ -313,11 +313,11 @@ body.layout-desktop #uiSettingsCard .ui-settings-sections{grid-template-columns:
 body.layout-desktop #uiSettingsCard .theme-swatch-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 body.layout-desktop #uiSettingsCard .ui-zoom-select{max-width:none;box-sizing:border-box}
 body.layout-desktop #uiSettingsCard .ui-settings-zoom{display:block}
-.ui-zoom-select{width:100%;max-width:130px;min-height:var(--control-h);padding:6px 28px 6px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--surface-field);color:var(--text-primary);font-size:var(--fs-sm);cursor:pointer}
+.ui-zoom-select{width:100%;max-width:130px;min-height:var(--control-h);padding:8px 24px 8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--surface-field);color:var(--text-primary);font-size:var(--fs-sm);cursor:pointer}
 .ui-settings-group{min-width:0}
-.ui-settings-group h3{display:flex;align-items:center;gap:6px;margin:0 0 9px;font-size:var(--fs-sm);color:var(--text-primary)}
+.ui-settings-group h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--fs-sm);color:var(--text-primary)}
 .ui-choice-list{display:grid;gap:8px}
-.ui-choice{display:grid;grid-template-columns:20px minmax(0,1fr);gap:3px 9px;width:100%;padding:11px 12px;text-align:left;background:var(--surface-inset);color:var(--text-primary);border:1px solid var(--border);border-radius:var(--r-md);cursor:pointer}
+.ui-choice{display:grid;grid-template-columns:20px minmax(0,1fr);gap:3px 8px;width:100%;padding:12px 12px;text-align:left;background:var(--surface-inset);color:var(--text-primary);border:1px solid var(--border);border-radius:var(--r-md);cursor:pointer}
 .ui-choice:hover:not(:disabled){border-color:var(--accent);background:var(--hover-bg)}
 .ui-choice[aria-pressed="true"]{border-color:var(--accent);background:var(--selected-bg);box-shadow:inset 0 0 0 1px var(--accent)}
 .ui-choice[aria-pressed="true"]::before{content:'\2713';grid-row:1 / span 2;color:var(--accent);font-weight:800}
@@ -340,15 +340,15 @@ body.layout-desktop #uiSettingsCard .ui-settings-zoom{display:block}
    accessible name. Desktop keeps the spacious selection tiles. */
 body.layout-tablet .dashboard > [data-widget="info"]{order:-300}
 body.layout-tablet .ui-settings-sections{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-body.layout-tablet .ui-choice-list{gap:5px}
-body.layout-tablet .ui-choice{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 36px;align-items:center;min-height:42px;padding:8px 10px;overflow:visible}
+body.layout-tablet .ui-choice-list{gap:4px}
+body.layout-tablet .ui-choice{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 36px;align-items:center;min-height:42px;padding:8px 12px;overflow:visible}
 body.layout-tablet .ui-choice::before{content:'';grid-column:2;grid-row:1;width:34px;height:18px;margin:0;border:0;border-radius:999px;background:var(--text-muted);transition:background-color .15s ease-out}
 body.layout-tablet .ui-choice::after{content:'';position:absolute;right:27px;top:50%;width:14px;height:14px;border-radius:50%;background:var(--text-inverse);box-shadow:0 1px 3px var(--shadow);transform:translateY(-50%);transition:transform .15s var(--ease-out)}
 body.layout-tablet .ui-choice[aria-pressed="true"]::before{background:var(--accent)}
 body.layout-tablet .ui-choice[aria-pressed="true"]::after{transform:translate(16px,-50%)}
-body.layout-tablet .ui-choice-title{grid-column:1;grid-row:1;display:flex;align-items:center;gap:6px;padding-right:8px}
+body.layout-tablet .ui-choice-title{grid-column:1;grid-row:1;display:flex;align-items:center;gap:8px;padding-right:8px}
 body.layout-tablet .ui-choice-title::after{content:'?';display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border:1px solid var(--border);border-radius:50%;color:var(--text-secondary);font-size:var(--fs-2xs);font-weight:700}
-body.layout-tablet .ui-choice-description{display:none;position:absolute;z-index:80;left:10px;right:10px;top:calc(100% + 5px);padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-popover);color:var(--text-primary);box-shadow:0 8px 22px var(--shadow);font-weight:400}
+body.layout-tablet .ui-choice-description{display:none;position:absolute;z-index:80;left:10px;right:10px;top:calc(100% + 5px);padding:8px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-popover);color:var(--text-primary);box-shadow:0 8px 22px var(--shadow);font-weight:400}
 body.layout-tablet .ui-choice:hover .ui-choice-description,body.layout-tablet .ui-choice:focus-visible .ui-choice-description{display:block}
 body.layout-tablet .ui-choice:disabled:hover .ui-choice-description,body.layout-tablet .ui-choice:disabled:focus-visible .ui-choice-description{display:block}
 /* UI Settings uses the exact segmented control treatment from the title bar. */
@@ -374,8 +374,8 @@ body.layout-tablet .ui-choice:disabled:hover .ui-choice-description,body.layout-
  body.layout-tablet #meterReportOverlay{
   position:fixed!important;inset:0!important;width:100vw!important;
   max-width:100vw!important;height:100vh;height:100dvh;margin:0!important;
-  padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
-   max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))!important;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+   max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))!important;
   align-items:center!important;justify-content:center!important;overflow:hidden
  }
  body.layout-tablet [id$="Modal"][style*="position:fixed"] > :first-child,
@@ -392,7 +392,7 @@ body.layout-tablet .ui-choice:disabled:hover .ui-choice-description,body.layout-
    jump bar built from the existing data-desktop-workspace metadata. */
 body.layout-tablet .hdr-actions{gap:8px}
 body.layout-tablet .layout-switch{padding:2px}
-body.layout-tablet .layout-switch-btn{min-height:44px;padding:0 14px;font-size:var(--fs-sm)}
+body.layout-tablet .layout-switch-btn{min-height:44px;padding:0 16px;font-size:var(--fs-sm)}
 body.layout-tablet .header .icon-btn{min-width:44px;min-height:44px}
 body.layout-tablet .hdr-power .icon-btn{width:44px;height:44px}
 body.layout-tablet .ccss-input{min-height:44px}
@@ -440,9 +440,9 @@ body.layout-tablet{padding-top:var(--pg-header-height,61px)}
 body.layout-tablet .update-btn-more{display:none}
 }
 .tablet-jump-nav{display:none}
-body.layout-tablet .tablet-jump-nav:not([hidden]){display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;gap:2px;padding:4px max(6px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));background:var(--surface-header);border-top:1px solid var(--border);box-shadow:0 -6px 18px var(--shadow);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;justify-content:safe center}
+body.layout-tablet .tablet-jump-nav:not([hidden]){display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;gap:2px;padding:4px max(8px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:var(--surface-header);border-top:1px solid var(--border);box-shadow:0 -6px 18px var(--shadow);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;justify-content:safe center}
 body.layout-tablet .tablet-jump-nav::-webkit-scrollbar{display:none}
-.tablet-nav-btn{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:64px;min-height:52px;padding:4px 10px;border:0;border-radius:var(--r-md);background:transparent;color:var(--text2);font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.1;white-space:nowrap;cursor:pointer;transition:background .16s ease-out,color .16s ease-out}
+.tablet-nav-btn{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:64px;min-height:52px;padding:4px 8px;border:0;border-radius:var(--r-md);background:transparent;color:var(--text2);font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:1.1;white-space:nowrap;cursor:pointer;transition:background .16s ease-out,color .16s ease-out}
 .tablet-nav-btn .desktop-nav-icon{flex:0 0 20px}
 .tablet-nav-btn[aria-current="page"]{background:var(--selected-bg);color:var(--text-primary);box-shadow:none}
 .tablet-nav-btn[aria-current="page"] .desktop-nav-icon{color:var(--accent)}
@@ -452,16 +452,16 @@ body.layout-tablet .tablet-jump-nav::-webkit-scrollbar{display:none}
 /* Narrow: Output, Patterns, Calibration + More; the rest live in a sheet
    above the bar (built by pgBuildTabletNav, never scrolls sideways). */
 body.layout-tablet .tablet-jump-nav.is-compact:not([hidden]){justify-content:stretch;overflow:visible}
-.tablet-jump-nav.is-compact .tablet-nav-btn{flex:1 1 0;min-width:0;padding:4px 6px}
+.tablet-jump-nav.is-compact .tablet-nav-btn{flex:1 1 0;min-width:0;padding:4px 8px}
 .tablet-nav-more[aria-expanded="true"]{background:var(--hover-bg);color:var(--text)}
 .tablet-nav-more.has-current{background:var(--selected-bg);color:var(--text-primary)}
 .tablet-nav-more.has-current .desktop-nav-icon{color:var(--accent)}
-.tablet-more-sheet{position:fixed;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));bottom:calc(68px + env(safe-area-inset-bottom));z-index:61;display:flex;flex-direction:column;gap:2px;max-width:340px;margin-left:auto;padding:6px;background:var(--surface-header);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:0 -6px 18px var(--shadow)}
+.tablet-more-sheet{position:fixed;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));bottom:calc(66px + env(safe-area-inset-bottom));z-index:61;display:flex;flex-direction:column;gap:2px;max-width:340px;margin-left:auto;padding:8px;background:var(--surface-header);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:0 -6px 18px var(--shadow)}
 .tablet-more-sheet[hidden]{display:none}
 .tablet-more-sheet{max-height:calc(100vh - 96px - var(--pg-header-height,61px));overflow-y:auto}
 .tablet-more-group{display:flex;flex:0 0 auto;flex-direction:column;gap:2px}
 .tablet-more-group+.tablet-more-group{margin-top:4px;padding-top:4px;border-top:1px solid var(--border)}
-.tablet-more-label{padding:6px 12px 2px;color:var(--text-muted);font-size:var(--fs-2xs);font-weight:700;line-height:1.4;}
+.tablet-more-label{padding:8px 12px 2px;color:var(--text-muted);font-size:var(--fs-2xs);font-weight:700;line-height:1.4;}
 .tablet-nav-sep{flex:0 0 1px;align-self:center;height:28px;margin:0 4px;background:var(--border)}
 .tablet-more-item{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;border:0;border-radius:var(--r-md);background:transparent;color:var(--text2);font:inherit;font-size:.875rem;font-weight:600;text-align:left;cursor:pointer;transition:background .16s ease-out,color .16s ease-out}
 .tablet-more-item .desktop-nav-icon{flex:0 0 20px}
@@ -482,7 +482,7 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]):fo
 html input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]):disabled,html select:disabled,html textarea:disabled{background-color:var(--control-disabled-bg)!important;color:var(--control-disabled-text)!important;border-color:var(--divider);opacity:1;cursor:not-allowed}
 :where(input[type=checkbox],input[type=radio]){width:16px;height:16px;margin:0;accent-color:var(--accent);flex:0 0 auto}
 body.layout-desktop #lutCubeDotSize{min-height:0}
-#lutCubeDotSize{padding:3px 6px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--surface-field);color:var(--text-primary);font:inherit}
+#lutCubeDotSize{padding:3px 8px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--surface-field);color:var(--text-primary);font:inherit}
 #lutCubeView,#ccssPreviewCanvas{outline:1px solid var(--border);outline-offset:-1px}
 [data-theme="light"] .btn-secondary,[data-theme="light"] .ccss-file-input::file-selector-button{background:color-mix(in srgb,var(--surface-inset) 96%,var(--text-primary));box-shadow:inset 0 0 0 1px var(--border)}
 [data-theme="light"] .btn-secondary:active:not(:disabled){background:color-mix(in srgb,var(--surface-inset) 84%,var(--text-primary))}
@@ -495,10 +495,10 @@ html .mode-select-wrap select:disabled{color:transparent!important}
 select{text-overflow:ellipsis}
 body.layout-desktop .dashboard > .card > h2{min-height:32px;align-items:center}
 #chartRGB,#chartDeltaE,#chartGammaValue,#chartEOTF,#chartGamma,#chartCubeView,#chartCIE,#chartColorDE{outline:1px solid var(--border);outline-offset:-1px}
-body.layout-tablet #meterSettingsGrid .meter-target-measure-btn{min-height:44px;padding:6px 12px;font-size:var(--fs-sm)}
+body.layout-tablet #meterSettingsGrid .meter-target-measure-btn{min-height:44px;padding:8px 12px;font-size:var(--fs-sm)}
 body.layout-tablet #meterGreyscaleRgbRow{flex-wrap:wrap}
 body.layout-tablet #meterGreyRgbLegacyWrap,body.layout-tablet #meterGreyTvWrap{flex:1 1 100%!important;width:100%!important;height:200px!important}
-body.layout-tablet .dashboard label:has(> input[type=checkbox]){display:inline-flex;gap:6px}
+body.layout-tablet .dashboard label:has(> input[type=checkbox]){display:inline-flex;gap:8px}
 #meterReadSeriesBtn.btn-secondary:not(:disabled){background:var(--accent-fill);color:var(--on-accent);box-shadow:none}
 #meterReadSeriesBtn.btn-secondary:not(:disabled):hover{background:color-mix(in srgb,var(--accent-fill) 86%,#000)}
 .toast.show,body.layout-tablet .tablet-jump-nav:not([hidden]){box-shadow:0 -2px 12px var(--shadow-soft)}
@@ -510,7 +510,7 @@ body.layout-tablet #meterSeriesTabRow{display:grid;grid-template-columns:repeat(
 body.layout-tablet #meterSeriesTabRow>.btn{grid-column:span 2}
 body.layout-tablet #meterSeriesTabRow>.btn:nth-last-child(-n+2){grid-column:span 3}
 .devinfo-vital,.devinfo-vital:first-child,.devinfo-vital:last-child{padding:8px 0}
-.devinfo-card .devinfo-value{margin:4px 0 6px;font-size:var(--fs-3xl)}
+.devinfo-card .devinfo-value{margin:4px 0 8px;font-size:var(--fs-3xl)}
 .devinfo-sub{margin-top:4px}
 body.layout-tablet .site-footer{padding:0 8px}
 body.layout-tablet :is(#customCcssEditorModal,#meterIccProfileModal){padding:8px!important}
@@ -521,7 +521,7 @@ body.layout-tablet .mode-select-value{font-size:16px}
 body.layout-tablet :is(#customCcssEditorModal,#meterIccProfileModal) input[type=checkbox]{width:22px;height:22px;min-width:22px}
 body.layout-tablet .btn-icon-sq{min-width:44px}
 body.layout-tablet #meterLutToolsBtn{margin-left:0;flex:1 1 auto}
-#meterSettingsGrid .meter-target-measure-btn{min-height:var(--control-h);padding:3px 10px;font-size:var(--fs-xs)}
+#meterSettingsGrid .meter-target-measure-btn{min-height:var(--control-h);padding:3px 12px;font-size:var(--fs-xs)}
 #meterSettingsGrid .meter-target-use-measured{font-size:var(--fs-xs)}
 body.layout-desktop #meterCard:not(.meter-patterns-only) #meterSettingsGrid :is(.field-gamut,.field-gamma,.field-chromaticity,.field-patch){flex:1 1 150px;max-width:320px}
 body.layout-desktop :is(.ccss-editor-panel,.meter-icc-panel){background:var(--surface-card)}
@@ -532,7 +532,7 @@ html body:has(#statusDot:not([style*="background"])) .dashboard :is(select:not(.
 html[data-theme] #meterGreyProfileBar{background:transparent!important;border:0!important;padding-left:0!important}
 .meter-scroll-sync>canvas{display:block}
 body.layout-desktop #meterGreyLiveRail .meter-live-desktop-details>*{white-space:nowrap}
-body.layout-desktop #meterGreyLiveRail .meter-live-detail-label:not(:first-child){margin-top:5px}
+body.layout-desktop #meterGreyLiveRail .meter-live-detail-label:not(:first-child){margin-top:4px}
 body.layout-desktop .status-bar .status-stack .status-label{max-width:360px}
 .update-hint,.meter-icc-note,.card-section-note{max-width:var(--read-w)}
 body.layout-desktop .toast{top:auto;bottom:24px;transform:translate(-50%,8px) scale(.97)}
@@ -557,12 +557,12 @@ input[type=checkbox]:not(.pg-switch *):disabled:checked::after{border-color:var(
 html[data-theme] .layout-switch-btn[aria-pressed="true"],html[data-theme] .layout-switch-btn[aria-pressed="true"]:hover{background:var(--selected-bg);color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--accent)}
 .preset-filter-chip[aria-pressed="true"]:not([data-kind="hdr"],[data-kind="dv"]){--chip:var(--accent)}
 body.layout-desktop #meter3dLutWorkspaceCard #lutCubeViewWrap{background:transparent!important;border:0!important;padding:0!important}
-body.layout-desktop :is(#meterEotfBlock,#meterLuminanceBlock)>div:first-child{gap:6px!important}
+body.layout-desktop :is(#meterEotfBlock,#meterLuminanceBlock)>div:first-child{gap:8px!important}
 #chartEotfLabel{flex:0 0 auto;white-space:nowrap}
 body.layout-desktop :is(#meterEotfBlock,#meterLuminanceBlock) label:has(>input[type=checkbox]){font-size:var(--fs-xs)!important;white-space:nowrap}
 body.layout-tablet .devinfo-facts .devinfo-control{padding:0;border:0;background:transparent}
 @media(max-width:600px){
-html body.layout-tablet{--tile-pad:8px 10px}
+html body.layout-tablet{--tile-pad:8px 12px}
 body.layout-tablet :is(.info-grid,.devinfo-facts)>:last-child:nth-child(odd){grid-column:1/-1}
 }
 @keyframes pg-status-pulse{50%{opacity:.35}}
@@ -635,8 +635,8 @@ body{font-family:var(--meso);font-synthesis:none;font-variant-numeric:tabular-nu
 button,input,select,textarea{font-family:inherit}
 ::selection{background:var(--accent-fill);color:var(--on-accent)}
 input,textarea{caret-color:var(--accent)}
-body.layout-desktop .desktop-workspace-title{font-size:1.75rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;margin:6px 0 16px 24px;color:var(--meso-lit)}
-body.layout-tablet .desktop-workspace-title{font-size:1.5rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;margin:10px 14px 8px;color:var(--meso-lit)}
+body.layout-desktop .desktop-workspace-title{font-size:1.75rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;margin:8px 0 16px 24px;color:var(--meso-lit)}
+body.layout-tablet .desktop-workspace-title{font-size:1.5rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;margin:12px 16px 8px;color:var(--meso-lit)}
 body.layout-desktop .dashboard > .card > h2,body.layout-tablet .dashboard > .card > h2{font-size:1.1875rem;font-weight:700;line-height:1.2;letter-spacing:-.01em;color:var(--meso-lit)}
 .field label,.meter-header-label,.preset-bar-title,.signal-port-title{font-weight:500;color:var(--text-muted)}
 strong,b{font-weight:700}
@@ -645,14 +645,14 @@ strong,b{font-weight:700}
    The signal leads, a hairline sets it off from the chain behind it (Pi,
    temperature, software, meter, warnings). One surface, not a row of
    separate pills, so every entry shares one baseline and one inset. */
-.header{border-bottom:0;padding:10px 20px}
+.header{border-bottom:0;padding:12px 20px}
 .logo{flex:0 0 auto}
 .logo .ver{font-weight:500;color:var(--text-muted)}
 .hdr-right{flex:1 1 0;min-width:0}
-.status-bar{flex:0 1 auto;min-width:0;order:1;margin-right:auto;justify-content:flex-start;gap:0 16px;min-height:36px;padding:4px 18px;border-radius:18px;background:var(--surface-card);font-size:var(--fs-xs);font-weight:500;color:var(--text-secondary)}
+.status-bar{flex:0 1 auto;min-width:0;order:1;margin-right:auto;justify-content:flex-start;gap:0 16px;min-height:36px;padding:4px 20px;border-radius:18px;background:var(--surface-card);font-size:var(--fs-xs);font-weight:500;color:var(--text-secondary)}
 .hdr-actions{order:2}
-.hdr-power{order:3;gap:6px}
-.status-bar > span,.status-bar .status-stack > .status-line,#hdmiWarnBadge:not(:empty){gap:7px;min-height:28px}
+.hdr-power{order:3;gap:8px}
+.status-bar > span,.status-bar .status-stack > .status-line,#hdmiWarnBadge:not(:empty){gap:8px;min-height:28px}
 #signalStatusWrap{padding-right:16px;box-shadow:1px 0 0 var(--border)}
 /* Desktop: the readout's edge on the cards' edge (240 px rail + 8 px), its text on the workspace title's (24 px in). */
 body.layout-desktop .status-bar{margin-left:8px;padding-left:24px}
@@ -676,7 +676,7 @@ body.layout-tablet #signalStatusText:has(.status-diff){display:block}
 body.layout-tablet #signalStatusText .status-diff{display:block}
 /* Two value lines: label and dot stay on the first. */
 body.layout-tablet #signalStatusWrap:has(.status-diff){align-items:baseline}
-body.layout-tablet #signalStatusWrap:has(.status-diff) > #signalDot{align-self:flex-start;margin-top:7px}
+body.layout-tablet #signalStatusWrap:has(.status-diff) > #signalDot{align-self:flex-start;margin-top:8px}
 /* Desktop: a long "→ sent" is cut (its title and the readout's tip say all
    of it), so the header keeps one row; on a wide screen it has the room.
    Where the row is still too narrow (1024 px with an update offered), the
@@ -699,27 +699,27 @@ body.layout-desktop .logo{min-width:212px}
 
 /* ---- Rail: keys ---- */
 body.layout-desktop .desktop-sidebar{background:var(--surface-sidebar);border-right:0;padding:8px 12px 16px 16px}
-.desktop-nav-group+.desktop-nav-group{margin-top:18px}
-.desktop-nav-group-label{font-size:var(--fs-2xs);font-weight:500;color:var(--text-muted);padding:0 14px 5px}
+.desktop-nav-group+.desktop-nav-group{margin-top:20px}
+.desktop-nav-group-label{font-size:var(--fs-2xs);font-weight:500;color:var(--text-muted);padding:0 16px 4px}
 .desktop-nav{gap:2px}.desktop-nav-group{gap:2px}
-.desktop-nav-btn{min-height:42px;padding:9px 14px;border-radius:14px;font-size:.9375rem;font-weight:500;gap:12px;color:var(--text-secondary)}
+.desktop-nav-btn{min-height:42px;padding:8px 16px;border-radius:14px;font-size:.9375rem;font-weight:500;gap:12px;color:var(--text-secondary)}
 .desktop-nav-btn[aria-current="page"]{background:var(--surface-card);color:var(--meso-lit);font-weight:700}
 .desktop-nav-btn[aria-current="page"] .desktop-nav-icon{color:var(--accent)}
 .desktop-nav-icon svg{width:19px;height:19px}
 .desktop-sidebar-toggle{border-color:transparent;background:transparent;border-radius:50%}
 
 /* ---- Sections: one soft panel each ---- */
-body.layout-desktop .dashboard{padding:14px 24px 32px 8px;gap:12px}
-body.layout-desktop .dashboard > .card{background:var(--surface-card);border:0;border-radius:var(--r-lg);padding:22px 24px 24px}
-body.layout-desktop .dashboard > .card > h2{margin-bottom:18px}
-body.layout-tablet .dashboard{padding:0 10px 14px;gap:10px}
-body.layout-tablet .dashboard > .card{border:0;border-radius:var(--r-lg);padding:13px 14px 18px}
-body.layout-tablet .dashboard > .card > h2{margin-bottom:10px}
+body.layout-desktop .dashboard{padding:16px 24px 32px 8px;gap:16px}
+body.layout-desktop .dashboard > .card{background:var(--surface-card);border:0;border-radius:var(--r-lg);padding:24px 24px 24px}
+body.layout-desktop .dashboard > .card > h2{margin-bottom:20px}
+body.layout-tablet .dashboard{padding:0 8px 16px;gap:16px}
+body.layout-tablet .dashboard > .card{border:0;border-radius:var(--r-lg);padding:16px}
+body.layout-tablet .dashboard > .card > h2{margin-bottom:12px}
 
 /* ---- Keys: a setting with its name inside ---- */
-.setting-tiles > .field{background:var(--meso-key);border-radius:var(--r-md);padding:9px 6px 3px 14px;gap:0;min-width:0;transition:box-shadow .14s ease-out}
+.setting-tiles > .field{background:var(--meso-key);border-radius:var(--r-md);padding:8px 8px 3px 16px;gap:0;min-width:0;transition:box-shadow .14s ease-out}
 .setting-tiles > .field > label{font-size:var(--fs-xs);line-height:1.3}
-.setting-tiles > .field select,.setting-tiles > .field input:not([type=checkbox]):not([type=radio]){background-color:transparent;border-color:transparent;padding-left:0;font-size:1rem;font-weight:600;color:var(--meso-lit);width:100%;border-radius:8px}
+.setting-tiles > .field select,.setting-tiles > .field input:not([type=checkbox]):not([type=radio]){background-color:transparent;border-color:transparent;padding-top:4px;padding-bottom:4px;padding-left:0;font-size:1rem;font-weight:600;color:var(--meso-lit);width:100%;border-radius:8px}
 /* The Light theme paints every select and input with !important (the [data-theme="light"] field rule above); a key carries the fill itself. */
 [data-theme="light"] .setting-tiles > .field select:not(:disabled),[data-theme="light"] .setting-tiles > .field input:not([type=checkbox]):not([type=radio]):not(:disabled){background-color:transparent!important}
 /* Resolution draws its value in .mode-select-value over a select whose own text stays transparent. */
@@ -730,12 +730,12 @@ body.layout-tablet .dashboard > .card > h2{margin-bottom:10px}
 .setting-tiles > .field:has(:focus-visible:not(.meter-help-tip)){box-shadow:0 0 0 2px var(--focus-ring)}
 .setting-tiles > .field:has(select[data-pg-dd-open]){background:var(--meso-key-hi);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .setting-tiles > .field .mode-select-value{font-size:1rem;font-weight:600;color:var(--meso-lit);padding-left:0;left:0}
-.grid.setting-tiles{gap:10px}
+.grid.setting-tiles{gap:12px}
 .field select,.field input,.inline-select,.meter-card-header-select{font-weight:500}
 .selftest-sub{color:var(--text-secondary)}
 
 /* ---- On the cable: the readback in each field it covers ---- */
-.setting-tiles > .field > .field-wire{grid-column:1;grid-row:3;display:flex;align-items:flex-start;gap:5px;min-width:0;margin:-3px 0 9px;font-size:var(--fs-xs);font-weight:500;line-height:1.3;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.setting-tiles > .field > .field-wire{grid-column:1;grid-row:3;display:flex;align-items:flex-start;gap:4px;min-width:0;margin:-3px 0 8px;font-size:var(--fs-xs);font-weight:500;line-height:1.3;color:var(--text-muted);font-variant-numeric:tabular-nums}
 .setting-tiles > .field > .field-wire[hidden]{display:none}
 .field-wire:is([data-state="matches"],[data-state="read"],[data-state="differs"])::before{content:"";flex:0 0 auto;width:12px;height:12px;background:currentColor;-webkit-mask:var(--fw-icon) center/contain no-repeat;mask:var(--fw-icon) center/contain no-repeat}
 .field-wire[data-state="matches"]::before{--fw-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.4 4.8 9 9.8 3.2' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background:var(--status-success)}
@@ -752,16 +752,16 @@ body.layout-tablet .dashboard > .card > h2{margin-bottom:10px}
 /* The proof reads a step above the labels. */
 .setting-tiles > .field > .field-wire[data-state="matches"]{color:var(--text-secondary)}
 /* The marks explained once, under the fields. */
-.field-wire-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 0;font-size:var(--fs-xs);line-height:1.3;color:var(--text-muted)}
+.field-wire-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:12px 0 0;font-size:var(--fs-xs);line-height:1.3;color:var(--text-muted)}
 .field-wire-legend[hidden]{display:none}
-.field-wire-legend .field-wire{display:inline-flex;align-items:center;gap:5px;font-weight:500;color:var(--text-muted)}
+.field-wire-legend .field-wire{display:inline-flex;align-items:center;gap:4px;font-weight:500;color:var(--text-muted)}
 .field-wire-legend .field-wire[data-state="differs"]::before{background:var(--warning-text)}
 /* Pending: the dot a changed tile carries after its label. */
 .field-wire-legend .field-wire[data-state="pending"]::before{content:"";flex:0 0 auto;width:6px;height:6px;margin:0 3px;border-radius:50%;background:var(--accent)}
 .field-wire-legend .meter-help-tip{margin-left:2px}
 .field-wire-old{flex-basis:100%}
 /* A value not applied yet: an accent dot after the tile's label (the Apply bar names the change); the legend shows it too. */
-:is(.setting-tiles,.signal-fields) > .field:is(.is-changed,.is-wire-pending) > label::after{content:"";display:inline-block;width:6px;height:6px;margin-left:7px;border-radius:50%;background:var(--accent);vertical-align:.12em}
+:is(.setting-tiles,.signal-fields) > .field:is(.is-changed,.is-wire-pending) > label::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-radius:50%;background:var(--accent);vertical-align:.12em}
 .field-wire[data-state="differs"]::before{--fw-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 1.2 11 10.4H1Z' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M6 4.6v2.6M6 8.7v.1' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E")}
 .setting-tiles > .field.is-wire-differs{box-shadow:inset 0 0 0 1.5px var(--warning-text)}
 @media (forced-colors:active){.field-wire::before{forced-color-adjust:none;background:CanvasText!important}.setting-tiles > .field.is-wire-differs{outline:2px solid Highlight}.setting-tiles > .field:is(.is-changed,.is-wire-pending) > label::after,.field-wire-legend .field-wire[data-state="pending"]::before{forced-color-adjust:none;background:Highlight}}
@@ -772,7 +772,7 @@ body.layout-tablet .dashboard > .card > h2{margin-bottom:10px}
 
 /* ---- What is pressed: round ---- */
 .btn{border-radius:999px;font-weight:700}
-.btn-sm{padding-left:14px;padding-right:14px}
+.btn-sm{padding-left:16px;padding-right:16px}
 .card h2 .btn-reset{color:var(--text-secondary);box-shadow:none;background:transparent}
 .card h2 .btn-reset:hover,.card h2 .btn-reset:focus-visible{background:var(--neutral-fill)}
 .card h2 .btn-reset:hover,.card h2 .btn-reset:focus-visible{color:var(--warning-text)}
@@ -791,26 +791,26 @@ input[type=checkbox]:not(.pg-switch *):not(:checked):not(:disabled){border-color
 
 /* ---- Tablet and phone ----
    Header row 1: logo, temperature, update, power. Row 2: the status readout
-   at the cards' width (the dashboard's 10 px inset). The logo glyph, the
+   at the cards' width (the dashboard's 8 px inset). The logo glyph, the
    readout's lines, the workspace title and the card text all start 24 px
    from the edge (the logo PNG carries 64/240 of its height as clear space:
    8 px at 30 px, so the image starts at 16). */
-body.layout-tablet .header{padding:6px 10px 7px;column-gap:8px;row-gap:5px}
+body.layout-tablet .header{padding:8px;column-gap:8px;row-gap:4px}
 body.layout-tablet .hdr-right{display:contents}
-body.layout-tablet .logo{order:0;margin-right:auto;padding-left:6px}
+body.layout-tablet .logo{order:0;margin-right:auto;padding-left:8px}
 body.layout-tablet .logo img{height:30px}
 body.layout-tablet .hdr-actions{order:1;flex:0 1 auto}
 body.layout-tablet .hdr-power{order:2;margin-left:0}
 body.layout-tablet .hdr-power::before{display:none}
-body.layout-tablet .status-bar{order:3;flex:1 1 100%;margin:0;min-height:0;padding:6px 14px;border-radius:var(--r-lg,16px);flex-wrap:wrap;justify-content:flex-start;gap:0 14px;font-size:var(--fs-xs)}
-body.layout-tablet .status-bar > span,body.layout-tablet .status-bar .status-stack > .status-line,body.layout-tablet #hdmiWarnBadge:not(:empty){min-height:19px;gap:6px}
+body.layout-tablet .status-bar{order:3;flex:1 1 100%;margin:0;min-height:0;padding:8px 16px;border-radius:var(--r-lg,16px);flex-wrap:wrap;justify-content:flex-start;gap:0 16px;font-size:var(--fs-xs)}
+body.layout-tablet .status-bar > span,body.layout-tablet .status-bar .status-stack > .status-line,body.layout-tablet #hdmiWarnBadge:not(:empty){min-height:19px;gap:8px}
 body.layout-tablet #signalStatusWrap{flex:1 1 100%;min-height:22px;padding:0;box-shadow:none}
 body.layout-tablet #signalStatusText{font-size:min(.9375rem,3.9vw);white-space:normal}
 /* A pattern name wraps to its own line rather than shrinking to "On TV: 2…". */
 body.layout-tablet .status-bar > .status-pattern{flex:0 1 auto;min-width:0;max-width:100%}
 body.layout-tablet .status-bar .status-pattern .status-label{max-width:100%}
 /* From 700 px the readout fits one line, the signal set off by a hairline as on desktop; below that it stacks. */
-@media(min-width:700px){body.layout-tablet #signalStatusWrap{flex:0 0 auto;padding-right:14px;box-shadow:1px 0 0 var(--border)}}
+@media(min-width:700px){body.layout-tablet #signalStatusWrap{flex:0 0 auto;padding-right:16px;box-shadow:1px 0 0 var(--border)}}
 /* Narrow phones: an absent meter is left out of the readout rather than taking a third line. */
 @media(max-width:383px){body.layout-tablet :is(#meterStatusWrap,#calStatusWrap).is-absent{display:none!important}}
 /* With an update offered the readout has less room: an absent meter gives way below the one-line width. */
@@ -819,15 +819,15 @@ body.layout-tablet .status-bar .status-pattern .status-label{max-width:100%}
 @media(max-width:400px){body.layout-tablet #updateBtn{font-size:0;width:44px;padding:0;justify-content:center;gap:0}}
 /* Logo, update and power on one row at 320 px: the version gives way while an update is offered (the update card names it). */
 @media(max-width:340px){body.layout-tablet .header:has(#updateBtn.update-pulse) .logo .ver{display:none}}
-/* Temperature reads on row 1, beside power (10 px inset + 94 px power + 14 px gap). */
-body.layout-tablet #tempDisplay{position:absolute;right:118px;top:6px;height:44px;margin:0}
+/* Temperature reads on row 1, beside power (8 px inset + 96 px power + 14 px gap), centred on it (8 px from the top, 44 px tall). */
+body.layout-tablet #tempDisplay{position:absolute;right:118px;top:8px;height:44px;margin:0}
 body.layout-tablet .header:has(#updateBtn.update-pulse) #tempDisplay{position:static;height:auto;min-height:20px}
 @media(max-width:340px){body.layout-tablet #tempDisplay{position:static;height:auto;min-height:20px}}
 /* The card's drag grip: a grabber centred in the card's top padding, so the title starts on the card's edge with everything else and the
    grip does not sit on the card's line (audit 2026-11-16: in the 14 px left padding it touched it). It hits at 44 x 24 px, reaching into
    the gap above the card, not into the title row. */
 body.layout-tablet .dashboard>.card>h2{position:relative}
-body.layout-tablet .dashboard>.card>h2>.drag-handle{position:absolute;left:50%;top:-13px;width:44px;height:13px;margin:0;padding:0;justify-content:center;align-items:center;transform:translateX(-50%)}
+body.layout-tablet .dashboard>.card>h2>.drag-handle{position:absolute;left:50%;top:-16px;width:44px;height:16px;margin:0;padding:0;justify-content:center;align-items:center;transform:translateX(-50%)}
 body.layout-tablet .dashboard>.card>h2>.drag-handle::before{content:"";position:absolute;inset:-11px 0 0}
 body.layout-tablet .dashboard>.card>h2>.drag-handle>svg{transform:rotate(90deg)}
 
@@ -845,7 +845,7 @@ body.layout-tablet .meter-help-tip{width:20px;height:20px}
  body.layout-desktop .setting-tiles>.field>.meter-help-tip::before{inset:-11px -6px 0}
 }
 /* Touch: 44 px wide, grown upwards only, so the select or preset row under the mark keeps its own taps. */
-/* 36 px up from the mark's bottom: clear of the tile above (10 px gap + its 4 px bottom padding). */
+/* 36 px up from the mark's bottom: clear of the tile above (the 12 px gap, 8 on a phone, and the tile's bottom padding). */
 body.layout-tablet :is(.setting-tiles>.field,.preset-bar-label)>.meter-help-tip::before{top:auto;bottom:0;height:36px;transform:translateX(-50%)}
 @media(pointer:coarse){body.layout-desktop :is(.setting-tiles>.field,.preset-bar-label)>.meter-help-tip::before{top:auto;bottom:0;height:36px;transform:translateX(-50%)}}
 /* The tile whose tip is open lights as with an open dropdown, so a full-width card on the phone points back to it. */
@@ -855,7 +855,7 @@ body.layout-tablet .meter-icc-help{width:20px;height:20px}
 /* Forced colours paint backgrounds as Canvas: draw the "i" in the text colour. */
 @media(forced-colors:active){.meter-help-tip::after{forced-color-adjust:none;background:CanvasText}}
 /* The bar as a dock. */
-body.layout-tablet .tablet-jump-nav:not([hidden]){left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));padding:5px;border:0;border-radius:26px;background:var(--surface-popover);gap:2px;
+body.layout-tablet .tablet-jump-nav:not([hidden]){left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));padding:4px;border:0;border-radius:26px;background:var(--surface-popover);gap:2px;
  /* No drop shadow: nothing translucent may lie over a swatch scrolling past.
     A solid field in the page colour closes the gap under and beside the dock. */
  box-shadow:0 34px 0 12px var(--surface-page)}
@@ -864,11 +864,11 @@ body.layout-tablet .tablet-jump-nav:not([hidden]){left:10px;right:10px;bottom:ca
 .tablet-nav-btn[aria-current="page"] .desktop-nav-icon{color:var(--accent)}
 .tablet-nav-more.has-current .desktop-nav-icon{color:var(--accent)}
 @media(max-width:600px){
- body.layout-tablet .card h2 .btn-reset{padding:6px 11px 6px 9px;font-size:var(--fs-xs)}
+ body.layout-tablet .card h2 .btn-reset{padding:8px 12px 8px 8px;font-size:var(--fs-xs)}
  body.layout-tablet .dashboard > .card > h2{font-size:1.0625rem}
  /* Two keys to a row: six settings in three rows. */
  body.layout-tablet fieldset.setting-tiles.signal-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- body.layout-tablet .setting-tiles > .field{padding:8px 4px 0 13px}
+ body.layout-tablet .setting-tiles > .field{padding:8px 4px 0 12px}
  body.layout-tablet .setting-tiles > .field select,body.layout-tablet .setting-tiles > .field .mode-select-value{font-size:.9375rem}
 }
 /* Below 360 px two keys to a row cut the values a calibrator reads
@@ -882,7 +882,7 @@ body.layout-tablet .tablet-jump-nav:not([hidden]){left:10px;right:10px;bottom:ca
    tab, a panel) takes the same three surfaces as Output: a well for what is
    read, a key for what is pressed, a lit key for what is chosen. What is
    live or chosen among peers carries the 1.5 px ring of the signal pill. */
-.diag-now{border:0;background:var(--meso-well);padding:10px 14px}
+.diag-now{border:0;background:var(--meso-well);padding:12px 16px}
 .diag-now[data-state="live"]{background:var(--meso-well);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .pat-btn{border:0;border-radius:var(--r-md);background:var(--meso-key)}
 .pat-btn:hover{background:var(--meso-key-hi)}
@@ -890,9 +890,9 @@ body.layout-tablet .tablet-jump-nav:not([hidden]){left:10px;right:10px;bottom:ca
 [data-theme="light"] .pat-btn:hover{background-color:var(--meso-key-hi)!important}
 .pat-btn:focus-visible{box-shadow:0 0 0 2px var(--focus-ring)}
 .layout-switch{border:0;border-radius:999px;padding:3px;background:var(--meso-well)}
-.layout-switch-btn{border-radius:999px;padding:4px 14px}
+.layout-switch-btn{border-radius:999px;padding:4px 16px}
 .layout-switch-btn[aria-pressed="true"],.layout-switch-btn[aria-pressed="true"]:hover{background:var(--meso-key-hi);color:var(--meso-lit);box-shadow:none}
-.theme-swatch-btn{border:0;border-radius:999px;padding:8px 14px 8px 10px;background:var(--meso-key)}
+.theme-swatch-btn{border:0;border-radius:999px;padding:8px 16px 8px 12px;background:var(--meso-key)}
 .theme-swatch-btn:hover{background:var(--meso-key-hi)}
 .theme-swatch-btn[aria-pressed="true"]{background:var(--meso-key-hi);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .info-item{border:0}
@@ -926,7 +926,7 @@ body.layout-desktop .devinfo-facts:not(.update-facts){grid-template-columns:repe
 .setting-tiles > .field.is-no-display{--meso-state:color-mix(in srgb,var(--orange) 55%,var(--field-border-hover))}
 /* Resolution without modes shows a status line, not a value: muted, lighter, with room for its dot. */
 .setting-tiles > .field .mode-select-wrap.is-empty .mode-select-value{color:var(--text-secondary);font-weight:500}
-.setting-tiles > .field .mode-select-wrap.is-no-display .mode-select-value{padding-left:15px}
+.setting-tiles > .field .mode-select-wrap.is-no-display .mode-select-value{padding-left:16px}
 /* A theme's disabled fill would stand in the key as a box of its own. */
 .setting-tiles > .field select:disabled{background-color:transparent!important}
 /* Light on the desktop: an older rule above gives a tile its card's tone there (--tile-bg on body),
@@ -1060,6 +1060,21 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
  --glow-accent-hi:#ff8b45;--glow-accent-lo:#ff6412;--glow-accent-hover-hi:#ff9a5c;--glow-accent-hover-lo:#ff711f;--glow-accent-shadow:rgba(255,100,18,.38);--glow-pend:#ff9a5c;
 }
 
+/* Nachhall (T3 Code): neutral glass on near-black, red only for the signal.
+   The ground is T3's halftone: grey dots that light up toward the bottom
+   right corner and fade out over the rest of the page; the header has none.
+   The TV start screen draws the same ground (pgen_bootscreen.c, GROUND_HALFTONE). */
+:root[data-skin="glow"][data-theme-id="nachhall"]{
+ --surface-field:#1c1c1c;
+ --glow-line:rgba(212,212,212,.09);--glow-line2:rgba(212,212,212,.15);
+ --glow-sheen:linear-gradient(135deg,#262626 0%,#161616 55%,#121212 85%);
+ --glow-ground:radial-gradient(min(1200px,95vw) min(760px,80vh) at 100% 100%,transparent 0%,rgba(10,10,10,.6) 38%,#0a0a0a 72%),radial-gradient(circle,rgba(225,225,225,.28) 1.1px,transparent 1.8px) 0 0/9px 9px,#0a0a0a;
+ --glow-ground-top:#0a0a0a;
+ --glow-key:#1d1d1d;--glow-key-hi:#262626;--glow-key-ic:#1f1f1f;--glow-raised:#171717;
+ --glow-accent-hi:#dc3328;--glow-accent-lo:#b3241b;--glow-accent-hover-hi:#dc3328;--glow-accent-hover-lo:#c52c22;--glow-accent-shadow:rgba(220,51,40,.45);--glow-pend:#ff6a5e;
+ --switch-on:#dc3328;
+}
+
 /* Everything below is the Glow look, in every theme. */
 /* The ground is a fixed layer of its own behind the page (background-attachment:fixed is not painted fixed on iOS). */
 :root[data-skin="glow"][data-theme] body{background:var(--bg)}
@@ -1087,11 +1102,11 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] body:is(.layout-desktop,.layout-tablet) .dashboard > .card{background:var(--glow-sheen);box-shadow:inset 0 0 0 1px var(--glow-line)}
 
 /* ---- Setting tiles: icon tile, name, value, cable line ---- */
-:root[data-skin="glow"][data-theme] .setting-tiles > .field{grid-template-rows:auto auto auto auto;row-gap:0;background:var(--glow-tint);border-radius:16px;padding:14px 8px 8px 16px;box-shadow:inset 0 0 0 1px var(--glow-line2)}
-:root[data-skin="glow"][data-theme] .setting-tiles > .field::before{content:"";grid-column:1;grid-row:1;justify-self:start;width:34px;height:34px;margin-bottom:14px;border-radius:10px;background:var(--glow-ic,none) center/18px 18px no-repeat,var(--glow-key-ic);box-shadow:inset 0 0 0 1px var(--glow-line)}
+:root[data-skin="glow"][data-theme] .setting-tiles > .field{grid-template-rows:auto auto auto auto;row-gap:0;background:var(--glow-tint);border-radius:16px;padding:16px 8px 8px 16px;box-shadow:inset 0 0 0 1px var(--glow-line2)}
+:root[data-skin="glow"][data-theme] .setting-tiles > .field::before{content:"";grid-column:1;grid-row:1;justify-self:start;width:34px;height:34px;margin-bottom:16px;border-radius:10px;background:var(--glow-ic,none) center/18px 18px no-repeat,var(--glow-key-ic);box-shadow:inset 0 0 0 1px var(--glow-line)}
 :root[data-skin="glow"][data-theme] .setting-tiles > .field > label{grid-row:2}
 :root[data-skin="glow"][data-theme] .setting-tiles > .field > :is(select,.mode-select-wrap){grid-row:3}
-:root[data-skin="glow"][data-theme] .setting-tiles > .field > .field-wire{grid-row:4;margin:-2px 0 6px}
+:root[data-skin="glow"][data-theme] .setting-tiles > .field > .field-wire{grid-row:4;margin:-2px 0 8px}
 :root[data-skin="glow"][data-theme] .setting-tiles > .field > :is(.meter-help-tip,.mode-retry){grid-row:1;align-self:start;margin-top:8px}
 :root[data-skin="glow"][data-theme] .setting-tiles > .field :is(select,input:not([type=checkbox]):not([type=radio]),.mode-select-value){font-family:var(--glow-display);font-size:1.0625rem;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 /* An open menu is lit, not orange: orange is the signal (the port in use, a value not applied yet, the action that sends it). */
@@ -1126,7 +1141,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] .btn-secondary:hover{background:var(--glow-key-hi)}
 /* A button that cannot be pressed says so (these rules outweigh the page's own .btn:disabled). */
 :root[data-skin="glow"][data-theme] .btn-secondary:disabled,:root[data-skin="glow"][data-theme] .btn-secondary:disabled:hover{background:var(--control-disabled-bg);color:var(--control-disabled-text);box-shadow:inset 0 0 0 1px var(--glow-line)}
-/* One flat fill: DESIGN.md has no gradient in the chrome (audit 2026-11-16). */
+/* One flat fill: DESIGN.md has no gradient in the chrome (audit 2026-11-16); a ported theme keeps its original's (DESIGN.md "Ported themes": Nachhall, below). */
 :root[data-skin="glow"][data-theme] .btn-primary{background:var(--glow-accent-hi);color:var(--on-accent);font-weight:700;box-shadow:inset 0 0 0 1px var(--glow-line2)}
 :root[data-skin="glow"][data-theme] .btn-primary:hover{background:var(--glow-accent-hover-lo)}
 :root[data-skin="glow"][data-theme] .btn-primary:disabled{background:var(--glow-key);color:var(--control-disabled-text);box-shadow:inset 0 0 0 1px var(--glow-line)}
@@ -1159,13 +1174,13 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] .tablet-nav-btn[aria-current="page"]{background:var(--glow-current);font-weight:600}
 
 /* ---- From tablet width: the cable line reads top right, beside the icon tile ---- */
-@media(min-width:700px){:root[data-skin="glow"][data-theme] .setting-tiles > .field > .field-wire{grid-row:1;justify-self:end;align-self:start;justify-content:flex-end;max-width:calc(100% - 50px);margin:8px 10px 0 0;text-align:right}
+@media(min-width:700px){:root[data-skin="glow"][data-theme] .setting-tiles > .field > .field-wire{grid-row:1;justify-self:end;align-self:start;justify-content:flex-end;max-width:calc(100% - 50px);margin:8px 12px 0 0;text-align:right}
 :root[data-skin="glow"][data-theme] .setting-tiles > .field::before{margin-bottom:12px}
-:root[data-skin="glow"][data-theme] .setting-tiles > .field{padding-bottom:6px}
+:root[data-skin="glow"][data-theme] .setting-tiles > .field{padding-bottom:8px}
 }
 /* ---- Phone: the icon stands beside the name, so a tile is as low as its name, value and cable line ---- */
 @media(max-width:699px){
- :root[data-skin="glow"][data-theme] .setting-tiles > .field{grid-template-rows:auto auto auto;padding:11px 4px 4px 13px}
+ :root[data-skin="glow"][data-theme] .setting-tiles > .field{grid-template-rows:auto auto auto;padding:12px 4px 4px 12px}
  :root[data-skin="glow"][data-theme] .setting-tiles > .field::before{content:none}
  :root[data-skin="glow"][data-theme] .setting-tiles > .field > label{grid-row:1;display:flex;align-items:center;gap:8px;min-height:24px}
  :root[data-skin="glow"][data-theme] .setting-tiles > .field > label::before{content:"";flex:0 0 auto;width:24px;height:24px;border-radius:7px;background:var(--glow-ic,none) center/15px 15px no-repeat,var(--glow-key-ic);box-shadow:inset 0 0 0 1px var(--glow-line)}
@@ -1176,7 +1191,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 
 /* ---- Plain fields: a line, as the cards have ---- */
 :root[data-skin="glow"][data-theme] .setting-tiles > .field :is(select,input){border-color:transparent}
-:root[data-skin="glow"][data-theme] body #applyBar,:root[data-skin="glow"][data-theme] body #applyBar[data-desktop-active="true"]{padding:14px 16px 14px 20px}
+:root[data-skin="glow"][data-theme] body #applyBar,:root[data-skin="glow"][data-theme] body #applyBar[data-desktop-active="true"]{padding:16px 16px 16px 20px}
 
 /* ---- "Recommended" ----
    Only in the open menu: the option carries data-pg-badge and
@@ -1187,16 +1202,16 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
    column; the presets the other two, so Save as Preset has a place of its
    own and the row is as wide as the tiles under it. */
 /* The ports keep their drawn size (captions at 12 px): the first column is a tile's width, and never under 312 px (300 px of drawing). */
-:root[data-skin="glow"][data-theme] .signal-overview{display:grid;grid-template-columns:max(312px,calc((100% - 20px) / 3)) minmax(0,1fr);gap:10px;align-items:stretch;margin:0 0 10px}
-:root[data-skin="glow"][data-theme] .signal-overview > :is(.signal-port,.preset-bar){max-width:none;min-width:0;margin:0;padding:14px 16px;border-radius:16px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2);align-self:stretch}
+:root[data-skin="glow"][data-theme] .signal-overview{display:grid;grid-template-columns:max(312px,calc((100% - 24px) / 3)) minmax(0,1fr);gap:12px;align-items:stretch;margin:0 0 12px}
+:root[data-skin="glow"][data-theme] .signal-overview > :is(.signal-port,.preset-bar){max-width:none;min-width:0;margin:0;padding:16px 16px;border-radius:16px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2);align-self:stretch}
 :root[data-skin="glow"][data-theme] .signal-overview > .signal-port{grid-column:1;gap:8px}
 :root[data-skin="glow"][data-theme] .signal-overview > .preset-bar{grid-column:2}
 :root[data-skin="glow"][data-theme] .signal-overview > .signal-port[hidden] + .preset-bar{grid-column:1 / -1}
 :root[data-skin="glow"][data-theme] .signal-port:not([data-tone="elsewhere"]) .signal-port-box{margin:0 -10px;padding:0;border:0;background:none;box-shadow:none}
 :root[data-skin="glow"][data-theme] .signal-port .signal-port-board{max-width:300px;margin:0 auto}
 /* No presets yet: what the bar is for on the left, its one action on the right. */
-:root[data-skin="glow"][data-theme] .signal-overview > .preset-bar.is-empty{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 20px}
-:root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-bar-head{flex:1 1 260px;flex-direction:column;align-items:flex-start;gap:5px;margin:0}
+:root[data-skin="glow"][data-theme] .signal-overview > .preset-bar.is-empty{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 20px}
+:root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-bar-head{flex:1 1 260px;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
 :root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-bar-head::after{content:"Set the fields below and save them under a name. Loading a preset fills the fields.";max-width:56ch;font-size:var(--fs-xs);line-height:1.45;color:var(--text-secondary)}
 :root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-row{align-self:center}
 :root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-save{flex-basis:100%;margin-top:4px}
@@ -1219,7 +1234,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 }
 /* Narrow tiles on the desktop (two in a row of a narrow card): the cable line under the value, as in the row of six. */
 @container glowset (max-width:479px){
- :root[data-skin="glow"][data-theme] body.layout-desktop .setting-tiles > .field > .field-wire{grid-row:4;justify-self:start;justify-content:flex-start;max-width:none;margin:-2px 0 6px;text-align:left}
+ :root[data-skin="glow"][data-theme] body.layout-desktop .setting-tiles > .field > .field-wire{grid-row:4;justify-self:start;justify-content:flex-start;max-width:none;margin:-2px 0 8px;text-align:left}
 }
 /* A narrow card (drawer open, Desktop Zoom): ports above presets. Under 340 px the drawing (300 px) does not fit: the port in use in words, as on a phone. */
 @container glowset (max-width:599px){
@@ -1243,7 +1258,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
  :root[data-skin="glow"][data-theme] .signal-port[data-tone=""] .signal-port-box{display:none}
  :root[data-skin="glow"][data-theme] .signal-port[data-tone=""] .glow-port-line{display:block}
  /* No presets yet: the name and the one action; what a preset is stays behind the (i). */
- :root[data-skin="glow"][data-theme] .signal-overview > .preset-bar.is-empty{align-items:center;gap:8px 12px;padding:6px 6px 6px 16px}
+ :root[data-skin="glow"][data-theme] .signal-overview > .preset-bar.is-empty{align-items:center;gap:8px 12px;padding:8px 8px 8px 16px}
  :root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-bar-head{flex:1 1 120px}
  :root[data-skin="glow"][data-theme] .preset-bar.is-empty .preset-bar-head::after{content:none}
 }
@@ -1256,9 +1271,9 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 .glow-x:not(.card){display:none}
 
 /* ---- Desktop grid ---- */
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,calc(26% + 90px));grid-auto-flow:row dense;align-content:start;gap:12px;padding:14px 24px 32px}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,calc(26% + 90px));grid-auto-flow:row dense;align-content:start;gap:16px;padding:16px 24px 32px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > *{grid-column:1 / -1}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > .desktop-workspace-title{grid-row:1;align-self:start;margin:6px 0 0}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > .desktop-workspace-title{grid-row:1;align-self:start;margin:8px 0 0}
 /* Self-Test stands beside the HDR card while it is a summary (ring and verdict). With its mode list, without an HDR card, or where the dashboard is too narrow for two cards side by side, it takes a row of its own (.glow-test-wide, set by the Glow script). */
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #hdrCard[data-desktop-active="true"]{display:flex;flex-direction:column}
 /* Every card on a row of its own: one column, so the second one's 320 px are not asked of a dashboard that is narrower. */
@@ -1268,11 +1283,11 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 
 /* ---- The settings stand on the page: no card around them (the display only on the shown card, so another workspace does not show it while the Glow script catches up) ---- */
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard{grid-row:1;background:none;box-shadow:none;border-radius:0;padding:0}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard[data-desktop-active="true"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard[data-desktop-active="true"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > *{grid-column:1 / -1;margin:0;order:4}
 /* Its title is the workspace's ("Output" beside it); Reset Defaults closes that row. */
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > h2{order:0;min-height:54px;margin:0 0 4px;justify-content:flex-end;align-items:center;font-size:0}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > h2 .btn-reset{font-size:var(--fs-sm);background:var(--glow-key);color:var(--glow-lit);box-shadow:inset 0 0 0 1px var(--glow-line);min-height:38px;padding:8px 14px}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > h2 .btn-reset{font-size:var(--fs-sm);background:var(--glow-key);color:var(--glow-lit);box-shadow:inset 0 0 0 1px var(--glow-line);min-height:38px;padding:8px 16px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > :is(.signal-alert,#displayNoHdmiBanner){order:0}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > .signal-overview{order:1}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > fieldset.signal-fields{order:3}
@@ -1282,15 +1297,15 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 @container glowset (min-width:952px){
  /* Three panels on the tiles' columns: ports, presets, the Calman settings. The Glow script moves the group before the settings in the markup at this width (it reads --glow-third), so order only repeats what the markup says. */
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > .signal-overview{grid-column:1 / span 2;grid-template-columns:repeat(2,minmax(0,1fr))}
- :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > .calman-group{--glow-third:1;grid-column:3;order:2;display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:16px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2)}
+ :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > .calman-group{--glow-third:1;grid-column:3;order:2;display:flex;flex-direction:column;gap:8px;padding:16px 16px;border-radius:16px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2)}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-group-title{display:flex;justify-content:space-between;gap:12px;margin:0}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-group-note::before{content:none}
- :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range{grid-template-columns:minmax(0,1fr);gap:10px;margin-top:auto}
- :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field{grid-template-rows:auto auto;row-gap:5px;padding:0;border-radius:0;background:none;box-shadow:none}
+ :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:auto}
+ :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field{grid-template-rows:auto auto;row-gap:4px;padding:0;border-radius:0;background:none;box-shadow:none}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field::before{content:none}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field > label{grid-row:1}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field > .meter-help-tip{grid-row:1;align-self:center;margin:0}
- :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field > select{grid-row:2;height:38px;padding-left:11px;border:1px solid var(--field-border);border-radius:10px;background-color:var(--surface-field);font-family:var(--meso);font-size:.9375rem;letter-spacing:0}
+ :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field > select{grid-row:2;height:38px;padding-left:12px;border:1px solid var(--field-border);border-radius:10px;background-color:var(--surface-field);font-family:var(--meso);font-size:.9375rem;letter-spacing:0}
  /* The Light theme clears a key's select with !important (the key carries the fill); these two are fields with their own fill. */
  :root[data-skin="glow"][data-theme="light"] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field > select:not(:disabled){background-color:var(--surface-field)!important}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range > .field:has(select[data-pg-dd-open]){background:none;box-shadow:none}
@@ -1304,12 +1319,12 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .calman-range{grid-template-columns:repeat(2,minmax(0,1fr))}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard > fieldset.signal-fields{grid-template-columns:repeat(6,minmax(0,1fr))}
  /* A narrow tile: the cable line under the value. */
- :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .signal-fields > .field > .field-wire{grid-row:4;justify-self:start;justify-content:flex-start;max-width:none;margin:-2px 0 6px;text-align:left}
+ :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .signal-fields > .field > .field-wire{grid-row:4;justify-self:start;justify-content:flex-start;max-width:none;margin:-2px 0 8px;text-align:left}
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #displaySettingsCard .signal-fields > .field :is(select,.mode-select-value){font-size:1rem}
 }
 
 /* ---- HDR Metadata: the curve, then its four values as tiles ---- */
-:root[data-skin="glow"][data-theme] .glow-pq{display:block;position:relative;min-height:280px;margin:0 0 14px}
+:root[data-skin="glow"][data-theme] .glow-pq{display:block;position:relative;min-height:280px;margin:0 0 16px}
 :root[data-skin="glow"][data-theme] .glow-pq[hidden]{display:none}
 :root[data-skin="glow"][data-theme] body.layout-desktop .glow-dash .glow-pq{flex:1 1 280px}
 :root[data-skin="glow"][data-theme] .glow-pq svg{position:absolute;inset:0;display:block;overflow:visible}
@@ -1329,8 +1344,8 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 .glow-pq .pq-s1{stop-color:var(--accent);stop-opacity:0}
 /* The card is asked for its width. A value field holds "0.0001" whole (64 px in the display face) at 128 px: four in a row, and the two fields in the card's head (Primaries holds "Custom / BT.709" whole at 236 px), from 576 px; under that two values in a row and EOTF and Primaries a row each; one value per row under 270 px. */
 :root[data-skin="glow"][data-theme] #hdrCard{container:glowhdr / inline-size}
-:root[data-skin="glow"][data-theme] #hdrSignalFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-:root[data-skin="glow"][data-theme] #hdrSignalFields > .field{position:relative;min-width:0;padding:10px 12px 6px;border-radius:12px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2)}
+:root[data-skin="glow"][data-theme] #hdrSignalFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+:root[data-skin="glow"][data-theme] #hdrSignalFields > .field{position:relative;min-width:0;padding:12px 12px 8px;border-radius:12px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2)}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field > label{display:flex;align-items:center;gap:8px;white-space:nowrap}
 /* A key only where the curve draws the value, and as the line it is drawn with: Max Luma dashed white, MaxFALL dotted grey.
    A changed value keeps the page's own dot behind the name, so the two marks cannot be taken for each other.
@@ -1346,7 +1361,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field:has(> input)::after{content:"nits";position:absolute;right:12px;bottom:6px;height:32px;display:flex;align-items:center;font-size:var(--fs-xs);color:var(--text-secondary);pointer-events:none}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)){grid-column:span 2}
 /* EOTF and Primaries are tiles like the four values: the value in the display face, no field inside the tile. */
-:root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select{width:100%;height:32px;min-height:0;padding:0 26px 0 0;border:0;border-radius:6px;background-color:transparent;color:var(--glow-lit);font-family:var(--glow-display);font-size:1.0625rem;font-weight:600;letter-spacing:-.01em;background-position:100% 50%}
+:root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select{width:100%;height:32px;min-height:0;padding:0 24px 0 0;border:0;border-radius:6px;background-color:transparent;color:var(--glow-lit);font-family:var(--glow-display);font-size:1.0625rem;font-weight:600;letter-spacing:-.01em;background-position:100% 50%}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select:focus{box-shadow:none;outline:0}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field:has(select[data-pg-dd-open]){box-shadow:inset 0 0 0 1.5px var(--glow-open)}
 /* The curve while its values are not applied: an outline, and it says so. */
@@ -1358,16 +1373,16 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 /* A wide card on the desktop: what the curve is drawn for stands in the card's head, as two fields of one kind, each with its name. */
 :root[data-skin="glow"][data-theme] body.layout-desktop #hdrCard{position:relative}
 @container glowhdr (min-width:576px){
- :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)){position:absolute;top:20px;display:flex;flex-direction:row;align-items:center;gap:0;height:34px;padding:0 0 0 14px;border-radius:999px;background:none;box-shadow:inset 0 0 0 1px var(--glow-line2)}
+ :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)){position:absolute;top:22px;display:flex;flex-direction:row;align-items:center;gap:0;height:34px;padding:0 0 0 16px;border-radius:999px;background:none;box-shadow:inset 0 0 0 1px var(--glow-line2)}
  :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:has(#eotf){right:268px;width:176px}
  :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:has(#primaries){right:24px;width:236px}
  :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)) > label{flex:0 0 auto;margin:0;font-size:var(--fs-xs);color:var(--text-secondary)}
- :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)) > select{flex:1 1 auto;width:auto;min-width:0;height:34px;min-height:0;padding:0 26px 0 8px;border:0;border-radius:999px;background-color:transparent;box-shadow:none;color:var(--glow-lit);font-size:var(--fs-xs);font-weight:600}
+ :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)) > select{flex:1 1 auto;width:auto;min-width:0;height:34px;min-height:0;padding:0 24px 0 8px;border:0;border-radius:999px;background-color:transparent;box-shadow:none;color:var(--glow-lit);font-size:var(--fs-xs);font-weight:600}
  :root[data-skin="glow"][data-theme] body.layout-desktop #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)):has(select[data-pg-dd-open]){box-shadow:inset 0 0 0 1.5px var(--glow-open)}
 }
 /* A narrow card (phone, the column beside Self-Test at 1024 px, drawer open): two values in a row, so each is read whole. */
 @container glowhdr (max-width:575px){:root[data-skin="glow"][data-theme] #hdrSignalFields{grid-template-columns:repeat(2,minmax(0,1fr))}:root[data-skin="glow"][data-theme] #hdrSignalFields > .field:is(:has(#eotf),:has(#primaries)){grid-column:1 / -1}:root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select{font-size:.9375rem}}
-@container glowhdr (max-width:269px){:root[data-skin="glow"][data-theme] #hdrSignalFields{grid-template-columns:minmax(0,1fr)}:root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select{font-size:.8125rem;padding-right:22px}}
+@container glowhdr (max-width:269px){:root[data-skin="glow"][data-theme] #hdrSignalFields{grid-template-columns:minmax(0,1fr)}:root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select{font-size:.8125rem;padding-right:24px}}
 @media(max-width:600px){:root[data-skin="glow"][data-theme] .glow-pq{min-height:190px}}
 
 /* ---- Signal Self-Test: the ring ---- */
@@ -1377,7 +1392,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard[data-desktop-active="true"]{display:flex;flex-direction:column}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard > .glow-test{flex:1 0 auto}
 /* On a row of its own the ring and its list take a third of the card: the verdict stands beside them, and wraps under them where the card is too narrow for both (audit 2026-11-16: half the card was empty). */
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash.glow-test-wide > #selftestCard[data-desktop-active="true"]{display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash.glow-test-wide > #selftestCard[data-desktop-active="true"]{display:flex;flex-wrap:wrap;align-items:center;gap:16px 32px}
 /* The flex gap spaces the rows (title, ring and verdict, mode list, report line); their own margins step aside. */
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash.glow-test-wide > #selftestCard > *{flex:1 1 100%;min-width:0;margin-top:0;margin-bottom:0}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash.glow-test-wide > #selftestCard > h2{margin-bottom:2px}
@@ -1399,8 +1414,8 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 /* A result of another output resolution proves nothing about this one: thin, as a mode not run, and the list steps back. */
 .glow-test.is-stale .glow-ring path{stroke-width:5}
 .glow-test.is-stale .glow-leg :is(i,b){opacity:.5}
-.glow-leg{flex:1 1 auto;min-width:0;max-width:260px;margin:0;padding:0;list-style:none;display:grid;gap:9px;font-size:.875rem;color:var(--text-primary)}
-.glow-leg li{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.glow-leg{flex:1 1 auto;min-width:0;max-width:260px;margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:.875rem;color:var(--text-primary)}
+.glow-leg li{display:flex;align-items:center;gap:12px;white-space:nowrap}
 .glow-leg-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .glow-leg b{flex:0 0 auto;min-width:2.2em;text-align:right;font-weight:600;color:var(--glow-lit);font-variant-numeric:tabular-nums}
 .glow-pips{display:flex;align-items:center;gap:3px;flex:0 0 auto}
@@ -1412,7 +1427,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 .glow-leg i.rs-skip{background:repeating-linear-gradient(0deg,var(--text-secondary) 0 2px,transparent 2px 4px)}
 .glow-leg i.rs-running{background:var(--glow-lit)}
 .glow-leg .glow-key{flex-wrap:wrap;gap:4px 12px;margin-top:2px;font-size:var(--fs-xs);color:var(--text-secondary);white-space:normal}
-.glow-key span{display:inline-flex;align-items:center;gap:6px}
+.glow-key span{display:inline-flex;align-items:center;gap:8px}
 .glow-key i{height:10px}
 .glow-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* A narrow card (the page's own container, .selftest-card): the list stands under the ring, at the card's width, so every name and count is read whole. */
@@ -1422,7 +1437,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
  .glow-test > .glow-leg{flex:0 0 auto;max-width:none}
 }
 /* In the narrow column the verdict stacks: words, then the two actions. */
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-verdict{grid-template-columns:auto minmax(0,1fr);gap:12px 14px;padding:14px 16px}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-verdict{grid-template-columns:auto minmax(0,1fr);gap:12px 16px;padding:16px 16px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-actions{grid-column:1 / -1;justify-content:stretch}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-actions .btn{flex:1 1 0;justify-content:center}
 /* On a row of its own the two actions stand beside the words, where the card has the room for both. */
@@ -1439,14 +1454,14 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-mode-name{grid-column:3;grid-row:1;white-space:normal}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-bits{grid-column:5;grid-row:1}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-state{grid-column:7;grid-row:1;justify-self:end;white-space:normal;text-align:right}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-mode-link{grid-column:1/-1;grid-row:2;margin-top:6px;contain:inline-size}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-strip{grid-column:1/6;grid-row:3;margin-top:6px;justify-content:flex-start}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-score{grid-column:7;grid-row:3;margin-top:6px;justify-self:end}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-mode-link{grid-column:1/-1;grid-row:2;margin-top:8px;contain:inline-size}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-strip{grid-column:1/6;grid-row:3;margin-top:8px;justify-content:flex-start}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes .selftest-score{grid-column:7;grid-row:3;margin-top:8px;justify-self:end}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-modes :is(.selftest-mode-link,.selftest-strip,.selftest-score):empty{display:none}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash:not(.glow-test-wide) > #selftestCard .selftest-table{display:block;overflow-x:auto}
 
 :root[data-skin="glow"][data-theme] .dashboard > .card.glow-x > h2{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.glow-pill{flex:0 0 auto;padding:3px 10px;border-radius:8px;background:var(--glow-key);box-shadow:inset 0 0 0 1px var(--glow-line);color:var(--text-primary);font-family:var(--meso);font-size:var(--fs-xs);font-weight:600;letter-spacing:0;line-height:1.5;white-space:nowrap}
+.glow-pill{flex:0 0 auto;padding:3px 12px;border-radius:8px;background:var(--glow-key);box-shadow:inset 0 0 0 1px var(--glow-line);color:var(--text-primary);font-family:var(--meso);font-size:var(--fs-xs);font-weight:600;letter-spacing:0;line-height:1.5;white-space:nowrap}
 :root[data-skin="glow"][data-theme] body.layout-tablet #hdrSignalFields > .field > :is(input,select){height:44px}
 :root[data-skin="glow"][data-theme] body.layout-tablet #hdrSignalFields > .field:has(> input)::after{height:44px}
 /* A mouse: the (i) keeps its drawn size and gets 24 px to hit (the Tablet layout has 44 px of its own). */
@@ -1454,11 +1469,11 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 
 /* ---- Playlists ---- */
 .glow-pls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.glow-pl{display:flex;flex-direction:column;gap:10px;min-width:0;padding:18px 18px 16px;border-radius:16px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2)}
+.glow-pl{display:flex;flex-direction:column;gap:12px;min-width:0;padding:20px 20px 16px;border-radius:16px;background:var(--glow-tint);box-shadow:inset 0 0 0 1px var(--glow-line2)}
 /* A list takes the focus when its Start had it and is locked or gone after a redraw (drawLists). */
 .glow-pl:focus{outline:0}
 .glow-pl:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-.glow-pl-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.glow-pl-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .glow-pl h3{margin:0;font-family:var(--glow-display);font-size:1.0625rem;font-weight:600;letter-spacing:-.01em;color:var(--glow-lit)}
 .glow-pl-d{margin:0;font-size:.875rem;line-height:1.45;color:var(--text-secondary)}
 .glow-pl-first{margin:auto 0 0;font-size:.875rem;color:var(--text-primary)}
@@ -1477,7 +1492,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 @container glowlists (max-width:599px){
  .glow-pls{grid-template-columns:minmax(0,1fr);gap:8px}
  .glow-pl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 12px 12px 16px}
- .glow-pl-h{grid-column:1;flex-wrap:wrap;gap:4px 10px}
+ .glow-pl-h{grid-column:1;flex-wrap:wrap;gap:4px 12px}
  .glow-pl-d{display:none}
  .glow-pl :is(.glow-greys,.glow-pl-first){grid-column:1;grid-row:2;margin:0}
  .glow-pl .glow-greys{height:14px}
@@ -1486,27 +1501,23 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 }
 
 /* ---- Software Update: one 3 x 2 grid on the columns of Device Info ----
-   The four facts and the two actions are six equal cells (Current, Latest,
-   Published / Check for Updates, Download Logs, Package). A third action
-   (Install Update) shares the two action cells. Status, release notes and
-   the previous versions keep a full row under the grid. */
-:root[data-skin="glow"][data-theme] #updateContent{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+   Current, Latest and Published on the first row, the actions under them,
+   one to a cell (Install Update, when there is one, Check for Updates,
+   Download Logs; without an update the two stand under Current and Latest).
+   Status, release notes and the previous versions follow in the markup and
+   keep a full row under the actions, in the narrow card's single column too. */
+:root[data-skin="glow"][data-theme] #updateContent{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 :root[data-skin="glow"][data-theme] #updateContent > .update-facts{display:contents}
-:root[data-skin="glow"][data-theme] #updateContent > .btn-grid{grid-column:1 / span 2;grid-row:2;display:flex;gap:10px;margin:0!important}
-/* Package stands under Published; the actions start under Current. */
-:root[data-skin="glow"][data-theme] #updateContent > .update-facts > .info-item:has(#updateTarget){grid-column:3;grid-row:2}
-:root[data-skin="glow"][data-theme] #updateContent > .btn-grid > .btn{flex:1 1 0;min-width:0;height:auto;min-height:38px;border-radius:var(--r-md);font-size:.9375rem}
+:root[data-skin="glow"][data-theme] #updateContent > .update-facts > .info-item{grid-column:auto}
+:root[data-skin="glow"][data-theme] #updateContent > .btn-grid{display:contents}
+:root[data-skin="glow"][data-theme] #updateContent > .btn-grid > .btn{width:100%;min-width:0;height:auto;min-height:38px;margin:0;border-radius:var(--r-md);font-size:.9375rem}
+:root[data-skin="glow"][data-theme] body.layout-tablet #updateContent > .btn-grid > .btn{min-height:44px}
 :root[data-skin="glow"][data-theme] #updateContent > :is(.update-status,.update-notes,.update-section){grid-column:1 / -1}
 :root[data-skin="glow"][data-theme] #updateContent > :is(.update-status,.update-notes){margin-top:0}
-/* Narrow card (phone, half-width column): two columns, three rows. */
+/* Narrow card (phone, half-width column): three columns leave a date or a
+   button name no room, so facts and actions stand in one column, full width. */
 @container facts (max-width:560px){
- :root[data-skin="glow"][data-theme] #updateContent{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- :root[data-skin="glow"][data-theme] #updateContent > .update-facts > .info-item:has(#updateTarget){grid-column:auto;grid-row:auto}
- /* Install Update, when there is one, takes the full width above the other two. */
- :root[data-skin="glow"][data-theme] #updateContent > .btn-grid{grid-column:1 / -1;grid-row:3;gap:8px;flex-wrap:wrap}
- :root[data-skin="glow"][data-theme] #updateContent > .btn-grid > #applyUpdateBtn{flex-basis:100%}
- /* The actions have a row of their own here: as tall as a fact tile. */
- :root[data-skin="glow"][data-theme] #updateContent > .btn-grid > .btn{min-height:58px;padding-left:8px;padding-right:8px}
+ :root[data-skin="glow"][data-theme] #updateContent{grid-template-columns:minmax(0,1fr);gap:8px}
 }
 
 /* ---- System: the same tiles as Output ----
@@ -1517,6 +1528,32 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] .meter-fill{background:var(--text-primary)}
 /* "Update available" reads the same in the card as in the header: green and outlined, no pulse. Install Update is the orange thing. */
 :root[data-skin="glow"][data-theme] .fact-chip[data-state="available"]{color:color-mix(in oklab,var(--green) 78%,var(--glow-lit));background:color-mix(in srgb,var(--green) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 55%,transparent);animation:none}
+
+/* ---- Nachhall: T3's glass and its red action ----
+   A theme that is a port keeps the look of its original (DESIGN.md "Ported
+   themes", maintainer 2026-11-29): the one action that sends goes in T3's red
+   gradient; what is current or chosen is grey glass, lit, not red. */
+:root[data-skin="glow"][data-theme-id="nachhall"] .btn-primary:not(:disabled){background:radial-gradient(100% 60% at top,rgba(255,255,255,.08),transparent 70%),linear-gradient(150deg,#dc3328,#c52c22 55%,#a1201a);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.15),inset 0 -8px 14px -10px rgba(220,51,40,.7),0 0 0 1px rgba(255,106,94,.35),0 4px 14px -6px rgba(220,51,40,.7)}
+/* Hover: a step deeper (the white label gains contrast) and a wider glow. */
+:root[data-skin="glow"][data-theme-id="nachhall"] .btn-primary:not(:disabled):hover,
+:root[data-skin="glow"][data-theme-id="nachhall"] #applyBar .btn-primary:not(:disabled):hover{background:radial-gradient(100% 60% at top,rgba(255,255,255,.1),transparent 70%),linear-gradient(150deg,#c92d23,#b3271e 55%,#8f1c16);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -8px 14px -10px rgba(220,51,40,.8),0 0 0 1px rgba(255,106,94,.5),0 6px 18px -6px rgba(220,51,40,.85)}
+:root[data-skin="glow"][data-theme-id="nachhall"] #applyBar .btn-primary:not(:disabled){box-shadow:inset 0 1px 0 rgba(255,255,255,.15),inset 0 -8px 14px -10px rgba(220,51,40,.7),0 0 0 1px rgba(255,106,94,.4),0 8px 24px -4px rgba(220,51,40,.55)}
+/* The workspace on screen: grey glass fading to the right, as T3's current thread. */
+:root[data-skin="glow"][data-theme-id="nachhall"] :is(.desktop-nav-btn,.tablet-nav-btn)[aria-current="page"]{background:linear-gradient(90deg,rgba(158,158,158,.32),rgba(110,110,110,.12) 60%,rgba(110,110,110,.03));border-radius:10px;box-shadow:inset 0 -14px 22px -16px rgba(112,112,112,.55),inset 0 1px 0 rgba(255,255,255,.05)}
+:root[data-skin="glow"][data-theme-id="nachhall"] .tablet-nav-btn[aria-current="page"]{border-radius:17px}
+/* A chosen option (layout, theme): T3's pressed toggle, with a line that says it is the chosen one. */
+:root[data-skin="glow"][data-theme-id="nachhall"] :is(.layout-switch-btn,.theme-swatch-btn)[aria-pressed="true"],
+:root[data-skin="glow"][data-theme-id="nachhall"] .layout-switch-btn[aria-pressed="true"]:hover{background:linear-gradient(90deg,rgba(158,158,158,.3),rgba(110,110,110,.1)),#161616;color:#f2f2f2;box-shadow:inset 0 0 0 1px rgba(242,242,242,.55),inset 0 -8px 14px -10px rgba(112,112,112,.6),inset 0 1px 0 rgba(255,255,255,.08)}
+/* The rail carries the halftone too, as T3's sidebar: the same dots, lit toward its foot and covered from the middle up (the ground's own fade lies in the far corner). */
+:root[data-skin="glow"][data-theme-id="nachhall"] body.layout-desktop .desktop-sidebar{background:radial-gradient(160% 55% at 50% 100%,transparent 0%,rgba(10,10,10,.6) 38%,#0a0a0a 72%),radial-gradient(circle,rgba(225,225,225,.28) 1.1px,transparent 1.8px) 0 0/9px 9px,#0a0a0a}
+/* Cards float a little, as T3's detail card. */
+:root[data-skin="glow"][data-theme-id="nachhall"] body:is(.layout-desktop,.layout-tablet) .dashboard > .card{box-shadow:inset 0 0 0 1px var(--glow-line),0 18px 40px -26px rgba(112,112,112,.45)}
+/* A switch that is on: T3's red track. */
+:root[data-skin="glow"][data-theme-id="nachhall"] .pg-switch input:checked + .pg-switch-track{background:linear-gradient(90deg,rgba(220,51,40,.85),rgba(179,36,27,.6)),#1a0c0b}
+/* Menus and popovers: T3's sheen from the top left. */
+:root[data-skin="glow"][data-theme-id="nachhall"] .pg-dd-menu{background:linear-gradient(160deg,rgba(158,158,158,.12),transparent 45%),var(--surface-popover);border-color:rgba(212,212,212,.12)}
+/* The device bars (CPU, memory, temperature) in the theme's red, where Glow draws them grey: the light red, at 3:1 and more on the bar's track (the button's #dc3328 stays near 2.4:1 there). */
+:root[data-skin="glow"][data-theme-id="nachhall"] .meter-fill{background:var(--accent)}
 
 /* ---- Forced colours: the lines here are shadows, which that mode drops ---- */
 @media(forced-colors:active){
