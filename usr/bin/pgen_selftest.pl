@@ -318,20 +318,40 @@ sub dovi_connector_blob {
 
 # The vendor infoframe on the wire (pgen_hdmi_packet reads the packet RAM,
 # as root through PGenerator_cmd.pl). On a Pi 5 (BCM2712, where /dev/mem
-# packet RAM is not read), verify slot 1 from the hardware packet gate
+# packet RAM is not read and the helper refuses slot 1), verify slot 1 from the hardware packet gate
 # (HDMI_RAM_PACKET_CONFIG bit 16 + bit 1) and, when active, the connected
-# HDMI connector's DOVI_OUTPUT_METADATA blob.
+# HDMI connector's DOVI_OUTPUT_METADATA blob. $want_dv is the kind the
+# scenario expects ("none" outside Dolby Vision).
 sub vendor_infoframe {
- my ($reg)=@_;
- my $line=&sudo_cmd("HDMI_PACKET",1);
- if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m) {
-  if(ref($reg) eq "HASH" && &board_is_pi5()) {
-   my $pkt=$reg->{HDMI_RAM_PACKET_CONFIG};
-   my $slot1_on=(defined($pkt) && ($pkt & 0x10000) && ($pkt & 0x02)) ? 1 : 0;
-   return PGSelfTestCheck::pi5_vendor_from_state($pkt,$slot1_on ? &dovi_connector_blob() : "");
+ my ($reg,$want_dv)=@_;
+ # pgen_hdmi_packet maps no debugfs file to slot 1 on the BCM2712 and
+ # refuses it there: go straight to the gate and the connector blob.
+ if(ref($reg) eq "HASH" && &board_is_pi5()) {
+  my $pkt=$reg->{HDMI_RAM_PACKET_CONFIG};
+  my $slot1_on=(defined($pkt) && ($pkt & 0x10000) && ($pkt & 0x02)) ? 1 : 0;
+  return PGSelfTestCheck::pi5_vendor_from_state($pkt,"") if(!$slot1_on);
+  my $blob=&dovi_connector_blob();
+  if(($want_dv // "none") eq "none") {
+   # Slot 1 must be off: the enabled gate alone is the failure, the blob
+   # only names what is sent.
+   my $v=PGSelfTestCheck::pi5_vendor_from_state($pkt,$blob);
+   return ($v->{kind} eq "unreadable") ? { kind=>"other", label=>"vendor infoframe (slot 1 on; ".$v->{label}.")" } : $v;
   }
-  return { kind=>"unreadable", label=>"packet RAM not readable" };
+  if(!defined($blob) || $blob eq "") {
+   # modetest prints the same bare "value:" for an unattached blob and a
+   # failed blob lookup (libdrm tests/modetest dump_blob): read once more.
+   sleep(0.3);
+   $blob=&dovi_connector_blob();
+  }
+  # Still empty: a failure, not "not verified". Without the blob the DV
+  # kernel leaves slot 1 as it was (drm_vc4.patch,
+  # vc4_hdmi_set_dovi_vendor_infoframe returns early), and an unverified
+  # mode would let the run end "passed".
+  return PGSelfTestCheck::pi5_vendor_from_state($pkt,$blob);
  }
+ my $line=&sudo_cmd("HDMI_PACKET",1);
+ return { kind=>"unreadable", label=>"packet RAM not readable" }
+  if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m);
  my ($on,$type,$ver,$len,@b)=($1,hex($2),hex($3),hex($4),map { hex($_) } split(/:/,$5));
  return { kind=>"none", label=>"none" } if($on ne "1");
  my $label=sprintf("infoframe type 0x%02x",$type);
@@ -882,9 +902,9 @@ for(my $n=0;$n<@scenarios;$n++) {
  # (OUI 00:0C:03) with the DV length 0x18 or, for a v1-12 / v2 VSVDB with
  # the patched vc4.ko, by the Dolby VSIF without Low_Latency (PB4 0x02).
  # Outside DV neither may be sent.
- my $vsif=&vendor_infoframe(\%reg);
- my $dv_kind=$vsif->{kind};
  my $want_dv=(($sc->{config}{signal_mode} || "") eq "dv") ? ((($sc->{config}{dv_transport} || "") eq "standard") ? "Standard DV VSIF" : "Dolby VSIF") : "none";
+ my $vsif=&vendor_infoframe(\%reg,$want_dv);
+ my $dv_kind=$vsif->{kind};
  if($dv_kind eq "unreadable") {
   # No packet data: neither DV on nor DV off is proven.
   add_check($entry,"Dolby Vision signalling",$want_dv,"not verified (".$vsif->{label}.")",0,1);

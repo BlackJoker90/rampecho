@@ -488,7 +488,8 @@ sub dv_vsif_describe {
 # connector from "modetest -a -c" (or "modetest -c") output.
 # Returns:
 #   undef  when no connected HDMI connector or no DOVI_OUTPUT_METADATA property
-#          was found, or the hex payload is malformed;
+#          was found, or the hex payload is malformed (an indented line in
+#          the value that is not hex, or an odd number of hex digits);
 #   ""     when the property is present on the connected HDMI connector with an
 #          empty value (no DV metadata blob attached);
 #   bytes  binary blob bytes (struct dovi_output_metadata) when set.
@@ -522,6 +523,8 @@ sub dovi_blob_from_modetest {
   if($in_value) {
    if($line=~/^[ \t]+([0-9a-fA-F]+)\s*$/) {
     $hex.=$1;
+   } elsif($line=~/^[ \t]+\S/) {
+    return undef;
    } elsif($line=~/\S/) {
     last;
    }
@@ -545,6 +548,13 @@ sub dovi_blob_from_modetest {
 #      exclusively from this blob.
 # Returns { kind => ..., label => ... } matching pgen_selftest.pl's
 # vendor_infoframe(), without synthetic packet-RAM pb4 bytes.
+# The blob is the renderer's struct dovi_output_metadata (ofxRPI4Window.h,
+# 12 bytes, OUI first), and the kernel takes a blob only at its own struct's
+# exact size (drm_atomic_replace_property_blob_from_id with an expected
+# size, drm_vc4.patch drm_atomic_connector_set_property), so a read of
+# another size is a broken capture. The running Pi 5 module's struct is not
+# in the repo (the patch's uapi struct has no OUI); not read back on a Pi 5.
+our $dovi_output_metadata_size=12;
 sub pi5_vendor_from_state {
  my ($pkt_cfg,$dovi_blob)=@_;
  return { kind=>"unreadable", label=>"HDMI registers not readable" } if(!defined($pkt_cfg));
@@ -552,12 +562,16 @@ sub pi5_vendor_from_state {
  return { kind=>"none", label=>"none" } if(!$slot1_on);
  return { kind=>"unreadable", label=>"slot 1 on, DOVI_OUTPUT_METADATA not readable" } if(!defined($dovi_blob));
  return { kind=>"other", label=>"vendor infoframe (slot 1 on, no DOVI_OUTPUT_METADATA)" } if($dovi_blob eq "");
- return { kind=>"other", label=>sprintf("truncated DOVI_OUTPUT_METADATA (%d bytes)",length($dovi_blob)) } if(length($dovi_blob) < 6);
+ return { kind=>"unreadable", label=>sprintf("DOVI_OUTPUT_METADATA read as %d bytes, not %d",length($dovi_blob),$dovi_output_metadata_size) } if(length($dovi_blob) != $dovi_output_metadata_size);
  my ($oui,$dv_status,$dv_if)=unpack("VCC",$dovi_blob);
  return { kind=>"other", label=>sprintf("DOVI_OUTPUT_METADATA inactive (dv_status=%d)",$dv_status) } if($dv_status != 1);
  return { kind=>"Dolby VSIF", label=>"Dolby VSIF (connector blob + slot 1 gate)", pi5_blob=>1 } if($oui == 0x00d046 && $dv_if == 1);
  return { kind=>"Standard DV VSIF", label=>"Standard DV VSIF (connector blob + slot 1 gate)", pi5_blob=>1 } if($oui == 0x000c03 && $dv_if == 0);
  return { kind=>"Standard DV VSIF", label=>"Standard DV VSIF (Dolby form, connector blob + slot 1 gate)", pi5_blob=>1 } if($oui == 0x00d046 && $dv_if == 0);
+ # LLDV with the HDMI 1.4b OUI: the renderer's dv_vsif_h14b=1 override. Not
+ # the reference (PGenerator 1.6 sends the Dolby VSIF in LLDV, kept so by
+ # the Murideo SIX-G alignment of 2026-11-25), so it stays "other", named.
+ return { kind=>"other", label=>"HDMI 1.4b VSIF in Low-Latency DV (dv_vsif_h14b=1 set; PGenerator 1.6 sends the Dolby VSIF)" } if($oui == 0x000c03 && $dv_if == 1);
  return { kind=>"other", label=>sprintf("DOVI_OUTPUT_METADATA OUI 0x%06x dv_interface=%d",$oui,$dv_if) };
 }
 

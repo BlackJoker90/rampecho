@@ -12668,7 +12668,11 @@ sub webui_create_logs_bundle (@) {
 
  # Processes
  push @out, "", "--- Processes (PGenerator) ---";
- push @out, `ps aux | grep -E 'PGenerator|dhcpcd|dhclient|wpa_|hostapd|dnsmasq' | grep -v grep 2>/dev/null`;
+ push @out, `ps aux | grep -E 'PGenerator|dhcpcd|dhclient|wpa_|hostapd' | grep -v grep | awk '\$11 !~ "(^|/)dnsmasq\$"' 2>/dev/null`;
+ chomp($out[$#out]);
+ # dnsmasq by process identity only: its arguments can carry DHCP client
+ # names and the local domain (--dhcp-host, --domain from DNSMASQ_OPTS).
+ push @out, `ps -C dnsmasq -o user=,pid=,stat=,etime=,comm= 2>/dev/null`;
  chomp($out[$#out]);
 
  # File descriptors

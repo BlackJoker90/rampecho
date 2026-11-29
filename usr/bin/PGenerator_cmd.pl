@@ -174,19 +174,28 @@ sub pgen_capture(@) {
  return $response;
 }
 
+# A wait status as a shell exit code: the exit code, 128 + the signal for a
+# child killed by one, 127 when it could not be run or waited for.
+sub pgen_exit_code(@) {
+ my $status=shift;
+ return 127 if(!defined $status || $status == -1);
+ return 128+($status & 127) if($status & 127);
+ return $status >> 8;
+}
+
 sub pgen_system_quiet(@) {
  my @cmd=@_;
  return 127 if(!@cmd || !&pgen_cmd_exists($cmd[0]));
  my $pid=fork();
- return system(@cmd) if(!defined $pid);
+ return &pgen_exit_code(system(@cmd)) if(!defined $pid);
  if($pid==0) {
   open(STDOUT,">","/dev/null");
   open(STDERR,">","/dev/null");
   exec @cmd;
   exit 127;
  }
- waitpid($pid,0);
- return $? >> 8;
+ return 127 if(waitpid($pid,0) != $pid);
+ return &pgen_exit_code($?);
 }
 
 BEGIN {
@@ -205,7 +214,8 @@ sub pgen_systemd_unit_exists(@) {
  return 0;
 }
 
-# True when this helper runs inside rcPGenerator.service during boot.
+# True when this helper runs inside rcPGenerator.service during boot, also
+# from a child cgroup of the unit.
 # On the Pi 5 Bookworm image, rcPGenerator.service has Before=network-pre.target
 # while hostapd.service and dnsmasq.service have After=network.target (which
 # waits on network-pre.target). A synchronous systemctl start/restart from
@@ -215,7 +225,7 @@ sub pgen_in_rc_boot_service () {
  open(my $fh,"<",$pgen_self_cgroup) or return 0;
  my $in_rc=0;
  while(my $line=<$fh>) {
-  if($line=~m{(?:^|/)rcPGenerator\.service(?:\s|$)}) {
+  if($line=~m{(?:^|/)rcPGenerator\.service(?:/|\s|$)}) {
    $in_rc=1;
    last;
   }
@@ -229,10 +239,10 @@ sub pgen_service_action(@) {
  my $systemd_running=(defined $pgen_systemd_dir && $pgen_systemd_dir ne "" && -d $pgen_systemd_dir
                       && defined $systemctl && &pgen_cmd_exists($systemctl)) ? 1 : 0;
  my $use_systemctl=($systemd_running && defined $service && $service ne ""
-                    && (&pgen_systemd_unit_exists($service) || !defined $init || $init eq "" || !-x $init)) ? 1 : 0;
+                    && (!defined $init || $init eq "" || !-x $init || &pgen_systemd_unit_exists($service))) ? 1 : 0;
  if($use_systemctl) {
   my @args;
-  push(@args,"--no-block") if(&pgen_in_rc_boot_service() && defined $verb && $verb=~/^(?:start|restart|reload)$/);
+  push(@args,"--no-block") if(defined $verb && $verb=~/^(?:start|restart|reload)$/ && &pgen_in_rc_boot_service());
   return &pgen_system_quiet($systemctl,@args,$verb,$service);
  }
  if(defined $init && $init ne "" && -x $init) {
