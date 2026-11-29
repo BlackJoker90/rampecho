@@ -12668,7 +12668,7 @@ sub webui_create_logs_bundle (@) {
 
  # Processes
  push @out, "", "--- Processes (PGenerator) ---";
- push @out, `ps aux | grep -E 'PGenerator|dhcpcd|dhclient|wpa_|hostapd' | grep -v grep 2>/dev/null`;
+ push @out, `ps aux | grep -E 'PGenerator|dhcpcd|dhclient|wpa_|hostapd|dnsmasq' | grep -v grep 2>/dev/null`;
  chomp($out[$#out]);
 
  # File descriptors
