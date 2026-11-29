@@ -523,7 +523,6 @@ body.layout-tablet .btn-icon-sq{min-width:44px}
 body.layout-tablet #meterLutToolsBtn{margin-left:0;flex:1 1 auto}
 #meterSettingsGrid .meter-target-measure-btn{min-height:var(--control-h);padding:3px 12px;font-size:var(--fs-xs)}
 #meterSettingsGrid .meter-target-use-measured{font-size:var(--fs-xs)}
-body.layout-desktop #meterCard:not(.meter-patterns-only) #meterSettingsGrid :is(.field-gamut,.field-gamma,.field-chromaticity,.field-patch){flex:1 1 150px;max-width:320px}
 body.layout-desktop :is(.ccss-editor-panel,.meter-icc-panel){background:var(--surface-card)}
 #statusDot:not([style*="background"]){background:var(--accent);animation:pg-status-pulse 1.2s ease-in-out infinite}
 #statusWrap:has(#statusDot:not([style*="background"])){border-radius:999px;color:var(--text-primary);background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 14%,transparent)}
@@ -560,7 +559,6 @@ body.layout-desktop #meter3dLutWorkspaceCard #lutCubeViewWrap{background:transpa
 body.layout-desktop :is(#meterEotfBlock,#meterLuminanceBlock)>div:first-child{gap:8px!important}
 #chartEotfLabel{flex:0 0 auto;white-space:nowrap}
 body.layout-desktop :is(#meterEotfBlock,#meterLuminanceBlock) label:has(>input[type=checkbox]){font-size:var(--fs-xs)!important;white-space:nowrap}
-body.layout-tablet .devinfo-facts .devinfo-control{padding:0;border:0;background:transparent}
 @media(max-width:600px){
 html body.layout-tablet{--tile-pad:8px 12px}
 body.layout-tablet :is(.info-grid,.devinfo-facts)>:last-child:nth-child(odd){grid-column:1/-1}

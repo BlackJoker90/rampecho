@@ -20390,7 +20390,7 @@ function meterTechnologyDefaultCcssLabel(){
  if(tech==='projector_ccss') return 'Projector family (built-in)';
  if(tech.startsWith('projector_')) return 'Projector, no built-in correction';
  if(tech==='crt') return 'CRT (built-in)';
- if(tech==='unknown') return 'Unknown technology, no built-in correction';
+ if(tech==='unknown') return 'Unknown, no built-in correction';
  return 'technology default';
 }
 
@@ -21268,8 +21268,28 @@ if(meterDisplayTypeCapabilityEl) meterDisplayTypeCapabilityEl.addEventListener('
   const gear=document.getElementById(gearId);
   const pop=document.getElementById(popId);
   if(!gear||!pop) return;
-  const close=()=>{pop.classList.remove('open');gear.classList.remove('active');gear.setAttribute('aria-expanded','false');};
-  const open=()=>{pop.classList.add('open');gear.classList.add('active');gear.setAttribute('aria-expanded','true');if(gearId==='meterProfileGear'){try{meterUpdateProfileFieldVisibility();}catch(e){}}if(gearId==='meterCompanionGear'){try{meterIccPrepareMeasurementControls();meterIccSyncUi();meterIccLoadProfiles();meterIccRefreshCompanionStatus();}catch(e){}}};
+  // A popover hangs from its gear; one near the card's right edge (the
+  // options row sets its gears side by side) is moved back inside the card.
+  // Moved, not re-anchored, so it works for popovers held at left or right.
+  const keepInCard=()=>{
+   pop.style.transform='';
+   const card=pop.closest('.card');
+   if(!card) return;
+   const cs=getComputedStyle(card), c=card.getBoundingClientRect(), r=pop.getBoundingClientRect();
+   // Rects are in window pixels, border and padding in CSS pixels: Desktop
+   // Zoom scales one and not the other.
+   const kc=card.offsetWidth?c.width/card.offsetWidth:1;
+   const left=c.left+(parseFloat(cs.borderLeftWidth)+parseFloat(cs.paddingLeft))*kc, right=c.right-(parseFloat(cs.borderRightWidth)+parseFloat(cs.paddingRight))*kc;
+   let shift=0;
+   if(r.right>right) shift=right-r.right;
+   if(r.left+shift<left) shift=left-r.left;
+   const kp=pop.offsetWidth?r.width/pop.offsetWidth:1;
+   if(shift) pop.style.transform='translateX('+(shift/(kp||1))+'px)';
+  };
+  // Turned or resized while open: placed again from its gear.
+  window.addEventListener('resize',()=>{if(pop.classList.contains('open')) keepInCard();});
+  const close=()=>{pop.classList.remove('open');pop.style.transform='';gear.classList.remove('active');gear.setAttribute('aria-expanded','false');};
+  const open=()=>{pop.classList.add('open');keepInCard();gear.classList.add('active');gear.setAttribute('aria-expanded','true');if(gearId==='meterProfileGear'){try{meterUpdateProfileFieldVisibility();}catch(e){}}if(gearId==='meterCompanionGear'){try{meterIccPrepareMeasurementControls();meterIccSyncUi();meterIccLoadProfiles();meterIccRefreshCompanionStatus();}catch(e){}}};
   gear.addEventListener('click',e=>{e.stopPropagation();pop.classList.contains('open')?close():open();});
   document.addEventListener('click',e=>{if(!pop.contains(e.target)&&e.target!==gear) close();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape') close();});
