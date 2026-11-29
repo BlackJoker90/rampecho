@@ -16625,6 +16625,7 @@ sub webui_hdr_cycle_state_read (@) {
   }
  }
  my $key=join("|",@webui_hdr_cycle_keys);
+ return undef if(defined($s{"owner"}) && $s{"owner"}!~/^(?:pitpg)$/);
  return undef if(defined($s{"pending"}) && $s{"pending"}!~/^(?:$key)(?:,(?:$key))*$/);
  return undef if(defined($s{"shown"}) && $s{"shown"}!~/^\d+ \d+$/);
  return undef if(defined($s{"claim"}) && $s{"claim"}!~/^\d{1,18}$/);
@@ -16643,7 +16644,7 @@ sub webui_hdr_cycle_state_write (@) {
    $text.="${kind}_$k=".$s->{"${kind}_$k"}."\n" if(defined($s->{"${kind}_$k"}));
   }
  }
- for my $k ("pending","shown","claim") {
+ for my $k ("owner","pending","shown","claim") {
   $text.="$k=".$s->{$k}."\n" if(defined($s->{$k}) && $s->{$k} ne "");
  }
  $text.="end=1\n";
@@ -16682,6 +16683,7 @@ sub webui_hdr_cycle_begin (@) {
   unlink(grep { my @st=stat($_); @st && time()-$st[9] > 120 } @left);
  }
  my %s=(token => sprintf("%08x%08x",time() & 0xffffffff,int(rand(0xffffffff))), step => 0);
+ $s{"owner"}="pitpg" if($main::pitpg_hdr_cycle_internal);
  for my $k (@webui_hdr_cycle_keys) {
   my $v=defined($pgenerator_conf{$k}) ? "$pgenerator_conf{$k}" : "";
   # A value the record cannot hold is not one the cycle may replace.
@@ -17588,7 +17590,12 @@ sub webui_pattern (@) {
   return "another pattern is on screen" if(&webui_pattern_current_name() ne "hdr_metadata_cycle");
   return "a video has the output" if(&video_record_present() || -e $video_starting_file);
   my $owner=&webui_signal_owner();
-  return "$owner is connected and sets the signal" if($owner ne "");
+  if($owner ne "") {
+   my $cs=&webui_hdr_cycle_state_read();
+   my $pitpg_cycle=($cs && ($cs->{"owner"} // "") eq "pitpg") ? 1 : 0;
+   return "$owner is connected and sets the signal"
+    if(!($pitpg_cycle && ($main::pitpg_clients || 0) > 0 && $owner=~/^ColourSpace(?:\s|\z)/));
+  }
   return "";
  };
  my $cycle_asked=sub { return ($cycle_token ne "" && !$cycle_new && -e &webui_hdr_cycle_asked_file()) ? 1 : 0; };
@@ -17679,7 +17686,7 @@ sub webui_pattern (@) {
  # video, and a refused clip leaves the output as it is.
  my $diag_video_sequence=($name eq "uploaded_diag_video") ? &webui_uploaded_diag_video_request_sequence($body) : "";
  my $pi_video_request=($name eq "uploaded_diag_video" && $diag_video_sequence eq "") ? 1 : 0;
- &apply_source_rgb_quant_range("webui",$transport_signal_range) if(!$pi_video_request);
+ &apply_source_rgb_quant_range("webui",$transport_signal_range) if(!$pi_video_request && !$main::pitpg_hdr_cycle_internal && $cycle_token eq "");
  my ($color_format_body)=$body=~/"color_format"\s*:\s*"?(\d+)"?/;
  # The format of the link, read once: the codes and the range line below
  # are decided by the same value (the conf is shared between threads). HDR
@@ -17803,7 +17810,7 @@ sub webui_pattern (@) {
     # The cycle writes Max Luma and MaxCLL: not under calibration software
     # that set them and shows what it set (webui_signal_owner).
     my $owner=&webui_signal_owner();
-    return '{"status":"error","refused":true,"message":"'.&_webui_json_escape("$owner is connected and sets the HDR metadata. Disconnect it to run the HDR Metadata Cycle.").'"}' if($owner ne "");
+    return '{"status":"error","refused":true,"message":"'.&_webui_json_escape("$owner is connected and sets the HDR metadata. Disconnect it to run the HDR Metadata Cycle.").'"}' if($owner ne "" && !$main::pitpg_hdr_cycle_internal);
     $cycle_token=&webui_hdr_cycle_begin();
     return '{"status":"error","message":"The HDR Metadata Cycle could not start: its record could not be written"}' if($cycle_token eq "");
     $cycle_new=1;

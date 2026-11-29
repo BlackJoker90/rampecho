@@ -8,10 +8,12 @@
 # a classic ColourSpace connection gets.
 #
 use PGPiTPG;
+use PGPiTPGImages ();
 use PGTestEdid ();
 use PGEdidCaps ();
 use PGEdidDolby ();
 use PGMath ();
+use PGHdrPatterns ();
 
 our %pitpg_conn=();
 our %pitpg_checked=();
@@ -98,6 +100,7 @@ sub pitpg_closed (@) {
  $pitpg_clients=scalar(grep { $_ ne "$connection" } keys %pitpg_conn);
  my $put_back=&pitpg_putback_retry();
  if(!$pitpg_clients) {
+  &pitpg_hdr_cycle_stop("PiTPG client closed",1,0);
   my $n=&pitpg_clear_patch_state() || 0;
   # The DV keys the session changed go back (in any signal mode).
   my @back=&pitpg_session_back(\%pitpg_session_before);
@@ -130,13 +133,41 @@ sub pitpg_closed (@) {
 ###############################################
 #              Simple requests                #
 ###############################################
+# Candidate directories for a user-installed Ted's Calibration Disk pack.
+# Advertised as edition "ted" only when a populated directory exists.
+our @pitpg_ted_dirs=@PGPiTPGImages::TED_DEFAULT_DIRS;
+# Dynamically scoped by pitpg_hdr_cycle_show when starting webui_pattern's
+# hdr_metadata_cycle on behalf of a PiTPG client.
+our $pitpg_hdr_cycle_internal=0;
+
+sub pitpg_image_opts (@) {
+ return {
+  images_dir=>$pattern_images,
+  video_dir=>$video_dir,
+  ted_dirs=>\@pitpg_ted_dirs,
+ };
+}
+
 sub pitpg_hello (@) {
  my $model=&read_from_file("/proc/device-tree/model");
  $model=~s/\x00.*//s;
  $model=~s/^\s+|\s+$//g;
  my $host=&read_from_file($hostname_file);
  $host=~s/^\s+|\s+$//g;
- return {model=>$model,hostname=>$host,server=>"$version_plus $version"};
+ # ColourSpace's PiTPG client immediately sends "bye" when hostname contains
+ # "PGenerator" (proven by A/B wire capture on port 85: hostname "PGenerator"
+ # -> bye, hostname "PiTPG" -> connected + full images_list/set_settings).
+ # Real pitpgd 2.4.6 also omits any "server" field from hello.
+ $host="PiTPG" if($host eq "" || $host=~/pgenerator/i);
+ my $ted_root=PGPiTPGImages::find_ted_root(&pitpg_image_opts());
+ my $is_ted=($ted_root ne "") ? 1 : 0;
+ return {
+  model=>$model,
+  hostname=>$host,
+  edition=>$is_ted ? "ted" : "basic",
+  version=>$is_ted ? "2.4.6 Ted's Edition" : "2.4.6",
+  features=>[@PGPiTPG::DEFAULT_FEATURES],
+ };
 }
 
 # Why nothing can be shown, in the order pitpgd checks: the link was
@@ -190,7 +221,69 @@ sub pitpg_text (@) {
   return ("",$t);
  }
  return ("",&pitpg_infoframes()) if($op eq "infoframes");
+ return ("",&pitpg_diag_info()) if($op eq "info");
+ return ("",&pitpg_diag_support()) if($op eq "support_file");
  return ("unsupported","No text for $op.");
+}
+
+sub pitpg_diag_info (@) {
+ my $h=&pitpg_hello();
+ my ($port,$raw)=&pitpg_edid();
+ my $name=&pitpg_edid_name($raw);
+ my ($dvmax,$dvmin,$hmax,$hmin)=&pitpg_display_luminance($raw);
+ my (undef,$fmt,$range)=&pitpg_output_format();
+ my $bpc=&pitpg_wire_bpc();
+ my $sig=&pitpg_signal();
+ my $t="";
+ $t.="Device\n";
+ $t.="  Server:   ".(defined($h->{server}) && $h->{server} ne "" ? $h->{server} : "$version_plus $version")."\n";
+ $t.="  Protocol: PiTPG ".($h->{version} // "")." (edition ".($h->{edition} // "basic").")\n";
+ $t.="  Model:    ".($h->{model} || "(unknown)")."\n";
+ $t.="  Hostname: ".($h->{hostname} || "(unknown)")."\n\n";
+ $t.="Output\n";
+ $t.="  HDMI:     ".&pitpg_hdmi_info()."\n";
+ $t.="  Signal:   $sig ($fmt $range, $bpc-bit)\n\n";
+ $t.="Display\n";
+ if($port eq "") {
+  $t.="  Status:   not connected\n";
+ } else {
+  $t.="  Port:     $port\n";
+  $t.="  Name:     ".($name ne "" ? $name : "(unnamed)")."\n";
+  $t.=sprintf("  HDR10:    max %.1f cd/m2, min %.4f cd/m2\n",$hmax,$hmin) if($hmax > 0);
+  $t.=sprintf("  Dolby:    max %.1f cd/m2, min %.4f cd/m2\n",$dvmax,$dvmin) if($dvmax > 0);
+ }
+ $t.="\nHDMI signalling (what the Pi's driver sends)\n";
+ $t.=&pitpg_infoframes();
+ $t.="\nDeclared figures are the display's own statement; actual capabilities can vary.\n";
+ return $t;
+}
+
+sub pitpg_diag_support (@) {
+ my @tm=localtime(time());
+ my $stamp=sprintf("%04d-%02d-%02d %02d:%02d:%02d",$tm[5]+1900,$tm[4]+1,$tm[3],$tm[2],$tm[1],$tm[0]);
+ my $t="PiTPG support file - $stamp (Pi clock)\n\n";
+ $t.=&pitpg_diag_info();
+ $t.="\n---------------------------------------------------------------- settings\n";
+ foreach my $k (sort keys %pgenerator_conf) {
+  my $v=defined($pgenerator_conf{$k}) ? "$pgenerator_conf{$k}" : "";
+  $t.="$k=$v\n";
+ }
+ my (undef,$raw)=&pitpg_edid();
+ $t.="\n---------------------------------------------------------------- EDID\n";
+ if($raw eq "") {
+  $t.="(none)\n";
+ } else {
+  for(my $i=0; $i < length($raw); $i+=16) {
+   $t.=join(" ",map { sprintf("%02x",$_) } unpack("C*",substr($raw,$i,16)))."\n";
+  }
+ }
+ my (undef,$dlog)=&pitpg_text("log");
+ $t.="\n---------------------------------------------------------------- PiTPG log\n";
+ $t.=(defined($dlog) && $dlog ne "") ? $dlog : "(empty)\n";
+ my ($kc,$klog)=&pitpg_text("kernel_log");
+ $t.="\n---------------------------------------------------------------- kernel messages\n";
+ $t.=($kc eq "" && defined($klog) && $klog ne "") ? $klog : "(unavailable)\n";
+ return $t;
 }
 
 # The output's format and range from the conf that sets them (in Dolby
@@ -453,6 +546,9 @@ sub pitpg_backend (@) {
   refusal=>sub { return &pitpg_refusal(); },
   patch=>sub { &pitpg_session($connection); return &pitpg_patch(shift); },
   test_pattern=>sub { &pitpg_session($connection); return &pitpg_test_pattern(shift); },
+  images_list=>sub { &pitpg_session($connection); return &pitpg_images_list(shift); },
+  image_show=>sub { &pitpg_session($connection); return &pitpg_image_show(shift); },
+  image_off=>sub { &pitpg_session($connection); return &pitpg_image_off(); },
   text=>sub { return &pitpg_text(shift); },
  };
 }
@@ -483,6 +579,10 @@ sub pitpg_setting_value (@) {
  return $pitpg_client_value{$k} if(exists $pitpg_client_value{$k});
  return "" if($pitpg_client_only{$k});
  my $v=$pgenerator_conf{$k};
+ if(defined(&webui_hdr_cycle_user_values)) {
+  my $u=&webui_hdr_cycle_user_values(\%pgenerator_conf);
+  $v=$u->{$k} if(ref($u) eq "HASH" && exists($u->{$k}));
+ }
  $v=&pg_min_luma_cmd_nits_to_wire($v) if($k eq "min_luma" && defined($v) && $v ne "");
  return defined($v) ? "$v" : "";
 }
@@ -729,13 +829,24 @@ sub pitpg_signal_cache_drop (@) {
 
 sub pitpg_snapshot (@) {
  my %conf=map { ($_ => defined($pgenerator_conf{$_}) ? "$pgenerator_conf{$_}" : "") } @pitpg_snapshot_keys;
+ # If an HDR Metadata Cycle is active, capture the user's pre-cycle HDR
+ # metadata rather than the cycle's temporary step values.
+ if(defined(&webui_hdr_cycle_user_values)) {
+  my $u=&webui_hdr_cycle_user_values(\%conf);
+  if(ref($u) eq "HASH") {
+   $conf{$_}=$u->{$_} for(keys %$u);
+  }
+ }
  return {conf=>\%conf,settings=>{%pitpg_settings},client=>{%pitpg_client_value},mode_error=>$pitpg_mode_error,
          bit_depth=>$pitpg_bit_depth,patch_range=>$pitpg_patch_range};
 }
 
+our $pitpg_cycle_stopped_for_restore=0;
 sub pitpg_restore (@) {
  my $s=shift;
  return if(ref($s) ne "HASH");
+ my $reload_hdr=$pitpg_cycle_stopped_for_restore;
+ $pitpg_cycle_stopped_for_restore=0;
  my @pairs;
  foreach my $k (@pitpg_snapshot_keys) {
   my $want=$s->{conf}{$k} // "";
@@ -752,6 +863,8 @@ sub pitpg_restore (@) {
                                left=>$pgenerator_conf{$k} // ""};
   }
   &pitpg_refused_restored(0);
+ } elsif($reload_hdr && &pattern_generator_is_running() && int($pgenerator_conf{"is_hdr"} || 0) == 1) {
+  &renderer_reconfigure_in_place({max_luma=>1,max_cll=>1,max_fall=>1});
  }
  %pitpg_settings=%{$s->{settings}};
  %pitpg_client_value=%{$s->{client}};
@@ -865,6 +978,11 @@ sub pitpg_apply_settings (@) {
   &webui_notice("Settings refused","ColourSpace asked for ".($pitpg_settings{mode} // "").". $pitpg_mode_error") if(defined &webui_notice);
   return $pitpg_mode_error;
  }
+ # Stop any running HDR Metadata Cycle once validation has passed: untouched
+ # cycle keys return to the user's pre-cycle values, and the cycle plate is
+ # cleared so a refused apply never leaves a stale step plate on screen.
+ my $stopped_cycle=&pitpg_hdr_cycle_stop("PiTPG settings",0,0);
+ $pitpg_cycle_stopped_for_restore=1 if($stopped_cycle);
  my $kind_why=&pitpg_dv_kind_write();
  return $kind_why if($kind_why ne "");
  # As pitpgd's config: a DV container or PQ no client set is unset, so the
@@ -885,7 +1003,9 @@ sub pitpg_apply_settings (@) {
   return $not_written;
  }
  &log("PiTPG: ".join(",",map { $unset[$_] } grep { !($_ % 2) } 0..$#unset)." written for the session") if(@unset);
- return &pitpg_apply_output("PiTPG settings");
+ my $apply_err=&pitpg_apply_output("PiTPG settings");
+ $pitpg_cycle_stopped_for_restore=0 if($apply_err eq "");
+ return $apply_err;
 }
 
 sub pitpg_apply_output (@) {
@@ -911,6 +1031,7 @@ sub pitpg_apply_output (@) {
 our %pitpg_live_waiting=();
 sub pitpg_apply_live (@) {
  my $keys=shift;
+ my $stopped_cycle=&pitpg_hdr_cycle_stop("PiTPG HDR metadata",0,0);
  # HDR metadata and primaries the client sent are its own, applied now or
  # waiting (SDR, Low-Latency DV, a refusal in place, a gate that refuses):
  # a refusal's put-back (signal_restore_conf) must not take them back to the
@@ -926,6 +1047,7 @@ sub pitpg_apply_live (@) {
  }
  if(!$is_kms || &signal_gate_conf(&signal_source_label("ColourSpace"))) {
   my %changed=map { ($_ => 1) } @live;
+  if($stopped_cycle) { $changed{$_}=1 for(qw(max_luma max_cll max_fall)); }
   &pattern_generator_restart_unless_current("PiTPG HDR metadata") if(!&renderer_reconfigure_in_place(\%changed));
   &log("PiTPG: HDR metadata updated");
  } else {
@@ -1335,9 +1457,14 @@ sub pitpg_pattern_string (@) {
  my ($fb,$frames)=@_;
  my $dv=(&legacy_external_dv_source_max() == 4095) ? 1 : 0;
  my $scale=sub { return @_; };
+ my $cur_bits=$fb;
  my $ps="MOVIE_NAME=TestPattern\n".($dv ? "BITS=8\nSOURCE_MAX=".((1 << $fb) - 1)."\n" : "BITS=$fb\n");
  my $n=0;
  foreach my $f (@$frames) {
+  if(!$dv && defined($f->{bits}) && $f->{bits} != $cur_bits) {
+   $cur_bits=$f->{bits};
+   $ps.="BITS=$cur_bits\n";
+  }
   my $bg=join(",",$scale->(@{$f->{bg}}));
   my $first=1;
   foreach my $d (@{$f->{draws}}) {
@@ -1445,6 +1572,7 @@ sub pitpg_show (@) {
 
 sub pitpg_patch (@) {
  my $p=shift;
+ &pitpg_hdr_cycle_stop("PiTPG patch",1,1);
  if($p->{range} >= 0 && $p->{range} != $pitpg_patch_range) {
   my @e=&pitpg_set_patch_range($p->{range});
   return @e if($e[0] ne "");
@@ -1554,6 +1682,7 @@ sub pitpg_level_code (@) {
 
 sub pitpg_test_pattern (@) {
  my $p=shift;
+ &pitpg_hdr_cycle_stop("PiTPG test pattern",1,1);
  my ($W,$H)=&pitpg_screen();
  my $fb=&pitpg_fb_bits();
  my $name=uc($p->{name});
@@ -1785,6 +1914,300 @@ sub pitpg_hue_part (@) {
  return $q if($t < 1/2);
  return $p+($q-$p)*(2/3-$t)*6 if($t < 2/3);
  return $p;
+}
+
+###############################################
+#        Images, check patterns & clips       #
+###############################################
+
+sub pitpg_hdr_cycle_stop (@) {
+ my ($why,$reload,$keep_plate)=@_;
+ return 0 if(!defined(&webui_hdr_cycle_end) || !defined(&webui_hdr_cycle_state_file));
+ return 0 if(!-e &webui_hdr_cycle_state_file());
+ return &webui_hdr_cycle_end($why,$reload ? 1 : 0,undef,$keep_plate ? 1 : 0) ? 1 : 0;
+}
+
+# Whether built-in PiTPG images (check patterns, HDR Steps) should render
+# legal/limited codes (16..235 / 64..940) or full-range codes (0..255 / 0..1023).
+# Follows pitpg_peak_note's rule: in TV-led DV limited only for scale Legal (1);
+# otherwise unset (-1) or User (3) follows the cable, explicit 0..2 follows scale.
+sub pitpg_image_is_limited (@) {
+ return ($pitpg_patch_range == 1) ? 1 : 0 if(&pitpg_dv_tv_led());
+ if($pitpg_patch_range < 0 || $pitpg_patch_range == 3) {
+  return (($pgenerator_conf{"color_format"} || "0") ne "0" || &effective_rgb_quant_range() == 1) ? 1 : 0;
+ }
+ return ($pitpg_patch_range == 1 || $pitpg_patch_range == 2) ? 1 : 0;
+}
+
+# Target bit depth when selecting Ted's PiTPG-sets (<res>-8bit vs <res>-16bit):
+#  - In Dolby Vision ofApp's image path is 8-bit, so select the -8bit set.
+#  - If an earlier 8-bit patch temporarily lowered max_bpc, use the client's
+#    configured max_bpc so a 10-bit session gets the -16bit set and restores
+#    the 10-bit link (pitpg_require_image_bits).
+sub pitpg_image_target_fb (@) {
+ return 8 if(&legacy_external_dv_active());
+ if($pitpg_bit_depth == 8 && exists($pitpg_client_value{max_bpc})) {
+  my $bpc=int($pitpg_client_value{max_bpc} || 8);
+  $bpc=10 if(int($pgenerator_conf{"color_format"} || 0) == 2 && $bpc < 10);
+  return ($bpc >= 10) ? 10 : 8;
+ }
+ return &pitpg_fb_bits();
+}
+
+sub pitpg_images_list (@) {
+ my ($folder)=@_;
+ my $names=PGPiTPGImages::list_folder($folder,&pitpg_image_opts());
+ return ("bad_request","Folder not allowed.") if(!defined($names));
+ return ("",$names);
+}
+
+# Check if the current patch_range conflicts with the current link (pitpgd
+# patch_range_check@0x405600).
+sub pitpg_check_patch_range_conflict (@) {
+ return ("") if($pitpg_patch_range < 0 || $pitpg_patch_range > 2);
+ if(&pitpg_dv_tv_led() && $pitpg_patch_range == 2) {
+  return ("range","Dolby Vision TV-led has no room for Extended range values (the Pi converts patch values to Dolby's own signal). Set Patch Scale in ColourSpace Settings to Full (a full-range Dolby signal, finest steps) or Legal (a limited-range Dolby signal).");
+ }
+ if(!&pitpg_dv_tv_led() && ($pgenerator_conf{"color_format"} || "0") ne "0" && $pitpg_patch_range == 0) {
+  return ("range","ColourSpace is set to Full range, but YCbCr is always sent as limited range. Set Patch Scale in ColourSpace Settings to Legal.");
+ }
+ return ("");
+}
+
+# A 10-bit image ends any 8-bit depth override stated for patches, then
+# requires a 10-bit non-DV link (ofApp's image path in Dolby Vision is 8-bit,
+# so 10-bit images are refused there rather than silently quantized).
+sub pitpg_require_image_bits (@) {
+ my ($bits)=@_;
+ return ("") if(($bits || 8) < 10);
+ if(&legacy_external_dv_active()) {
+  return ("bit_depth","10-bit images are not supported while Dolby Vision is active (the renderer uses an 8-bit image path in Dolby Vision). Use an 8-bit image or switch to SDR/HDR10.");
+ }
+ if($pitpg_bit_depth == 8) {
+  my $had_client=exists($pitpg_client_value{max_bpc}) ? 1 : 0;
+  my $orig=$pitpg_client_value{max_bpc};
+  $pitpg_bit_depth=0;
+  if($had_client) {
+   if(!&pitpg_conf_write("max_bpc",$orig)) {
+    $pitpg_bit_depth=8;
+    return ("settings_not_applied","The 10-bit image could not restore the configured bit depth.");
+   }
+   &pitpg_client_value_drop("max_bpc");
+   &log("PiTPG: 10-bit image: the 8-bit depth stated for patches no longer applies");
+   my $why=&pitpg_apply_output("PiTPG 10-bit image");
+   return ("bit_depth","This image needs a 10-bit output, but the output is 8-bit. $why") if($why ne "");
+  }
+ }
+ if(&pitpg_link_bits() < 10) {
+  return ("bit_depth","This image needs a 10-bit output, but the output is set to 8-bit. Set the bit depth to 10-bit, or use an 8-bit image.");
+ }
+ return ("");
+}
+
+sub pitpg_check_image_file (@) {
+ my ($name,$W,$H,$full)=@_;
+ (my $slug=lc($name))=~s/[^a-z0-9]+/_/g;
+ $slug=~s/^_+|_+$//g;
+ my $file=&calman_g1_cache_dir()."/pitpg_check_${slug}_${W}x${H}_".($full ? "full" : "legal").".png";
+ return $file if(-s $file);
+ my $img=PGPiTPGImages::render_check_pattern($name,$W,$H,$full);
+ return "" if(!$img);
+ return "" if(!&calman_g1_save_image($img,$file,$W,$H));
+ return $file;
+}
+
+# Normalize Ted's PiTPG-sets/*-16bit/*.png (left-aligned code << 6) by
+# streaming 64 KB chunks from convert -> bit-replication -> convert, so
+# peak memory stays small even at 4K and ofApp::float_img quantizes every
+# 10-bit code 0..1023 bit-exactly.
+sub pitpg_ted16_image_file (@) {
+ my ($src,$w,$h)=@_;
+ return $src if(!$convert || !-x $convert || !$w || !$h);
+ my @st=stat($src);
+ return $src if(!@st);
+ require Digest::MD5;
+ my $key=Digest::MD5::md5_hex("$src\0$st[7]\0$st[9]");
+ my $dir=&calman_g1_cache_dir();
+ my $dst="$dir/pitpg_ted16_${key}.png";
+ return $dst if(-s $dst);
+ my @old=sort { ((stat($b))[9] // 0) <=> ((stat($a))[9] // 0) } grep { $_ ne $dst && $_!~/\.tmp\.png\z/ } glob("$dir/pitpg_ted16_*.png");
+ unlink(@old[15..$#old]) if(@old > 15);
+ my $need=$w * $h * 6;
+ my $tmp="$dst.$$.tmp.png";
+ unlink($tmp);
+ open(my $in,"-|",$convert,$src,"-depth","16","-endian","MSB","rgb:-") or return $src;
+ binmode($in);
+ if(!open(my $out,"|-",$convert,"-size","${w}x${h}","-depth","16","-endian","MSB","rgb:-","PNG48:$tmp")) {
+  close($in);
+  return $src;
+ }
+ binmode($out);
+ my ($total,$ok,$carry)=(0,1,"");
+ while(1) {
+  my $chunk="";
+  my $n=read($in,$chunk,65536);
+  if(!defined($n)) { $ok=0; last; }
+  last if($n == 0);
+  $total+=$n;
+  $chunk=$carry.$chunk if($carry ne "");
+  $carry=(length($chunk) & 1) ? substr($chunk,-1,1,"") : "";
+  if($chunk ne "") {
+   my $rep=PGPiTPGImages::ted_16bit_replicate_buf($chunk);
+   if(!print $out $rep) { $ok=0; last; }
+  }
+ }
+ my $in_ok=close($in) ? 1 : 0;
+ my $out_ok=close($out) ? 1 : 0;
+ if($ok && $in_ok && $out_ok && $carry eq "" && $total == $need && -s $tmp && rename($tmp,$dst)) {
+  return $dst;
+ }
+ unlink($tmp);
+ return $src;
+}
+
+sub pitpg_hdr_steps_show (@) {
+ my ($kind,$W,$H)=@_;
+ if(&legacy_external_dv_active()) {
+  return ("failed","The PiTPG HDR Steps patterns are for HDR10 (PQ); they are not available in Dolby Vision modes.");
+ }
+ if(int($pgenerator_conf{"is_hdr"} || 0) != 1 || int($pgenerator_conf{"eotf"} // 0) != 2) {
+  return ("failed","The PiTPG HDR Steps patterns are available only in HDR10 (PQ).");
+ }
+ my @be=&pitpg_require_image_bits(10);
+ return @be if($be[0] ne "");
+ if($kind == 2) {
+  return ("failed","HDR Steps Metadata Cycle is not available in this configuration.") if(!defined(&webui_pattern));
+  my $ans;
+  {
+   local $pitpg_hdr_cycle_internal=1;
+   $ans=&webui_pattern('{"name":"hdr_metadata_cycle"}');
+  }
+  if(!defined($ans) || $ans!~/"status"\s*:\s*"ok"/) {
+   my $msg=($ans && $ans=~/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/) ? $1 : "The HDR Steps Metadata Cycle could not be started.";
+   $msg=~s/\\"/"/g;
+   return ("failed",$msg);
+  }
+  my @now=&pitpg_presented();
+  my $frame={seq=>@now ? $now[2] : 0,time_us=>@now ? $now[3] : &pitpg_monotonic_us(),period_us=>@now ? $now[4] : 0};
+  &log("PiTPG: HDR Steps Metadata Cycle started");
+  return ("",$frame);
+ }
+ my $peak=int($pgenerator_conf{"max_luma"} || 1000);
+ $peak=1000 if($peak < 1);
+ $peak=10000 if($peak > 10000);
+ my $cll=int($pgenerator_conf{"max_cll"} || $peak);
+ my $lim=&pitpg_image_is_limited();
+ my @levels=PGHdrPatterns::hdr_steps_levels($peak);
+ my $file=&calman_g1_cache_dir()."/pitpg_hdr_steps_${W}x${H}_${peak}_${cll}_".($lim ? "lim" : "full").".png";
+ if(!-s $file) {
+  my $out=PGHdrPatterns::hdr_plate_render($W,$H,{
+   bits=>10,
+   limited=>$lim,
+   levels=>\@levels,
+   title=>"PiTPG HDR Steps - MaxDML $peak cd/m2",
+   lines=>["Mastering display $peak cd/m2, MaxCLL $cll cd/m2"],
+  });
+  return ("failed","The PiTPG HDR Steps pattern could not be drawn.") if(!$out || !$out->{img});
+  return ("failed","The PiTPG HDR Steps pattern could not be saved.") if(!&calman_g1_save_image($out->{img},$file,$W,$H));
+ }
+ my @bgc=(($lim ? 64 : 0)) x 3;
+ my $frame=&pitpg_show(10,[{bg=>\@bgc,draws=>[{image=>$file,x=>0,y=>0,w=>$W,h=>$H}],ms=>$frame_default}]);
+ return ("failed",&pitpg_not_shown("The image")) if(!$frame);
+ &log("PiTPG: HDR Steps ($peak cd/m2, ".($lim ? "limited" : "full").")");
+ return ("",$frame);
+}
+
+sub pitpg_image_show (@) {
+ my $p=shift;
+ &pitpg_hdr_cycle_stop("PiTPG image",1,1);
+ if($p->{range} >= 0 && $p->{range} != $pitpg_patch_range) {
+  my @e=&pitpg_set_patch_range($p->{range});
+  return @e if($e[0] ne "");
+ } else {
+  my @re=&pitpg_check_patch_range_conflict();
+  return @re if($re[0] ne "");
+ }
+ my ($W,$H)=&pitpg_screen();
+ my $opts=&pitpg_image_opts();
+ my @in_frames=@{$p->{frames} || []};
+ return ("bad_request","The template has no image.") if(!@in_frames);
+
+ # Video clip (listed in images_list with ".png" appended): play via play_video.
+ my ($clip_base,$clip_path)=PGPiTPGImages::clip_resolve($in_frames[0]{file},$opts);
+ if(defined($clip_base)) {
+  return ("failed","Video playback is not available.") if(!defined(&play_video));
+  my $res=&play_video("pg_diag_video_player",$clip_base,"1h-1",$W,$H,undef,1) // "";
+  return ("failed","The video clip could not be started: $res.") if($res ne "OK");
+  &log("PiTPG: playing clip $clip_base");
+  return ("",{seq=>0,time_us=>&pitpg_monotonic_us(),period_us=>0});
+ }
+
+ # Built-in PiTPG HDR Steps / Metadata Cycle.
+ my $hdr_kind=PGPiTPGImages::hdr_steps_kind($in_frames[0]{file});
+ return &pitpg_hdr_steps_show($hdr_kind,$W,$H) if($hdr_kind);
+
+ # Regular images (user images, Ted's pack, or built-in PiTPG check patterns).
+ my $ted_fb=&pitpg_image_target_fb();
+ my $full=&pitpg_image_is_limited() ? 0 : 1;
+ my $max_bits=8;
+ my @resolved;
+ for my $fr (@in_frames) {
+  my $f=$fr->{file};
+  my $chk=PGPiTPGImages::check_pattern_name($f);
+  if($chk ne "") {
+   my $cbits=($chk eq "PiTPG Bit Depth Check.png") ? 10 : 8;
+   $max_bits=10 if($cbits == 10);
+   push(@resolved,{check=>$chk,w=>$W,h=>$H,bits=>$cbits,ms=>$fr->{ms}});
+   next;
+  }
+  my $res=PGPiTPGImages::resolve_path($f,$opts);
+  return ("bad_request","Image path not allowed: $f") if(!$res);
+  my ($img_path,$ted_set)=PGPiTPGImages::ted_match_path($res,$W,$H,$ted_fb);
+  return ("failed","Image could not be found: $f") if(!defined($img_path) || $img_path eq "" || !-f $img_path);
+  my $info=PGPiTPGImages::probe_image_file($img_path);
+  return ("failed","Image could not be read: $f") if(!$info);
+  $max_bits=10 if($info->{bits} == 10);
+  push(@resolved,{path=>$img_path,ted_set=>$ted_set,w=>$info->{w},h=>$info->{h},bits=>$info->{bits},ms=>$fr->{ms}});
+ }
+ if($max_bits == 10) {
+  my @be=&pitpg_require_image_bits(10);
+  return @be if($be[0] ne "");
+ }
+ my @bg8=@{$p->{bg} || [0,0,0]};
+ my @draw_frames;
+ for my $r (@resolved) {
+  my $actual;
+  if(defined($r->{check})) {
+   $actual=&pitpg_check_image_file($r->{check},$W,$H,$full);
+   return ("failed","The check pattern could not be drawn: $r->{check}") if($actual eq "");
+  } elsif(($r->{ted_set} // "")=~/16bit\z/ && $r->{bits} == 10) {
+   $actual=&pitpg_ted16_image_file($r->{path},$r->{w},$r->{h});
+  } else {
+   $actual=$r->{path};
+  }
+  my $fbits=$r->{bits};
+  my @fbg=map { &pitpg_pack($_,8,$fbits) } @bg8;
+  push(@draw_frames,{
+   bits=>$fbits,
+   bg=>\@fbg,
+   draws=>[{image=>$actual,x=>-1,y=>-1,w=>$r->{w},h=>$r->{h}}],
+   ms=>$r->{ms},
+  });
+ }
+ my $init_fb=$draw_frames[0]{bits};
+ my $frame=&pitpg_show($init_fb,\@draw_frames);
+ return ("failed",&pitpg_not_shown("The image")) if(!$frame);
+ &log("PiTPG: image_show ".scalar(@draw_frames)." frame(s) ($max_bits-bit max): ".$in_frames[0]{file});
+ return ("",$frame);
+}
+
+sub pitpg_image_off (@) {
+ &pitpg_hdr_cycle_stop("PiTPG image off",1,1);
+ my ($W,$H)=&pitpg_screen();
+ my $pfb=&pitpg_dv_tv_led() ? ($pitpg_last_patch{bits} || 8) : &pitpg_fb_bits();
+ &log("PiTPG: image off - patches again");
+ my $frame=&pitpg_show($pfb,[&pitpg_patch_frame($W,$H,$pfb)]);
+ return $frame ? ("",$frame) : ("failed",&pitpg_not_shown("The last patch"));
 }
 
 1;

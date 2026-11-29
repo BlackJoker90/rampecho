@@ -6,11 +6,11 @@ package PGPiTPG;
 # JSON, one reply per request. Classic PGenerator clients never start with
 # "PTG2", so the daemon tells the two apart on the first bytes.
 #
-# The server side is taken from Light Illusion's pitpgd 2.0.0 (static
-# analysis, docs/research/pitpg-2.0.0/protocol2-spec.md, v1-layer.md):
-# request fields, their types and ranges, the order settings are applied
-# in, rollback, error codes. Message texts are our own. What ColourSpace
-# sends and reads is not known beyond what pitpgd accepts.
+# The server side is taken from Light Illusion's pitpgd 2.0.0 / 2.4.6 (static
+# analysis): request fields, their types and ranges, the order settings are
+# applied in, rollback, error codes, and the 2.4.6 images/diagnostics ops.
+# Message texts are our own. What ColourSpace sends and reads is not known
+# beyond what pitpgd accepts.
 #
 # This module is the protocol only: framing, a JSON parser that keeps the
 # order of object members (settings are applied in the order sent), the
@@ -26,8 +26,9 @@ our $MAGIC="PTG2";
 our $MAX_MESSAGE=0xFFFFF;
 our $PROTOCOL=2;
 # pitpgd's version and edition: the protocol behaviour implemented here.
-our $COMPAT_VERSION="2.0.0";
+our $COMPAT_VERSION="2.4.6";
 our $EDITION="basic";
+our @DEFAULT_FEATURES=qw(images info support_file check_patterns);
 
 # Settings a client may send, in pitpgd's order, and those that apply
 # without restarting the output.
@@ -258,7 +259,8 @@ sub _err {
 }
 
 # One request. $b is the backend:
-#  hello()                -> {model=>..., hostname=>..., server=>...}
+#  hello()                -> {model=>..., hostname=>..., server=>...,
+#                             version=>..., edition=>..., features=>[...]}
 #  log($text)
 #  state()                -> hash for "state" (encode() data)
 #  snapshot() / restore($snap)
@@ -271,6 +273,10 @@ sub _err {
 #  patch(\%p)             -> ("",\%frame,$peak_note) or ($code,$message);
 #                            %p: rgb bg bits range(-1|0..3) rect([x,y,w,h]|undef)
 #  test_pattern(\%p)      -> ("",\%frame) or ($code,$message); %p: name min max bits off
+#  images_list($folder)   -> ("",\@names) or ($code,$message)
+#  image_show(\%p)        -> ("",\%frame) or ($code,$message);
+#                            %p: frames([{file,ms},...]) bg([r,g,b]) range(-1|0..3)
+#  image_off()            -> ("",\%frame) or ($code,$message)
 #  text($op)              -> ("",$text) or ($code,$message)
 # Returns ($reply,$close): $close when the connection ends after the reply.
 sub handle {
@@ -288,8 +294,11 @@ sub handle {
   my $client=str_of(get($req,"client"));
   $b->{log}->("PiTPG protocol 2 client: ".(defined($client) ? $client : "(unnamed)"));
   my $h=$b->{hello}->();
-  return (_ok($id,protocol=>raw($PROTOCOL),version=>$COMPAT_VERSION,edition=>$EDITION,
-              model=>$h->{model},hostname=>$h->{hostname},features=>[],
+  my $ver=defined($h->{version}) ? $h->{version} : $COMPAT_VERSION;
+  my $ed=defined($h->{edition}) ? $h->{edition} : $EDITION;
+  my $feat=ref($h->{features}) eq "ARRAY" ? $h->{features} : \@DEFAULT_FEATURES;
+  return (_ok($id,protocol=>raw($PROTOCOL),version=>$ver,edition=>$ed,
+              model=>$h->{model},hostname=>$h->{hostname},features=>$feat,
               (defined($h->{server}) ? (server=>$h->{server}) : ())),0);
  }
  if($op eq "get_state") {
@@ -392,7 +401,54 @@ sub handle {
   return (_err($id,$code,$x),0) if($code ne "");
   return (_ok($id,frame=>_frame($x)),0);
  }
- if($op=~/^(?:hdmi_info|edid_info|log|kernel_log|infoframes)$/) {
+ if($op eq "images_list") {
+  my $folder=str_of(get($req,"folder"));
+  return (_err($id,"bad_request","images_list needs a \"folder\"."),0) if(!defined($folder) || length($folder) > 900);
+  return (_err($id,"unsupported","This server does not support the operation \"images_list\"."),0) if(!$b->{images_list});
+  my ($code,$x)=$b->{images_list}->($folder);
+  return (_err($id,$code,$x),0) if($code ne "");
+  return (_ok($id,names=>ref($x) eq "ARRAY" ? $x : []),0);
+ }
+ if($op eq "image_show") {
+  my $fn=get($req,"frames");
+  if(!$fn || $fn->{t} ne "arr" || @{$fn->{items}} < 1 || @{$fn->{items}} > 8) {
+   return (_err($id,"bad_request","image_show needs \"frames\": 1 to 8 of {\"file\", \"ms\"}."),0);
+  }
+  my $bg=[0,0,0];
+  if(get($req,"background")) {
+   $bg=triplet_of(get($req,"background"),255);
+   return (_err($id,"bad_request","image_show needs \"frames\": 1 to 8 of {\"file\", \"ms\"}."),0) if(!$bg);
+  }
+  my $range=-1;
+  if(get($req,"range")) {
+   my $r=str_of(get($req,"range"));
+   $range=$RANGE_CODE{$r} if(defined($r) && exists($RANGE_CODE{$r}));
+  }
+  my @frames;
+  for my $item (@{$fn->{items}}) {
+   my $file=str_of(get($item,"file"));
+   return (_err($id,"bad_request","Each frame needs a \"file\"."),0) if(!defined($file) || $file eq "" || $file=~/[\r\n\0]/);
+   my $ms=1000;
+   if(get($item,"ms")) {
+    my $m=int_of(get($item,"ms"),20,600000);
+    $ms=$m if(defined($m));
+   }
+   push(@frames,{file=>$file,ms=>$ms});
+  }
+  return (_err($id,"unsupported","This server does not support the operation \"image_show\"."),0) if(!$b->{image_show});
+  my @r=$b->{refusal}->();
+  return (_err($id,$r[0],$r[1]),0) if(@r && $r[0] ne "");
+  my ($code,$x)=$b->{image_show}->({frames=>\@frames,bg=>$bg,range=>$range});
+  return (_err($id,$code,$x),0) if($code ne "");
+  return (_ok($id,frame=>_frame($x)),0);
+ }
+ if($op eq "image_off") {
+  return (_err($id,"unsupported","This server does not support the operation \"image_off\"."),0) if(!$b->{image_off});
+  my ($code,$x)=$b->{image_off}->();
+  return (_err($id,$code,$x),0) if($code ne "");
+  return (_ok($id,frame=>_frame($x)),0);
+ }
+ if($op=~/^(?:hdmi_info|edid_info|log|kernel_log|infoframes|info|support_file)$/) {
   my ($code,$x)=$b->{text}->($op);
   return (_err($id,$code,$x),0) if($code ne "");
   return (_ok($id,text=>$x),0);
