@@ -14161,6 +14161,7 @@ function getChartCtx(id){
  if(!c) return null;
  meterEnsureChartYZoomInput(c);
  meterEnsureChartBoxZoomInput(c);
+ meterSyncChartZoomReset(c);
  const dpr=pgCanvasPixelRatio();
  const rect=c.getBoundingClientRect();
  // Guard: if canvas not visible (VS Code webview, hidden panel), skip
@@ -14186,8 +14187,8 @@ let meterChartYZoom={};
 let meterChartYZoomActive={};
 let meterChartYZoomTouch=null;
 let _chartYZoomHelpZones=[];
-const METER_CHART_BOX_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Double-click the plot to reset.';
-const METER_CHART_Y_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Scroll on the Y axis to zoom vertically. Double-click the plot or Y axis to reset.';
+const METER_CHART_BOX_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Reset zoom or a double-click on the plot shows the whole chart again.';
+const METER_CHART_Y_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Scroll on the Y axis to zoom vertically. Reset zoom or a double-click on the plot or Y axis shows the whole chart again.';
 
 const METER_GREYSCALE_BOX_ZOOM_IDS=new Set(['chartRGB','chartDeltaE','chartGammaValue','chartEOTF','chartGamma']);
 let meterChartBoxZoom={};
@@ -14214,7 +14215,105 @@ function meterChartBoxZoomReset(id,redraw){
 function meterChartBoxZoomResetAll(redraw){
  const ids=Object.keys(meterChartBoxZoom);
  meterChartBoxZoom={};
+ ids.forEach(id=>meterSyncChartZoomReset(document.getElementById(id)));
  if(redraw!==false) ids.forEach(meterRedrawForChartYZoom);
+}
+
+// A visible way back from a box or Y-axis zoom: the double-click was only
+// named in the "?" help (maintainer 2026-11-29). It shows only while the
+// chart is zoomed, in the label row above the chart next to its title, so it
+// covers none of the figures the charts draw at their top right (Delta E
+// min/avg/max, gamma average, contrast ratio). The RGB chart has no label
+// row and draws nothing there: its button sits at the chart's top right.
+function meterChartIsZoomed(id){
+ return !!(meterChartBoxZoom[id]||(meterChartYZoomIsActive(id)&&Math.abs(meterChartYZoomValue(id)-1)>1e-6));
+}
+
+// The label row above a chart: the flex row right before its host, with the
+// chart's title and options and no chart of its own (the RGB chart's
+// neighbour is its live rail, which draws on canvases).
+function meterChartZoomLabelRow(canvas){
+ const host=canvas&&canvas.parentElement;
+ const row=host&&host.previousElementSibling;
+ if(!row||row.querySelector('canvas')) return null;
+ return getComputedStyle(row).display==='flex'?row:null;
+}
+
+// One button per chart, wherever it sits: a layout switch (desktop, tablet)
+// moves it to the place the new layout gives it instead of leaving it behind.
+function meterPlaceChartZoomReset(btn,canvas){
+ const host=canvas.parentElement;
+ const row=meterChartZoomLabelRow(canvas);
+ if(row){
+  if(btn.parentElement!==row) row.insertBefore(btn,row.children[1]||null);
+  btn.classList.remove('is-overlay');
+  btn.classList.add('is-inline');
+  btn.style.transform='';
+  return;
+ }
+ if(getComputedStyle(host).position==='static') host.style.position='relative';
+ if(btn.parentElement!==host) host.appendChild(btn);
+ btn.classList.remove('is-inline');
+ btn.classList.add('is-overlay');
+ btn.style.transform=host.scrollLeft?'translateX('+host.scrollLeft+'px)':'';
+ if(!host._meterZoomResetScrollBound){
+  host._meterZoomResetScrollBound=1;
+  // Wide greyscale charts scroll inside their host: keep the button over the
+  // visible part.
+  host.addEventListener('scroll',()=>{
+   const over=host.querySelector(':scope > .meter-chart-zoom-reset.is-overlay');
+   if(over) over.style.transform=host.scrollLeft?'translateX('+host.scrollLeft+'px)':'';
+  },{passive:true});
+ }
+}
+
+function meterChartZoomResetButton(canvas,create){
+ if(!canvas||!canvas.parentElement||!canvas.id) return null;
+ let btn=document.querySelector('.meter-chart-zoom-reset[data-canvas-id="'+canvas.id+'"]');
+ if(!btn&&create){
+  btn=document.createElement('button');
+  btn.type='button';
+  btn.className='btn btn-sm btn-secondary meter-chart-zoom-reset';
+  btn.dataset.canvasId=canvas.id;
+  btn.textContent='Reset zoom';
+  btn.title='Show the whole chart again';
+  btn.hidden=true;
+  btn.addEventListener('click',()=>{
+   const hadFocus=document.activeElement===btn;
+   // A double-click on the button must not select the patch under it once
+   // the button is gone (the canvas click handler honours this).
+   canvas._meterBoxZoomSuppressClickUntil=Date.now()+500;
+   // Its box stays (unseen) as long: the row does not move, so the second
+   // click of a double-click lands on nothing, not on "Absolute" or a select
+   // that slid under the pointer.
+   btn._meterHoldUntil=Date.now()+500;
+   meterChartBoxZoomReset(canvas.id,false);
+   meterChartYZoomReset(canvas.id);
+   meterSyncChartZoomReset(canvas);
+   // The button hides itself: keep keyboard focus at the chart.
+   if(hadFocus){
+    if(!canvas.hasAttribute('tabindex')) canvas.setAttribute('tabindex','-1');
+    try{ canvas.focus({preventScroll:true}); }catch(_e){}
+   }
+  });
+ }
+ if(btn) meterPlaceChartZoomReset(btn,canvas);
+ return btn;
+}
+
+function meterSyncChartZoomReset(canvas){
+ if(!canvas||(!meterChartCanBoxZoom(canvas.id)&&!meterChartCanYZoom(canvas.id))) return;
+ const zoomed=meterChartIsZoomed(canvas.id);
+ const btn=meterChartZoomResetButton(canvas,zoomed);
+ if(!btn) return;
+ const hold=!zoomed&&Number(btn._meterHoldUntil)>Date.now();
+ if(!hold) btn._meterHoldUntil=0;
+ btn.classList.toggle('is-held',hold);
+ btn.disabled=hold;
+ btn.hidden=!zoomed&&!hold;
+ if(hold&&!btn._meterHoldTimer){
+  btn._meterHoldTimer=setTimeout(()=>{ btn._meterHoldTimer=0; meterSyncChartZoomReset(canvas); },Math.max(0,btn._meterHoldUntil-Date.now())+20);
+ }
 }
 
 function meterChartBoxZoomPlotRect(canvas){
@@ -14321,7 +14420,8 @@ function meterEnsureChartBoxZoomInput(canvas){
 
 function meterChartCanYZoom(id){
  id=String(id||'');
- return /^chart/.test(id) && id!=='chartCIE' && id!=='chartEOTF' && id!=='chartGamma';
+ // The RGB cube zooms itself (mouse wheel anywhere); it has no Y axis.
+ return /^chart/.test(id) && id!=='chartCIE' && id!=='chartCubeView' && id!=='chartEOTF' && id!=='chartGamma';
 }
 
 function meterChartYZoomAxisPad(id){
@@ -14937,21 +15037,38 @@ function drawRGBChart(gs,allSteps,readingMap){
  });
  if(rPts.length>1){drawLine(ctx,chart,rPts,pgThemeColor('--chart-rgb-r','#f44'),2);drawLine(ctx,chart,gPts,pgThemeColor('--chart-rgb-g','#4caf50'),2);drawLine(ctx,chart,bPts,pgThemeColor('--chart-rgb-b','#42a5f5'),2);}
  // R/G/B label at right
- if(rPts.length>0){
-  const last=rPts.length-1;
-  const lastX=rPts[last][0];
-  if(lastX>=chart.view.x0&&lastX<=chart.view.x1){
-   ctx.font=pgChartFont(11);ctx.textAlign='left';
-   const xOff=chart.toX(lastX)+6;
-   // The traces end close together: spread the labels, not the traces.
-   const ends=[['R','--chart-rgb-r','#f44',rPts],['G','--chart-rgb-g','#4caf50',gPts],['B','--chart-rgb-b','#42a5f5',bPts]]
-    .map(e=>({t:e[0],c:pgThemeColor(e[1],e[2]),y:chart.toY(e[3][last][1])+3})).sort((a,b)=>a.y-b.y);
-   const rawMid=(ends[0].y+ends[1].y+ends[2].y)/3;
-   for(let i=1;i<ends.length;i++) ends[i].y=Math.max(ends[i].y,ends[i-1].y+10);
-   const shift=rawMid-(ends[0].y+ends[1].y+ends[2].y)/3;
-   ends.forEach(e=>{ctx.fillStyle=e.c;ctx.fillText(e.t,xOff,e.y+shift);});
-  }
+ meterDrawRgbEndLabels(ctx,chart,rPts,gPts,bPts);
+}
+
+// The R, G and B labels at the right end of the RGB balance traces.
+function meterDrawRgbEndLabels(ctx,chart,rPts,gPts,bPts){
+ if(!rPts.length) return;
+ const last=rPts.length-1;
+ const lastX=rPts[last][0];
+ if(lastX<chart.view.x0||lastX>chart.view.x1) return;
+ ctx.font=pgChartFont(11);ctx.textAlign='left';
+ const xOff=chart.toX(lastX)+6;
+ // The traces end close together: spread the labels, not the traces.
+ // A trace that ends outside a zoomed view gets no label: drawn above
+ // the plot it sat under Reset zoom.
+ const top=chart.pad.t, bottom=chart.pad.t+chart.h;
+ const ends=[['R','--chart-rgb-r','#f44',rPts],['G','--chart-rgb-g','#4caf50',gPts],['B','--chart-rgb-b','#42a5f5',bPts]]
+  .map(e=>({t:e[0],c:pgThemeColor(e[1],e[2]),y:chart.toY(e[3][last][1])+3}))
+  .filter(e=>e.y-3>=top-0.5&&e.y-3<=bottom+0.5).sort((a,b)=>a.y-b.y);
+ const mid=a=>a.reduce((sum,e)=>sum+e.y,0)/Math.max(1,a.length);
+ const rawMid=mid(ends);
+ for(let i=1;i<ends.length;i++) ends[i].y=Math.max(ends[i].y,ends[i-1].y+10);
+ const shift=rawMid-mid(ends);
+ // Each label inside the plot (cap height ~9 px), not in the margin above
+ // it or below the axis, still 10 px apart where the plot has the room.
+ ends.forEach(e=>{ e.y=Math.min(bottom,Math.max(top+9,e.y+shift)); });
+ for(let i=1;i<ends.length;i++) ends[i].y=Math.max(ends[i].y,ends[i-1].y+10);
+ const n=ends.length;
+ if(n&&ends[n-1].y>bottom){
+  ends[n-1].y=bottom;
+  for(let i=n-2;i>=0;i--) ends[i].y=Math.max(top+9,Math.min(ends[i].y,ends[i+1].y-10));
  }
+ ends.forEach(e=>{ctx.fillStyle=e.c;ctx.fillText(e.t,xOff,e.y);});
 }
 
 // Which bars keep a value label. With room for all of them every bar does; on a
@@ -20877,7 +20994,11 @@ function saveMeterSettings(){
  // they left it on "" (Auto), the saved value stays whatever it was
  // before so the empty-SELECT fallback in meterSelectedMeasurementPort
  // still resolves to the last explicit choice instead of autodetect.
- if(meterMeasurementPort) meterSavedMeasurementPort=meterMeasurementPort;
+ // The Simulated Meter (port 99) is never the durable choice: it is on only
+ // while the Pi's switch is, and its port would outlive that switch (review
+ // 2026-11-29): while it is selected, a save sends the last real meter
+ // instead.
+ if(meterMeasurementPort&&meterMeasurementPort!==METER_SIM_PORT) meterSavedMeasurementPort=meterMeasurementPort;
  meterProfilingPort=meterSelectedProfilingPort();
  const displayTypeValue=val('meterDisplayType');
  const s={
@@ -20892,7 +21013,7 @@ function saveMeterSettings(){
   low_light_enabled:(()=>{ try{ const e=document.getElementById('meterLowLightEnabled'); return !!(e&&e.checked); }catch(e){ return false; } })(),
   low_light_mode:(()=>{ try{ const e=document.getElementById('meterLowLightMode'); return String((e&&e.value)||'1'); }catch(e){ return '1'; } })(),
   low_light_trigger:(()=>{ try{ const e=document.getElementById('meterLowLightTrigger'); const n=Number(e&&e.value); return Number.isFinite(n)?n:5.0; }catch(e){ return 5.0; } })(),
-  measurement_meter_port:meterMeasurementPort,
+  measurement_meter_port:meterMeasurementPort===METER_SIM_PORT?meterNormalizePortValue(meterSavedMeasurementPort):meterMeasurementPort,
   profiling_meter_port:meterProfilingPort,
   simulate_spectro:chk('meterSimulateSpectro'),
   target_gamut:val('meterTargetGamut','auto')||'auto',
@@ -21018,7 +21139,8 @@ async function loadMeterSettings(attempt){
  // reads this so an empty SELECT + a saved preference still resolves to the
  // preference, instead of falling through to autodetect. See
  // meter-selection-empty-port-bug-2026-06-29.md.
- meterSavedMeasurementPort=meterMeasurementPort;
+ // (A port 99 saved by an older page is not a preference: see saveMeterSettings.)
+ meterSavedMeasurementPort=meterMeasurementPort===METER_SIM_PORT?'':meterMeasurementPort;
  meterProfilingPort=meterNormalizePortValue(s.profiling_meter_port);
  meterPopulateRoleSelects(meterInventory);
  meterGreyNormalizeProfilesState();
@@ -21245,6 +21367,13 @@ if(meterCcssCreateDisplayTypeEl) meterCcssCreateDisplayTypeEl.addEventListener('
 });
 const meterMeasurementPortEl=document.getElementById('meterMeasurementPort');
 if(meterMeasurementPortEl) meterMeasurementPortEl.addEventListener('change',()=>{
+ // Choosing the Simulated Meter switches it on, choosing "No meter connected"
+ // while it runs switches it off; the Pi's next status then fills the list.
+ const chosen=meterNormalizePortValue(meterMeasurementPortEl.value);
+ if((!meterSimulatedActive&&chosen===METER_SIM_PORT)||(meterSimulatedActive&&!chosen)){
+  meterToggleSimulatedMeter();
+  return;
+ }
  meterMeasurementPort=meterStoredMeasurementPort();
  // Persist the operator's explicit selection as the durable preference so
  // meterSelectedMeasurementPort's saved/autodetect fallback chain -- used by
@@ -21252,7 +21381,7 @@ if(meterMeasurementPortEl) meterMeasurementPortEl.addEventListener('change',()=>
  // with the dropdown immediately instead of only after a page refresh. Without
  // this, switching meter left meterSavedMeasurementPort on the previous meter
  // (the spectro), so the status readout and CCSS field kept showing it.
- if(meterMeasurementPort) meterSavedMeasurementPort=meterMeasurementPort;
+ if(meterMeasurementPort&&meterMeasurementPort!==METER_SIM_PORT) meterSavedMeasurementPort=meterMeasurementPort;
  meterLastKnownName=meterSelectedMeasurementLabel();
  const label=document.getElementById('meterStatusText');
  if(label) label.textContent=meterLastKnownName;

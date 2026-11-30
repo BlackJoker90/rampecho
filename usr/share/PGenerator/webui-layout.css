@@ -437,7 +437,6 @@ body.layout-tablet .dashboard [style*="font-size:var(--fs-2xs)"],body.layout-tab
    padding reserves its measured height (ResizeObserver -> --pg-header-height). */
 body.layout-tablet .header{position:fixed;top:0;left:0;right:0}
 body.layout-tablet{padding-top:var(--pg-header-height,61px)}
-body.layout-tablet .update-btn-more{display:none}
 }
 .tablet-jump-nav{display:none}
 body.layout-tablet .tablet-jump-nav:not([hidden]){display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;gap:2px;padding:4px max(8px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:var(--surface-header);border-top:1px solid var(--border);box-shadow:0 -6px 18px var(--shadow);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;justify-content:safe center}
@@ -683,7 +682,6 @@ body.layout-desktop #signalStatusText .status-diff{display:inline-block;max-widt
 @media(min-width:1400px){body.layout-desktop #signalStatusText .status-diff{max-width:none}}
 /* Below 1200 px a shorter cut, so the readout stays on one row and the
    signal's hairline never ends a row on its own. */
-@media(max-width:1199px){body.layout-desktop .header:has(#updateBtn.update-pulse) #signalStatusText .status-diff{max-width:13ch}}
 @media(max-width:1099px){body.layout-desktop #signalStatusText .status-diff{max-width:13ch}}
 body.layout-desktop #signalStatusWrap{min-width:0;max-width:100%}
 body.layout-desktop #signalStatusText{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -783,7 +781,6 @@ input[type=checkbox]:not(.pg-switch *):not(:checked):not(:disabled){border-color
 .meter-help-tip,.meter-icc-help{border-color:color-mix(in srgb,var(--text-muted) 75%,transparent)}
 
 /* ---- Notes ---- */
-#meterNoMeterBanner{background:var(--meso-well)!important;border-color:transparent!important;border-radius:var(--r-md)!important;color:var(--text-secondary)}
 .selftest-verdict{border-color:transparent;background:var(--meso-well);border-radius:var(--r-md)}
 .selftest-title{font-size:1.1875rem;font-weight:700;letter-spacing:-.01em}
 
@@ -812,14 +809,10 @@ body.layout-tablet .status-bar .status-pattern .status-label{max-width:100%}
 /* Narrow phones: an absent meter is left out of the readout rather than taking a third line. */
 @media(max-width:383px){body.layout-tablet :is(#meterStatusWrap,#calStatusWrap).is-absent{display:none!important}}
 /* With an update offered the readout has less room: an absent meter gives way below the one-line width. */
-@media(max-width:759px){body.layout-tablet .header:has(#updateBtn.update-pulse) #meterStatusWrap.is-absent{display:none!important}}
 /* Up to 400 px the update button is its icon (its aria-label names it), so power stays on row 1. */
-@media(max-width:400px){body.layout-tablet #updateBtn{font-size:0;width:44px;padding:0;justify-content:center;gap:0}}
 /* Logo, update and power on one row at 320 px: the version gives way while an update is offered (the update card names it). */
-@media(max-width:340px){body.layout-tablet .header:has(#updateBtn.update-pulse) .logo .ver{display:none}}
 /* Temperature reads on row 1, beside power (8 px inset + 96 px power + 14 px gap), centred on it (8 px from the top, 44 px tall). */
 body.layout-tablet #tempDisplay{position:absolute;right:118px;top:8px;height:44px;margin:0}
-body.layout-tablet .header:has(#updateBtn.update-pulse) #tempDisplay{position:static;height:auto;min-height:20px}
 @media(max-width:340px){body.layout-tablet #tempDisplay{position:static;height:auto;min-height:20px}}
 /* The card's drag grip: a grabber centred in the card's top padding, so the title starts on the card's edge with everything else and the
    grip does not sit on the card's line (audit 2026-11-16: in the 14 px left padding it touched it). It hits at 44 x 24 px, reaching into
@@ -1153,7 +1146,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] body #applyBar[data-desktop-active="true"]{box-shadow:inset 0 0 0 1px var(--glow-line2)}
 
 /* ---- Nested panels: outlined, a shade under the card ---- */
-:root[data-skin="glow"][data-theme] :is(.selftest-verdict,.diag-now,.ccss-editor-panel,.meter-icc-panel,.meter-3dlut-workspace-section,#meterNoMeterBanner){background:var(--glow-tint)!important;box-shadow:inset 0 0 0 1px var(--glow-line2)}
+:root[data-skin="glow"][data-theme] :is(.selftest-verdict,.diag-now,.ccss-editor-panel,.meter-icc-panel,.meter-3dlut-workspace-section){background:var(--glow-tint)!important;box-shadow:inset 0 0 0 1px var(--glow-line2)}
 /* The pattern on screen is the signal: its panel keeps the accent line. */
 :root[data-skin="glow"][data-theme] #diagNow[data-state="live"]{box-shadow:inset 0 0 0 1.5px var(--accent)}
 :root[data-skin="glow"][data-theme] .selftest-mark{width:38px;height:38px;border-radius:11px;background:var(--glow-key-ic);box-shadow:inset 0 0 0 1px var(--glow-line);display:inline-flex;align-items:center;justify-content:center;color:var(--glow-lit)}

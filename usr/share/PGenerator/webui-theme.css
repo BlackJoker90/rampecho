@@ -102,7 +102,7 @@ button,input,select,textarea{font-family:inherit}
 --focus-ring:#e5e5e5;--selected-bg:#282828;--hover-bg:rgba(212,212,212,.08);--shadow:rgba(0,0,0,.6);
 --chart-bg:#0d0d0d;--chart-grid:#1f1f1f;--chart-axis:#3a3a3a;--chart-label:#adadad;--chart-tooltip:#1a1a1a;--chart-empty:#6b6b6b;--meter-bar-track:#141414;
 --scroll-track:#0a0a0a;--scroll-thumb:#2e2e2e;--scroll-thumb-border:#3a3a3a;--scroll-thumb-hover:#4a4a4a}
-[data-palette="volt"] .btn,[data-palette="volt"] .update-btn{border-radius:999px}
+[data-palette="volt"] .btn{border-radius:999px}
 [data-palette="nord"] #hdmiWarnBadge{color:var(--warning-text)}
 /* Natrium and the secondaries have light accents: text on them uses the dark foreground. */
 [data-palette^="natrium"] .btn-primary,[data-palette^="natrium"] .layout-switch-btn[aria-pressed="true"],
@@ -438,7 +438,6 @@ body.layout-tablet .card-section-head{min-height:44px}
 #meterCard .meter-config-toggle{margin-left:auto}
 body.layout-tablet #meterCard.meter-config-collapsed > h2{margin-bottom:0}
 body.layout-tablet #meterCard.meter-config-collapsed > *:not(h2){display:none!important}
-#meterNoMeterBanner.meter-banner-sim-active{border-left-color:var(--accent)}
 /* Calibration card: one grid for the header selects and the settings under
    them, so every row shares the same column edges (maintainer 2026-11-29,
    "Ein Raster"). Rows: Meter, Display Type, Meter Profile, Patch Generator;
@@ -521,6 +520,26 @@ body.layout-desktop .meter-card-header-row .meter-xyz-gear{width:30px;height:30p
 .meter-autocal-ccss-row{display:block;width:100%;max-width:100%}
 #meterCard.meter-patterns-only .meter-card-header-row{display:none}
 .meter-header-label{display:block;font-size:var(--fs-xs);color:var(--text2);margin:0 0 2px}
+/* Shown under the Meter field while the Simulated Meter is chosen. */
+.meter-sim-note{font-size:var(--fs-2xs);color:var(--text2);line-height:1.4}
+.meter-sim-note[hidden]{display:none}
+/* Reset zoom of a zoomed calibration chart (meterSyncChartZoomReset): in the
+   label row next to the title, or over the RGB chart's top right. The
+   negative block margin keeps the row's height where the row has room for
+   it; a full row wraps (the controls after it move while it shows). After a
+   click its box stays a moment, unseen and inert (is-held). */
+.btn.meter-chart-zoom-reset{font-size:var(--fs-2xs);min-height:24px;padding:0 8px;transition:none}
+.btn.meter-chart-zoom-reset.is-inline{margin-block:-4px}
+.btn.meter-chart-zoom-reset.is-held{visibility:hidden;pointer-events:none}
+/* Touch: 28 px to see. The transparent ::after makes the target 44 px tall
+   in the row (down into the chart's empty top margin, not up into the
+   control above) and as tall as the margin above the RGB plot allows. */
+body.layout-tablet .btn.meter-chart-zoom-reset{min-height:28px}
+body.layout-tablet .btn.meter-chart-zoom-reset.is-inline{position:relative;z-index:1;margin-block:-6px}
+body.layout-tablet .btn.meter-chart-zoom-reset::after{content:"";position:absolute;inset:-2px -4px -14px}
+body.layout-tablet .btn.meter-chart-zoom-reset.is-overlay::after{inset:-4px -8px -2px}
+.btn.meter-chart-zoom-reset.is-overlay{position:absolute;top:4px;right:8px;z-index:5;box-shadow:inset 0 0 0 1px var(--border)}
+.meter-chart-zoom-reset[hidden]{display:none}
 #meterCard.meter-patterns-only .meter-header-label{display:none}
 .card.span2{grid-column:span 2}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:20px 12px}
@@ -1328,13 +1347,20 @@ transition:border-color .12s ease-out,background-color .12s ease-out,color .12s 
 .custom-series-patch-drag:active{cursor:grabbing}
 body.is-custom-series-patch-dragging{cursor:grabbing!important;user-select:none!important}
 #meterCustomSeriesEditorBody tr.is-patch-dragging{outline:2px solid var(--accent);outline-offset:-2px;background:var(--selected-bg)}
-/* Update available: its own status colour (not the accent, which also marks
-   the active layout switch), tinted like the header power buttons, and as
-   tall as the layout switch next to it. */
-.update-btn{--upd:var(--status-success);display:inline-flex;align-items:center;gap:4px;min-height:0;padding:8px 12px;border:0;border-radius:var(--r-sm);
-background:color-mix(in srgb,var(--upd) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--upd) 45%,transparent);
-color:color-mix(in oklab,var(--upd) 60%,var(--text-primary));font-size:var(--fs-2xs);font-weight:600;line-height:1.2}
-.update-btn:hover{background:color-mix(in srgb,var(--upd) 24%,transparent)}
+/* An available update: a "1" in the accent on System in the sidebar, on the
+   tablet bar and on More while System sits in it (maintainer 2026-11-29; it
+   replaced the green header button). pgSyncUpdateBadges sets it. */
+.nav-badge{display:block;flex:0 0 auto;width:18px;height:18px;margin-left:auto}
+/* WebKit snaps the SVG clip to device pixels but not the disc: no clip. */
+.nav-badge > svg{display:block;overflow:visible}
+.nav-badge-disc{fill:var(--accent-fill)}
+.nav-badge-digit{fill:var(--on-accent)}
+.tablet-nav-btn{position:relative}
+.tablet-nav-btn > .nav-badge{position:absolute;top:4px;left:calc(50% + 4px);margin:0}
+/* On More it clears the three dots. */
+.tablet-nav-more > .nav-badge{left:calc(50% + 12px)}
+html[data-desktop-sidebar-collapsed="1"] body.layout-desktop .desktop-nav-btn{position:relative}
+html[data-desktop-sidebar-collapsed="1"] body.layout-desktop .desktop-nav-btn > .nav-badge{position:absolute;top:0;right:0;margin:0}
 /* Current tile after a check: a chip (up to date / update available) and a
    short accent flash instead of a status line */
 .update-facts .info-item{position:relative}
@@ -1350,8 +1376,6 @@ color:color-mix(in oklab,var(--upd) 60%,var(--text-primary));font-size:var(--fs-
 .info-item.is-flash::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;opacity:0;background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent);animation:factFlash .9s ease-out 2}
 @keyframes factFlash{30%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.info-item.is-flash::after{animation-iteration-count:1}}
-.update-pulse{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--upd) 45%,transparent)}
-@keyframes updatePulse{0%{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--upd) 45%,transparent),0 0 0 0 color-mix(in srgb,var(--upd) 55%,transparent)}70%{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--upd) 45%,transparent),0 0 0 7px color-mix(in srgb,var(--upd) 0%,transparent)}100%{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--upd) 45%,transparent),0 0 0 0 color-mix(in srgb,var(--upd) 0%,transparent)}}
 @keyframes thumbPulse{0%,100%{box-shadow:inset 0 0 0 3px var(--accent)}50%{box-shadow:inset 0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}}
 #meterCard.meter-patterns-only #meterLiveReading,
 #meterCard.meter-patterns-only #meterReadSeriesBtn,

@@ -418,7 +418,7 @@ rampecho: **off by default** (Settings → Network Access); patterns and signal 
 </p>
 
 <p align="center">
-  <img src="screenshots/webui-system.png" alt="System workspace: Device Info with CPU, memory and temperature meters and tiles for board, hostname, resolution, uptime, RAM and network, plus the GPU Memory and Scaling Type selects, and Software Update below" width="900"/><br/>
+  <img src="screenshots/webui-system.png" alt="System workspace: Device Info with CPU, memory and temperature meters and tiles for board, hostname, resolution, uptime, RAM and network, plus the GPU Memory and Scaling Type selects, and Software Update below; the badge on System in the navigation says an update is available" width="900"/><br/>
   <sub>System: CPU, memory and temperature at a glance, the device facts, GPU memory and CPU Scaling Type set right in their tiles, and the OTA update</sub>
 </p>
 
@@ -496,7 +496,7 @@ From then on the Pi follows this fork's releases. The update source is `usr/shar
 
 ### ⬆️ Updating
 
-- **Web UI:** **System → Software Update → Check for Updates → Install Update.** The dialog shows the release notes and download progress, then restarts the service. The release dropdown also lets you reinstall the current release or roll back to an earlier one, as long as that release carries a signature (the updater refuses unsigned ones). Coming from 2.13.51 or older, install 2.13.52 first: only from there does the updater offer 3.0.
+- **Web UI:** **System → Software Update → Check for Updates → Install Update.** The page checks on its own after it opens; when a newer release is out, a badge on **System** in the navigation says so. The dialog shows the release notes and download progress, then restarts the service. The release dropdown also lets you reinstall the current release or roll back to an earlier one, as long as that release carries a signature (the updater refuses unsigned ones). Coming from 2.13.51 or older, install 2.13.52 first: only from there does the updater offer 3.0.
 - **SSH** (`root` / `PGenerator!!$`):
 
   ```bash
@@ -770,6 +770,8 @@ The header shows the connection, HDMI display, calibration software, meter and t
 - **Patch controls:** settle delay, patch size, APL windows, refresh-rate override, OLED pattern insertion, i1D3 AIO disable.
 - **Low Light Averaging:** in series, Read Once and AutoCal, a patch below a chosen target Y is read 2 to 5 times and the reads are averaged in linear XYZ. The greyscale chart tooltip shows the number of reads and their spread. Continuous and ICC profiling read once.
 - **Charts:** luminance, CCT, chromaticity, RGB balance, luminance tracking, CIELUV and CIEDE2000 ΔE. The greyscale ΔE average and maximum leave out the 0% step, as HCFR does; its bar and report row stay.
+- **Chart zoom:** drag a box inside a greyscale chart's plot, or scroll on a chart's Y axis; **Reset zoom** at the chart's top (or a double-click on the plot) shows the whole chart again.
+- **Simulated Meter:** without a USB meter, choose **Simulated Meter** in the Meter field to try the workflow with synthetic readings. A note under the field says they are not a measurement of the display; choosing **No meter connected** switches it off.
 - **Supported meters:** Calibrite/X-Rite i1Display Pro Plus, i1 Pro, i1 Display Pro / ColorMunki Display, Datacolor Spyder 5 / SpyderX, ColorVision Spyder, Sequel Chroma 5.
 - **Runtime:** bundled ArgyllCMS `spotread` 3.5.0 (armhf) at `/usr/bin/spotread`, with `spotread_wrapper.sh`, `spotread_measure.py`, `meter_session.sh` and `meter_series.sh`. Plain Linux USB/HID plus bundled udev rules; no proprietary drivers.
 - **CCSS:** a bundled library in `/usr/share/PGenerator/ccss/`, display-type presets, and `.ccss` or spectral `.csv` uploads (stored in `ccss/custom/`). Import and `/api/ccss/validate` check the ArgyllCMS 3.5.0 file structure and spectral data before use; refusals name the field and value. CCSS files are limited to 1 MiB and 633 format fields. PGenerator additionally requires at least three spectral bands and three distinct nonzero spectra as admission policies. Distinctness is not a rank or linear-independence check. NUL bytes are allowed only as trailing zero padding outside an unfinished comment. Negative spectral samples remain valid. Legacy profiles are validated before and after optional keyword normalization, which must preserve all parsed header values; if normalization or saving fails, the valid original remains usable. Format/data blocks remain byte-identical, including files using lone-CR logical lines. Concurrent repair preserves a newer successful upload and cannot recreate a successfully deleted profile. File checks do not compute or certify the meter's correction matrix; even finite input values can overflow its numerical computation.
