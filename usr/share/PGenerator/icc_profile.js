@@ -1847,7 +1847,7 @@ function meterIccFineTuneProgressRender(){
  if(list){
   const colors={pending:'var(--text2)',active:'var(--warning)',done:'var(--success)',error:'var(--danger)',skipped:'var(--text2)'};
   const markers={pending:'○',active:'●',done:'✓',error:'✕',skipped:'—'};
-  list.innerHTML=s.steps.map(step=>'<div style="display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--border)">'
+  list.innerHTML=s.steps.map(step=>'<div style="display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border)">'
    +'<span style="color:'+(colors[step.state]||colors.pending)+';width:14px;flex:none;text-align:center">'+(markers[step.state]||markers.pending)+'</span>'
    +'<div style="min-width:0"><div style="color:'+(step.state==='pending'||step.state==='skipped'?'var(--text2)':'var(--text)')+';font-weight:'+(step.state==='active'?'700':'400')+'">'+esc(step.label)+'</div>'
    +(step.detail?'<div class="meter-icc-note" style="margin-top:2px">'+esc(step.detail)+'</div>':'')
@@ -2335,11 +2335,11 @@ function meterIccShowFineTuneReport(parent,result,passes){
  const overlay=document.createElement('div');
  overlay.id='meterIccFineTuneReport';
  overlay.className='pg-modal-in';
- overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10024;display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;';
+ overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10024;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;';
  const card=document.createElement('div');
  // Wide two-column card: the long measured-grey ladder gets its own column so
  // the whole report fits without scrolling on a desktop viewport.
- card.style.cssText='width:min(1080px,100%);max-height:92vh;overflow:auto;background:#111723;border:1px solid #2a3140;border-radius:10px;padding:18px;box-sizing:border-box;color:var(--text2);';
+ card.style.cssText='width:min(1080px,100%);max-height:92vh;overflow:auto;background:#111723;border:1px solid #2a3140;border-radius:10px;padding:20px;box-sizing:border-box;color:var(--text2);';
  const fixed=value=>Number.isFinite(Number(value))?Number(value).toFixed(2):'--';
  const tableStyle='width:100%;border-collapse:collapse;font-size:var(--fs-sm);color:var(--text2)';
  const cell='padding:3px 10px 3px 0';
@@ -2348,7 +2348,7 @@ function meterIccShowFineTuneReport(parent,result,passes){
  const note='opacity:.65;font-size:var(--fs-xs);margin-top:4px;line-height:1.45';
  let left='';
  if(Array.isArray(passes)&&passes.length){
-  left+='<div style="margin-bottom:14px"><div style="'+heading+'">Session passes</div><table style="'+tableStyle+'">'
+  left+='<div style="margin-bottom:16px"><div style="'+heading+'">Session passes</div><table style="'+tableStyle+'">'
    +'<tr style="opacity:.7"><td style="'+cell+'">Pass</td><td style="'+cell+'">In-range mean/max</td><td style="'+cell+'">Rolloff mean/max</td><td style="'+cell+'">Colour mean</td><td style="'+cell+'">State</td></tr>';
   passes.forEach(entry=>{
    const de=entry.de||{};
@@ -2360,16 +2360,16 @@ function meterIccShowFineTuneReport(parent,result,passes){
   left+='</table><div style="'+note+'">Each row is measured through the profile applied at the start of that pass; dE ITP against absolute PQ in range, against D65 balance inside the rolloff.</div></div>';
  }
  if(result&&result.selection){
-  left+='<div style="margin-bottom:14px">Kept pass '+Number(result.selection.best_pass||0)+' as the best measured result (score '+fixed(result.selection.best_score)+', worst grey '+fixed(result.selection.best_worst_de)+' dE ITP).</div>';
+  left+='<div style="margin-bottom:16px">Kept pass '+Number(result.selection.best_pass||0)+' as the best measured result (score '+fixed(result.selection.best_score)+', worst grey '+fixed(result.selection.best_worst_de)+' dE ITP).</div>';
  }else if(!result.converged){
-  left+='<div style="margin-bottom:14px">Corrections applied: mean '+fixed(result.mean_correction_pct)+'%, max '+fixed(result.max_correction_pct)+'% across '+Number(result.reads_used||0)+' measured levels.</div>';
+  left+='<div style="margin-bottom:16px">Corrections applied: mean '+fixed(result.mean_correction_pct)+'%, max '+fixed(result.max_correction_pct)+'% across '+Number(result.reads_used||0)+' measured levels.</div>';
  }
  const colorLevels=Array.isArray(result.color_levels)?result.color_levels:[];
  if(colorLevels.length){
   const mean=Number(result.color_de&&result.color_de.mean);
   const worst=colorLevels.slice().sort((a,b)=>Number(b.de2000||0)-Number(a.de2000||0)).slice(0,4);
-  left+='<div style="margin-bottom:14px"><div style="'+heading+'">Colour patches</div>'
-   +'<div style="margin-bottom:6px">'+Number(result.color_de&&result.color_de.patches||colorLevels.length)+' chromatic patches, mean '+fixed(mean)+' dE2000 before this pass. Largest errors:</div>'
+  left+='<div style="margin-bottom:16px"><div style="'+heading+'">Colour patches</div>'
+   +'<div style="margin-bottom:8px">'+Number(result.color_de&&result.color_de.patches||colorLevels.length)+' chromatic patches, mean '+fixed(mean)+' dE2000 before this pass. Largest errors:</div>'
    +'<table style="'+tableStyle+'"><tr style="opacity:.7"><td style="'+cell+'">Patch</td><td style="'+cellRight+'">Target</td><td style="'+cellRight+'">Measured</td><td style="'+cellRight+'">dE2000</td></tr>';
   worst.forEach(entry=>{
    left+='<tr><td style="'+cell+'">'+String(entry.name||'')+'</td><td style="'+cellRight+'">'+fixed(entry.target_nits)+'</td><td style="'+cellRight+'">'+fixed(entry.measured_nits)+'</td><td style="'+cellRight+'">'+fixed(entry.de2000)+'</td></tr>';
@@ -2380,7 +2380,7 @@ function meterIccShowFineTuneReport(parent,result,passes){
   left+='</table><div style="'+note+'">'+method+' The grey corridor is corrected separately.</div></div>';
  }
  if(result.selfcheck){
-  left+='<div style="margin-bottom:14px"><div style="'+heading+'">Self-check (ArgyllCMS profcheck, ΔE00 vs characterization)</div>'
+  left+='<div style="margin-bottom:16px"><div style="'+heading+'">Self-check (ArgyllCMS profcheck, ΔE00 vs characterization)</div>'
    +'<table style="'+tableStyle+'"><tr style="opacity:.7"><td style="'+cell+'"></td><td style="'+cellRight+'">Average</td><td style="'+cellRight+'">Peak</td></tr>'
    +'<tr><td style="'+cell+'">Before</td><td style="'+cellRight+'">'+fixed(result.selfcheck.before_avg)+'</td><td style="'+cellRight+'">'+fixed(result.selfcheck.before_peak)+'</td></tr>'
    +'<tr><td style="'+cell+'">After</td><td style="'+cellRight+'">'+fixed(result.selfcheck.after_avg)+'</td><td style="'+cellRight+'">'+fixed(result.selfcheck.after_peak)+'</td></tr></table>'
@@ -2398,13 +2398,13 @@ function meterIccShowFineTuneReport(parent,result,passes){
   right+='</table><div style="'+note+'">Predicted values assume the damped, bounded corrections land as computed; run a verification read of the new profile to confirm.</div></div>';
  }
  card.innerHTML='<div style="font-size:var(--fs-lg);font-weight:700;color:var(--text);margin-bottom:4px">Fine-tune '+(result&&result.converged?'converged':'complete')+'</div>'
-  +'<div class="meter-icc-note" style="margin-bottom:14px">'+String(result.file||'')+' from '+String(parent||'')+'</div>'
-  +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:0 28px;align-items:start"><div>'+left+'</div><div>'+right+'</div></div>';
+  +'<div class="meter-icc-note" style="margin-bottom:16px">'+String(result.file||'')+' from '+String(parent||'')+'</div>'
+  +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:0 32px;align-items:start"><div>'+left+'</div><div>'+right+'</div></div>';
  const close=document.createElement('button');
  close.type='button';
  close.className='btn btn-sm btn-primary';
  close.textContent='Close';
- close.style.marginTop='14px';
+ close.style.marginTop='16px';
  close.onclick=()=>overlay.remove();
  card.appendChild(close);
  overlay.appendChild(card);
@@ -2565,7 +2565,7 @@ function meterIccRenderValidation(file,result){
    const label=document.createElement('td');
    const rgb=document.createElement('td');
    const error=document.createElement('td');
-   label.style.padding=rgb.style.padding=error.style.padding='6px';
+   label.style.padding=rgb.style.padding=error.style.padding='8px';
    error.style.textAlign='right';
    label.textContent=String(patch.name||('Patch '+patch.index));
    rgb.textContent=Array.isArray(patch.rgb)?patch.rgb.map(value=>Number(value).toFixed(1)).join(', '):'';

@@ -217,8 +217,9 @@ a turn while a snapshot is open.
 - Release notes (`build/release-<ver>/notes.md` and GitHub releases): write
   in English with a user-first layout and collapsible `<details>` blocks for
   technical and test details:
-  - Start with the target/upgrade notice (e.g. Pi 4 OTA, 2.13.52 bridge note)
-    and a brief summary or 2–4 bullet **Highlights** for larger releases.
+  - Start with the target/upgrade notice (e.g. Pi 4 OTA, a version that
+    must be installed first while one is needed; the 2.13.52 bridge note
+    was retired from the 3.0.x notes on 2026-11-29) and a brief summary or 2–4 bullet **Highlights** for larger releases.
   - Group user-visible changes under clear sections (**What's New**,
     **Improvements**, **Bug Fixes**, or clear feature areas; omit empty
     sections). Keep each bullet to one topic: a **bold short title** plus

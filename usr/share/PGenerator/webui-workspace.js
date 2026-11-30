@@ -36,7 +36,7 @@ function meterRenderCustomSeriesManager(){
    :(meterCustomSeriesManagerCategory==='color'
      ?'Use New Color or Import to create one.'
      :'Use New Greyscale or Import to create one.');
-  body.innerHTML='<tr><td colspan="6" style="padding:10px;color:var(--text2)">'
+  body.innerHTML='<tr><td colspan="6" style="padding:12px;color:var(--text2)">'
    +(showAll
      ?'No '+meterCustomSeriesManagerCategoryLabel(meterCustomSeriesManagerCategory)+' custom series yet. '+createHint
      :'No '+meterCustomSeriesManagerCategoryLabel(meterCustomSeriesManagerCategory)+' custom series match your current output ('+modeKey.toUpperCase()+' · '+(rangeKey==='full'?'Full':'Limited')+'). Tick “Show all modes &amp; ranges” to see series for other displays, or create one.')
@@ -51,12 +51,12 @@ function meterRenderCustomSeriesManager(){
    :(series.patches.length+' patches');
   const rangeLbl=isLattice?'Any':meterCustomSeriesRangeLabel(series.range);
   return '<tr style="border-bottom:1px solid var(--divider)">'
-   +'<td style="padding:6px">'+esc(series.name)+'</td>'
-   +'<td style="padding:6px">'+(series.kind==='lattice'?'3D LUT':(series.category==='color'?'Color':'Greyscale'))+'</td>'
-   +'<td style="padding:6px"><span style="font-size:var(--fs-2xs);padding:2px 6px;border:1px solid var(--border);border-radius:4px">'+series.mode.toUpperCase()+'</span></td>'
-   +'<td style="padding:6px"><span style="font-size:var(--fs-2xs);padding:2px 6px;border:1px solid var(--border);border-radius:4px" title="'+(isLattice?'Lattice codes are re-derived for the current range at read time':'Signal range these patch codes are authored for')+'">'+rangeLbl+'</span></td>'
-   +'<td style="padding:6px">'+patchInfo+'</td>'
-   +'<td style="padding:6px"><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">'
+   +'<td style="padding:8px">'+esc(series.name)+'</td>'
+   +'<td style="padding:8px">'+(series.kind==='lattice'?'3D LUT':(series.category==='color'?'Color':'Greyscale'))+'</td>'
+   +'<td style="padding:8px"><span style="font-size:var(--fs-2xs);padding:2px 8px;border:1px solid var(--border);border-radius:4px">'+series.mode.toUpperCase()+'</span></td>'
+   +'<td style="padding:8px"><span style="font-size:var(--fs-2xs);padding:2px 8px;border:1px solid var(--border);border-radius:4px" title="'+(isLattice?'Lattice codes are re-derived for the current range at read time':'Signal range these patch codes are authored for')+'">'+rangeLbl+'</span></td>'
+   +'<td style="padding:8px">'+patchInfo+'</td>'
+   +'<td style="padding:8px"><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">'
     +'<button class="btn btn-sm btn-primary" onclick="meterCustomSeriesLoad('+series.id+')" title="Close this window and load the series into the charts">Load</button>'
     +'<button class="btn btn-sm btn-secondary" onclick="meterManagerEditSeries('+series.id+')">Edit</button>'
     +'<button class="btn btn-sm btn-secondary" onclick="meterExportCustomSeriesById('+series.id+',\'calman\')" title="Export as CalMAN 8-bit CSV">CalMAN</button>'
@@ -377,9 +377,9 @@ function meterRenderCubePreview(parsed,filename){
  if(!panel) return;
  const esc=(s)=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
  const fmt3=(t)=>Array.isArray(t)?t.map(v=>Number(v).toFixed(4)).join(' / '):'--';
- let html='<div style="font-weight:700;color:var(--text);margin-bottom:6px">.cube preview: '+esc(filename||'')+'</div>';
+ let html='<div style="font-weight:700;color:var(--text);margin-bottom:8px">.cube preview: '+esc(filename||'')+'</div>';
  if(parsed.errors.length){
-  html+='<div style="color:var(--red);margin-bottom:6px">'+parsed.errors.map(esc).join('<br>')+'</div>';
+  html+='<div style="color:var(--red);margin-bottom:8px">'+parsed.errors.map(esc).join('<br>')+'</div>';
  }
  if(parsed.ok){
   const mid=parsed.neutral[Math.floor(parsed.neutral.length/2)];
@@ -387,7 +387,7 @@ function meterRenderCubePreview(parsed,filename){
    +'<div>Domain: '+fmt3(parsed.domainMin)+' &rarr; '+fmt3(parsed.domainMax)+' &middot; Values: '+Number(parsed.valueMin).toFixed(4)+' .. '+Number(parsed.valueMax).toFixed(4)+'</div>'
    +'<div>Neutral axis: black '+fmt3(parsed.neutral[0])+' &middot; mid '+fmt3(mid)+' &middot; white '+fmt3(parsed.neutral[parsed.neutral.length-1])+'</div>'
    +'<div>Neutral monotonic: '+(parsed.monotonic?'<span style="color:var(--green)">yes</span>':'<span style="color:var(--red)">NO</span>')+'</div>'
-   +'<div style="margin-top:6px;color:var(--text2)">Preview only: this LUT is not applied to the display.</div>'
+   +'<div style="margin-top:8px;color:var(--text2)">Preview only: this LUT is not applied to the display.</div>'
    +'<div class="btn-row" style="margin-top:8px"><button class="btn btn-sm btn-secondary" onclick="meterViewImportedLutIn3d()" title="Render the previewed LUT as a 3D cube (input lattice vs LUT output positions)">View in 3D</button><button class="btn btn-sm btn-secondary" onclick="meterDownloadPreviewedCubeAs3dl()" title="Convert the previewed LUT and download as Autodesk/Kodak .3dl">Download as .3dl</button></div>';
  }
  panel.innerHTML=html;
@@ -1051,7 +1051,7 @@ function meterLutSolveDonePrompt(name,how,state){
   const nodes=(sz===17)?'4,913':(sz===33)?'35,937':String(sz*sz*sz);
   summary.innerHTML='<div style="font-weight:600;color:var(--text)">'+esc(meterLutSolveDoneName)+'</div>'
    +'<div>'+esc(sz)+'&sup3; export ('+esc(nodes)+' nodes) &middot; '+esc(how||'')+'</div>'
-   +'<div style="margin-top:6px">Choose a download format. The LUT also stays under Solved LUTs in LUT Tools.</div>';
+   +'<div style="margin-top:8px">Choose a download format. The LUT also stays under Solved LUTs in LUT Tools.</div>';
  }
  const cubeBtn=document.getElementById('lutSolveDoneDownloadCubeBtn');
  const d3Btn=document.getElementById('lutSolveDoneDownload3dlBtn');
@@ -1561,17 +1561,17 @@ function meterRenderCustomSeriesEditor(){
  const head=document.getElementById('meterCustomSeriesEditorHead');
  const body=document.getElementById('meterCustomSeriesEditorBody');
  if(!head||!body) return;
- const th=(label)=>'<th style="text-align:left;padding:6px">'+label+'</th>';
- head.innerHTML='<th style="width:34px;padding:6px" aria-label="Reorder"></th>'+th('Patch')
+ const th=(label)=>'<th style="text-align:left;padding:8px">'+label+'</th>';
+ head.innerHTML='<th style="width:34px;padding:8px" aria-label="Reorder"></th>'+th('Patch')
   +(isColor?th('R 8-bit')+th('G 8-bit')+th('B 8-bit')+th('R 10-bit')+th('G 10-bit')+th('B 10-bit'):th('8-bit')+th('10-bit'))
   +(isColor?th('Tgt x')+th('Tgt y'):'')
   +(isHdr?th('Target Y (cd/m²)'):'')
   +th('');
- const inputStyle='width:72px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:6px;box-sizing:border-box';
- const codeInput=(row,field,value,max)=>'<td style="padding:6px"><input type="number" min="0" max="'+max+'" step="1" data-cs-row="'+row+'" data-cs-field="'+field+'" value="'+value+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+ const inputStyle='width:72px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:8px;box-sizing:border-box';
+ const codeInput=(row,field,value,max)=>'<td style="padding:8px"><input type="number" min="0" max="'+max+'" step="1" data-cs-row="'+row+'" data-cs-field="'+field+'" value="'+value+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
  body.innerHTML=editor.patches.map((p,i)=>{
-  let cells='<td style="padding:6px 2px;text-align:center"><button type="button" class="custom-series-patch-drag" data-cs-drag-row="'+i+'" onpointerdown="meterCustomSeriesPatchDragStart(event,'+i+')" title="Drag to reorder patch" aria-label="Drag patch '+(i+1)+' to reorder">&#9776;</button></td>';
-  cells+='<td style="padding:6px"><input type="text" maxlength="40" data-cs-row="'+i+'" data-cs-field="name" value="'+String(p.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+';width:120px"></td>';
+  let cells='<td style="padding:8px 2px;text-align:center"><button type="button" class="custom-series-patch-drag" data-cs-drag-row="'+i+'" onpointerdown="meterCustomSeriesPatchDragStart(event,'+i+')" title="Drag to reorder patch" aria-label="Drag patch '+(i+1)+' to reorder">&#9776;</button></td>';
+  cells+='<td style="padding:8px"><input type="text" maxlength="40" data-cs-row="'+i+'" data-cs-field="name" value="'+String(p.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+';width:120px"></td>';
   if(isColor){
    cells+=codeInput(i,'r8',p.r8,255)+codeInput(i,'g8',p.g8,255)+codeInput(i,'b8',p.b8,255);
    cells+=codeInput(i,'r10',p.r10,1023)+codeInput(i,'g10',p.g10,1023)+codeInput(i,'b10',p.b10,1023);
@@ -1579,11 +1579,11 @@ function meterRenderCustomSeriesEditor(){
    cells+=codeInput(i,'grey8',p.g8,255)+codeInput(i,'grey10',p.g10,1023);
   }
   if(isColor){
-   cells+='<td style="padding:6px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity x. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_x" value="'+(p.target_x!=null?p.target_x:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
-   cells+='<td style="padding:6px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity y. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_y" value="'+(p.target_y!=null?p.target_y:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+   cells+='<td style="padding:8px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity x. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_x" value="'+(p.target_x!=null?p.target_x:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+   cells+='<td style="padding:8px"><input type="number" min="0" max="1" step="0.0001" placeholder="auto" title="Explicit target chromaticity y. Blank = derive from the patch codes." data-cs-row="'+i+'" data-cs-field="target_y" value="'+(p.target_y!=null?p.target_y:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
   }
-  if(isHdr) cells+='<td style="padding:6px"><input type="number" min="0" max="10000" step="0.1" placeholder="auto" data-cs-row="'+i+'" data-cs-field="target_nits" value="'+(p.target_nits!=null?p.target_nits:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
-  cells+='<td style="padding:6px"><button class="btn btn-sm btn-danger-quiet btn-icon-sq" onclick="meterCustomSeriesEditorRemoveRow('+i+')" title="Remove patch">&#10005;</button></td>';
+  if(isHdr) cells+='<td style="padding:8px"><input type="number" min="0" max="10000" step="0.1" placeholder="auto" data-cs-row="'+i+'" data-cs-field="target_nits" value="'+(p.target_nits!=null?p.target_nits:'')+'" oninput="meterCustomSeriesEditorSync(this)" style="'+inputStyle+'"></td>';
+  cells+='<td style="padding:8px"><button class="btn btn-sm btn-danger-quiet btn-icon-sq" onclick="meterCustomSeriesEditorRemoveRow('+i+')" title="Remove patch">&#10005;</button></td>';
   return '<tr data-cs-row-index="'+i+'" class="'+(meterCustomSeriesPatchDrag&&meterCustomSeriesPatchDrag.index===i?'is-patch-dragging':'')+'" style="border-bottom:1px solid var(--border)">'+cells+'</tr>';
  }).join('');
 }
@@ -1979,9 +1979,9 @@ function meterImportWizardRenderCsv(text,filename){
  const bits=meterImportDetectBits(filename);
  const md=meterImportDetectMode(filename);
  const rg=meterImportDetectRangeFromCsv(text,filename);
- const inpStyle='background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:5px;box-sizing:border-box';
+ const inpStyle='background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:4px;box-sizing:border-box';
  const body=document.getElementById('meterImportWizardBody');
- body.innerHTML='<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;font-size:var(--fs-sm);color:var(--text-primary);max-width:560px">'
+ body.innerHTML='<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;font-size:var(--fs-sm);color:var(--text-primary);max-width:560px">'
   +'<label>Series name</label><input type="text" id="meterImpCsvName" maxlength="96" value="'+esc(base)+'" style="'+inpStyle+';width:100%">'
   +'<label>Bit depth</label><select id="meterImpCsvBits" style="'+inpStyle+'">'+meterImportBitOptions(bits)+'</select>'
   +'<label>Mode</label><select id="meterImpCsvMode" style="'+inpStyle+'">'+meterImportModeOptions(md)+'</select>'
@@ -2009,12 +2009,12 @@ function meterImportWizardRenderCcfx(text,filename){
    +'</tr>';
  });
  const body=document.getElementById('meterImportWizardBody');
- body.innerHTML='<div style="font-size:var(--fs-xs);color:var(--text2);margin-bottom:6px">'+sets.length+' series found. Check the ones to import; edit name / bit depth / mode / range as needed (auto-set from the set name).</div>'
-  +'<label style="font-size:var(--fs-xs);color:var(--text-primary);display:inline-flex;gap:4px;align-items:center;cursor:pointer;margin-bottom:6px"><input type="checkbox" id="meterImpCkAll" checked onchange="meterImportToggleAll(this.checked)"> Select all</label>'
+ body.innerHTML='<div style="font-size:var(--fs-xs);color:var(--text2);margin-bottom:8px">'+sets.length+' series found. Check the ones to import; edit name / bit depth / mode / range as needed (auto-set from the set name).</div>'
+  +'<label style="font-size:var(--fs-xs);color:var(--text-primary);display:inline-flex;gap:4px;align-items:center;cursor:pointer;margin-bottom:8px"><input type="checkbox" id="meterImpCkAll" checked onchange="meterImportToggleAll(this.checked)"> Select all</label>'
   +'<div style="max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:6px">'
   +'<table style="width:100%;border-collapse:collapse;font-size:var(--fs-xs);color:var(--text-primary)">'
   +'<thead><tr style="border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface-modal)">'
-  +'<th style="padding:5px">Import</th><th style="text-align:left;padding:5px">Name</th><th style="padding:5px">Bit depth</th><th style="padding:5px">Mode</th><th style="padding:5px">Range</th><th style="padding:5px">Patches</th>'
+  +'<th style="padding:4px">Import</th><th style="text-align:left;padding:4px">Name</th><th style="padding:4px">Bit depth</th><th style="padding:4px">Mode</th><th style="padding:4px">Range</th><th style="padding:4px">Patches</th>'
   +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  const act=document.getElementById('meterImportWizardActions'); act.style.display='';
  document.getElementById('meterImportWizardCommitBtn').textContent='Import checked series';
@@ -6518,12 +6518,12 @@ function meterShowChoiceModal(options){
   card.tabIndex=-1;
   card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--border,#1d2230);border-radius:10px;max-width:480px;width:100%;padding:20px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
   const title=document.createElement('div');
-  title.style.cssText='font-size:1.0rem;font-weight:700;margin-bottom:10px;color:var(--text,#e3e6ef)';
+  title.style.cssText='font-size:1.0rem;font-weight:700;margin-bottom:12px;color:var(--text,#e3e6ef)';
   title.textContent=String(opts.title||'Confirm');
   title.id='meterAutoCalChoiceTitle';
   const body=document.createElement('div');
   body.id='meterAutoCalChoiceBody';
-  body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.5;margin-bottom:14px;white-space:pre-line';
+  body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.5;margin-bottom:16px;white-space:pre-line';
   body.textContent=String(opts.body||'');
   // Optional prebuilt content (e.g. release notes) below the body text.
   if(opts.bodyNode){
@@ -6554,11 +6554,11 @@ function meterShowChoiceModal(options){
   const radios=Array.isArray(opts.radios)?opts.radios:[];
   const radioInputs={};
   const radioHost=document.createElement('div');
-  radioHost.style.cssText='display:grid;gap:10px;margin-bottom:16px';
+  radioHost.style.cssText='display:grid;gap:12px;margin-bottom:16px';
   radios.forEach(g=>{
    if(!g||!g.id||!Array.isArray(g.options)||!g.options.length) return;
    const group=document.createElement('div');
-   group.style.cssText='display:grid;gap:6px';
+   group.style.cssText='display:grid;gap:8px';
    if(g.label){
     const gl=document.createElement('div');
     gl.style.cssText='font-size:var(--fs-xs);color:var(--text2);';
@@ -14161,6 +14161,7 @@ function getChartCtx(id){
  if(!c) return null;
  meterEnsureChartYZoomInput(c);
  meterEnsureChartBoxZoomInput(c);
+ meterSyncChartZoomReset(c);
  const dpr=pgCanvasPixelRatio();
  const rect=c.getBoundingClientRect();
  // Guard: if canvas not visible (VS Code webview, hidden panel), skip
@@ -14186,8 +14187,8 @@ let meterChartYZoom={};
 let meterChartYZoomActive={};
 let meterChartYZoomTouch=null;
 let _chartYZoomHelpZones=[];
-const METER_CHART_BOX_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Double-click the plot to reset.';
-const METER_CHART_Y_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Scroll on the Y axis to zoom vertically. Double-click the plot or Y axis to reset.';
+const METER_CHART_BOX_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Reset zoom or a double-click on the plot shows the whole chart again.';
+const METER_CHART_Y_ZOOM_HELP_TEXT='Drag a box inside the plot to show only that section. Scroll on the Y axis to zoom vertically. Reset zoom or a double-click on the plot or Y axis shows the whole chart again.';
 
 const METER_GREYSCALE_BOX_ZOOM_IDS=new Set(['chartRGB','chartDeltaE','chartGammaValue','chartEOTF','chartGamma']);
 let meterChartBoxZoom={};
@@ -14214,7 +14215,105 @@ function meterChartBoxZoomReset(id,redraw){
 function meterChartBoxZoomResetAll(redraw){
  const ids=Object.keys(meterChartBoxZoom);
  meterChartBoxZoom={};
+ ids.forEach(id=>meterSyncChartZoomReset(document.getElementById(id)));
  if(redraw!==false) ids.forEach(meterRedrawForChartYZoom);
+}
+
+// A visible way back from a box or Y-axis zoom: the double-click was only
+// named in the "?" help (maintainer 2026-11-29). It shows only while the
+// chart is zoomed, in the label row above the chart next to its title, so it
+// covers none of the figures the charts draw at their top right (Delta E
+// min/avg/max, gamma average, contrast ratio). The RGB chart has no label
+// row and draws nothing there: its button sits at the chart's top right.
+function meterChartIsZoomed(id){
+ return !!(meterChartBoxZoom[id]||(meterChartYZoomIsActive(id)&&Math.abs(meterChartYZoomValue(id)-1)>1e-6));
+}
+
+// The label row above a chart: the flex row right before its host, with the
+// chart's title and options and no chart of its own (the RGB chart's
+// neighbour is its live rail, which draws on canvases).
+function meterChartZoomLabelRow(canvas){
+ const host=canvas&&canvas.parentElement;
+ const row=host&&host.previousElementSibling;
+ if(!row||row.querySelector('canvas')) return null;
+ return getComputedStyle(row).display==='flex'?row:null;
+}
+
+// One button per chart, wherever it sits: a layout switch (desktop, tablet)
+// moves it to the place the new layout gives it instead of leaving it behind.
+function meterPlaceChartZoomReset(btn,canvas){
+ const host=canvas.parentElement;
+ const row=meterChartZoomLabelRow(canvas);
+ if(row){
+  if(btn.parentElement!==row) row.insertBefore(btn,row.children[1]||null);
+  btn.classList.remove('is-overlay');
+  btn.classList.add('is-inline');
+  btn.style.transform='';
+  return;
+ }
+ if(getComputedStyle(host).position==='static') host.style.position='relative';
+ if(btn.parentElement!==host) host.appendChild(btn);
+ btn.classList.remove('is-inline');
+ btn.classList.add('is-overlay');
+ btn.style.transform=host.scrollLeft?'translateX('+host.scrollLeft+'px)':'';
+ if(!host._meterZoomResetScrollBound){
+  host._meterZoomResetScrollBound=1;
+  // Wide greyscale charts scroll inside their host: keep the button over the
+  // visible part.
+  host.addEventListener('scroll',()=>{
+   const over=host.querySelector(':scope > .meter-chart-zoom-reset.is-overlay');
+   if(over) over.style.transform=host.scrollLeft?'translateX('+host.scrollLeft+'px)':'';
+  },{passive:true});
+ }
+}
+
+function meterChartZoomResetButton(canvas,create){
+ if(!canvas||!canvas.parentElement||!canvas.id) return null;
+ let btn=document.querySelector('.meter-chart-zoom-reset[data-canvas-id="'+canvas.id+'"]');
+ if(!btn&&create){
+  btn=document.createElement('button');
+  btn.type='button';
+  btn.className='btn btn-sm btn-secondary meter-chart-zoom-reset';
+  btn.dataset.canvasId=canvas.id;
+  btn.textContent='Reset zoom';
+  btn.title='Show the whole chart again';
+  btn.hidden=true;
+  btn.addEventListener('click',()=>{
+   const hadFocus=document.activeElement===btn;
+   // A double-click on the button must not select the patch under it once
+   // the button is gone (the canvas click handler honours this).
+   canvas._meterBoxZoomSuppressClickUntil=Date.now()+500;
+   // Its box stays (unseen) as long: the row does not move, so the second
+   // click of a double-click lands on nothing, not on "Absolute" or a select
+   // that slid under the pointer.
+   btn._meterHoldUntil=Date.now()+500;
+   meterChartBoxZoomReset(canvas.id,false);
+   meterChartYZoomReset(canvas.id);
+   meterSyncChartZoomReset(canvas);
+   // The button hides itself: keep keyboard focus at the chart.
+   if(hadFocus){
+    if(!canvas.hasAttribute('tabindex')) canvas.setAttribute('tabindex','-1');
+    try{ canvas.focus({preventScroll:true}); }catch(_e){}
+   }
+  });
+ }
+ if(btn) meterPlaceChartZoomReset(btn,canvas);
+ return btn;
+}
+
+function meterSyncChartZoomReset(canvas){
+ if(!canvas||(!meterChartCanBoxZoom(canvas.id)&&!meterChartCanYZoom(canvas.id))) return;
+ const zoomed=meterChartIsZoomed(canvas.id);
+ const btn=meterChartZoomResetButton(canvas,zoomed);
+ if(!btn) return;
+ const hold=!zoomed&&Number(btn._meterHoldUntil)>Date.now();
+ if(!hold) btn._meterHoldUntil=0;
+ btn.classList.toggle('is-held',hold);
+ btn.disabled=hold;
+ btn.hidden=!zoomed&&!hold;
+ if(hold&&!btn._meterHoldTimer){
+  btn._meterHoldTimer=setTimeout(()=>{ btn._meterHoldTimer=0; meterSyncChartZoomReset(canvas); },Math.max(0,btn._meterHoldUntil-Date.now())+20);
+ }
 }
 
 function meterChartBoxZoomPlotRect(canvas){
@@ -14321,7 +14420,8 @@ function meterEnsureChartBoxZoomInput(canvas){
 
 function meterChartCanYZoom(id){
  id=String(id||'');
- return /^chart/.test(id) && id!=='chartCIE' && id!=='chartEOTF' && id!=='chartGamma';
+ // The RGB cube zooms itself (mouse wheel anywhere); it has no Y axis.
+ return /^chart/.test(id) && id!=='chartCIE' && id!=='chartCubeView' && id!=='chartEOTF' && id!=='chartGamma';
 }
 
 function meterChartYZoomAxisPad(id){
@@ -14937,21 +15037,38 @@ function drawRGBChart(gs,allSteps,readingMap){
  });
  if(rPts.length>1){drawLine(ctx,chart,rPts,pgThemeColor('--chart-rgb-r','#f44'),2);drawLine(ctx,chart,gPts,pgThemeColor('--chart-rgb-g','#4caf50'),2);drawLine(ctx,chart,bPts,pgThemeColor('--chart-rgb-b','#42a5f5'),2);}
  // R/G/B label at right
- if(rPts.length>0){
-  const last=rPts.length-1;
-  const lastX=rPts[last][0];
-  if(lastX>=chart.view.x0&&lastX<=chart.view.x1){
-   ctx.font=pgChartFont(11);ctx.textAlign='left';
-   const xOff=chart.toX(lastX)+6;
-   // The traces end close together: spread the labels, not the traces.
-   const ends=[['R','--chart-rgb-r','#f44',rPts],['G','--chart-rgb-g','#4caf50',gPts],['B','--chart-rgb-b','#42a5f5',bPts]]
-    .map(e=>({t:e[0],c:pgThemeColor(e[1],e[2]),y:chart.toY(e[3][last][1])+3})).sort((a,b)=>a.y-b.y);
-   const rawMid=(ends[0].y+ends[1].y+ends[2].y)/3;
-   for(let i=1;i<ends.length;i++) ends[i].y=Math.max(ends[i].y,ends[i-1].y+10);
-   const shift=rawMid-(ends[0].y+ends[1].y+ends[2].y)/3;
-   ends.forEach(e=>{ctx.fillStyle=e.c;ctx.fillText(e.t,xOff,e.y+shift);});
-  }
+ meterDrawRgbEndLabels(ctx,chart,rPts,gPts,bPts);
+}
+
+// The R, G and B labels at the right end of the RGB balance traces.
+function meterDrawRgbEndLabels(ctx,chart,rPts,gPts,bPts){
+ if(!rPts.length) return;
+ const last=rPts.length-1;
+ const lastX=rPts[last][0];
+ if(lastX<chart.view.x0||lastX>chart.view.x1) return;
+ ctx.font=pgChartFont(11);ctx.textAlign='left';
+ const xOff=chart.toX(lastX)+6;
+ // The traces end close together: spread the labels, not the traces.
+ // A trace that ends outside a zoomed view gets no label: drawn above
+ // the plot it sat under Reset zoom.
+ const top=chart.pad.t, bottom=chart.pad.t+chart.h;
+ const ends=[['R','--chart-rgb-r','#f44',rPts],['G','--chart-rgb-g','#4caf50',gPts],['B','--chart-rgb-b','#42a5f5',bPts]]
+  .map(e=>({t:e[0],c:pgThemeColor(e[1],e[2]),y:chart.toY(e[3][last][1])+3}))
+  .filter(e=>e.y-3>=top-0.5&&e.y-3<=bottom+0.5).sort((a,b)=>a.y-b.y);
+ const mid=a=>a.reduce((sum,e)=>sum+e.y,0)/Math.max(1,a.length);
+ const rawMid=mid(ends);
+ for(let i=1;i<ends.length;i++) ends[i].y=Math.max(ends[i].y,ends[i-1].y+10);
+ const shift=rawMid-mid(ends);
+ // Each label inside the plot (cap height ~9 px), not in the margin above
+ // it or below the axis, still 10 px apart where the plot has the room.
+ ends.forEach(e=>{ e.y=Math.min(bottom,Math.max(top+9,e.y+shift)); });
+ for(let i=1;i<ends.length;i++) ends[i].y=Math.max(ends[i].y,ends[i-1].y+10);
+ const n=ends.length;
+ if(n&&ends[n-1].y>bottom){
+  ends[n-1].y=bottom;
+  for(let i=n-2;i>=0;i--) ends[i].y=Math.max(top+9,Math.min(ends[i].y,ends[i+1].y-10));
  }
+ ends.forEach(e=>{ctx.fillStyle=e.c;ctx.fillText(e.t,xOff,e.y);});
 }
 
 // Which bars keep a value label. With room for all of them every bar does; on a
@@ -15459,24 +15576,24 @@ function drawColorReadingsTable(readings){
   const dxCol=dx==null?pgThemeColor('--text-muted','#888'):(Math.abs(dx)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dx)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
   const dyCol=dy==null?pgThemeColor('--text-muted','#888'):(Math.abs(dy)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dy)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
   html+='<tr data-name=\"'+pgHtmlEsc(rd.name||'')+'\" style=\"border-bottom:1px solid var(--divider);cursor:pointer\" onclick=\"colorTableRowClick(this)\">';
-  html+='<td style="padding:5px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+pc+';vertical-align:middle;margin-right:5px"></span>'+pgHtmlEsc(rd.name||'')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.x.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right">'+(measured?measured.x.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.y.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right">'+(measured?measured.y.toFixed(4):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+((targetXYZ&&targetXYZ.Y>0)?targetXYZ.Y.toFixed(1):'--')+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right">'+((rd.Y!=null?rd.Y:(rd.luminance||0)).toFixed(1))+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:'+dxCol+'">'+(dx==null?'--':(dx>=0?'+':'')+dx.toFixed(4))+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:'+dyCol+'">'+(dy==null?'--':(dy>=0?'+':'')+dy.toFixed(4))+'</td>';
-  html+='<td style="padding:5px 6px;text-align:right;font-weight:600;color:'+deCol+'">'+(hasDe?de.toFixed(2):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+pc+';vertical-align:middle;margin-right:4px"></span>'+pgHtmlEsc(rd.name||'')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.x.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right">'+(measured?measured.x.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+(tgt?tgt.y.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right">'+(measured?measured.y.toFixed(4):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+((targetXYZ&&targetXYZ.Y>0)?targetXYZ.Y.toFixed(1):'--')+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right">'+((rd.Y!=null?rd.Y:(rd.luminance||0)).toFixed(1))+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:'+dxCol+'">'+(dx==null?'--':(dx>=0?'+':'')+dx.toFixed(4))+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:'+dyCol+'">'+(dy==null?'--':(dy>=0?'+':'')+dy.toFixed(4))+'</td>';
+  html+='<td style="padding:4px 8px;text-align:right;font-weight:600;color:'+deCol+'">'+(hasDe?de.toFixed(2):'--')+'</td>';
   html+='</tr>';
  });
  if(deCount>0){
   const avg=deSum/deCount;
   const avgCol=avg<1?pgThemeColor('--status-success','#4caf50'):avg<3?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44');
   html+='<tr style="border-top:2px solid var(--border);font-weight:600">';
-  html+='<td style="padding:5px 8px;text-align:left;color:var(--text-secondary)" colspan="9">Average</td>';
-  html+='<td style="padding:5px 6px;text-align:right;color:'+avgCol+'">'+avg.toFixed(2)+'</td>';
+  html+='<td style="padding:4px 8px;text-align:left;color:var(--text-secondary)" colspan="9">Average</td>';
+  html+='<td style="padding:4px 8px;text-align:right;color:'+avgCol+'">'+avg.toFixed(2)+'</td>';
   html+='</tr>';
  }
  tbody.innerHTML=html;
@@ -15526,13 +15643,13 @@ function drawColorSeriesAverages(readings,colorRefMode){
   const c=!Number.isFinite(aDE)?pgThemeColor('--text-muted','#888'):aDE<1?pgThemeColor('--status-success','#4caf50'):aDE<3?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44');
   const cMax=!Number.isFinite(mDE)?pgThemeColor('--text-muted','#888'):mDE<1?pgThemeColor('--status-success','#4caf50'):mDE<3?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44');
   let r='<tr'+(bold?' style="border-top:2px solid var(--border);font-weight:600"':' style="border-bottom:1px solid var(--divider)"')+'>';
-  r+='<td style="padding:5px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+(g.color||'#666')+';vertical-align:middle;margin-right:5px"></span>'+label+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right;color:var(--text-muted)">'+g.de.length+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right">'+aDx.toFixed(4)+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right">'+aDy.toFixed(4)+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right">'+aY.toFixed(1)+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right;color:'+c+'">'+(Number.isFinite(aDE)?aDE.toFixed(2):'--')+'</td>';
-  r+='<td style="padding:5px 6px;text-align:right;color:'+cMax+'">'+(Number.isFinite(mDE)?mDE.toFixed(2):'--')+'</td>';
+  r+='<td style="padding:4px 8px;text-align:left"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+(g.color||'#666')+';vertical-align:middle;margin-right:4px"></span>'+label+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right;color:var(--text-muted)">'+g.de.length+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right">'+aDx.toFixed(4)+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right">'+aDy.toFixed(4)+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right">'+aY.toFixed(1)+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right;color:'+c+'">'+(Number.isFinite(aDE)?aDE.toFixed(2):'--')+'</td>';
+  r+='<td style="padding:4px 8px;text-align:right;color:'+cMax+'">'+(Number.isFinite(mDE)?mDE.toFixed(2):'--')+'</td>';
   r+='</tr>';
   return r;
  };
@@ -15652,7 +15769,7 @@ function showColorReadingDetail(rd,opts){
  const el=document.getElementById('colorDetailContent');
  if(!el) return;
  if(!rd){
-  el.innerHTML='<div style="text-align:center;padding:30px 0;color:var(--text-muted);font-size:13px;line-height:1.45">Select a color<br>to see details</div>';
+  el.innerHTML='<div style="text-align:center;padding:32px 0;color:var(--text-muted);font-size:13px;line-height:1.45">Select a color<br>to see details</div>';
   _selectedColorReadingName=null;
   _colorDetailPinned=false;
   return;
@@ -15704,10 +15821,10 @@ function showColorReadingDetail(rd,opts){
  const dxCol=dx==null?pgThemeColor('--text-muted','#888'):(Math.abs(dx)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dx)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
  const dyCol=dy==null?pgThemeColor('--text-muted','#888'):(Math.abs(dy)<0.005?pgThemeColor('--status-success','#4caf50'):Math.abs(dy)<0.01?pgThemeColor('--status-warning','#ff9800'):pgThemeColor('--status-error','#f44'));
 
- let h='<div style="margin-bottom:10px;text-align:center">';
- h+='<span style="display:inline-block;width:18px;height:18px;border-radius:3px;background:'+targetColor+';vertical-align:middle;margin-right:6px"></span>';
+ let h='<div style="margin-bottom:12px;text-align:center">';
+ h+='<span style="display:inline-block;width:18px;height:18px;border-radius:3px;background:'+targetColor+';vertical-align:middle;margin-right:8px"></span>';
  h+='<span style="color:var(--text-primary);font-weight:700;font-size:14px">'+pgHtmlEsc(view.name||'')+'</span></div>';
- h+='<div style="display:flex;gap:8px;margin-bottom:10px;justify-content:center">';
+ h+='<div style="display:flex;gap:8px;margin-bottom:12px;justify-content:center">';
  h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+targetColor+'"></div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">Target</div></div>';
  h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+measuredColor+';'+(hasMeasuredXYZ?'':'opacity:.35')+'"></div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">Measured'+(isUnread?' (none)':'')+'</div></div></div>';
  h+='<table style="width:100%;font-size:12px;border-collapse:collapse">';
@@ -18353,7 +18470,7 @@ function meterOpenReportDialog(){
  const items=meterAllSeriesReportOptions();
  const list=document.getElementById('meterReportSeriesList');
  list.innerHTML=items.map(item=>
-  '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface-inset);border:1px solid var(--border);border-radius:6px;padding:8px 10px;cursor:pointer">'
+  '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface-inset);border:1px solid var(--border);border-radius:6px;padding:8px 12px;cursor:pointer">'
   +'<span style="display:flex;align-items:center;gap:8px"><input type="checkbox" value="'+item.key+'" checked> '+item.label+'</span>'
   +'<span style="font-size:var(--fs-xs);color:var(--text2)">'+(item.hasData?(item.count+' readings'):'No data yet')+'</span>'
   +'</label>'
@@ -19774,8 +19891,8 @@ async function loadCustomCcssList(){
   const active=ccssPreviewActiveValue
    ? ccssPreviewActiveValue===('custom\t'+f)
    : customCcssFile===f;
-  return '<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">'
-  +'<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" data-ccss-filename="'+ccssPreviewEscapeHtml(f)+'" style="flex:1;font-size:var(--fs-sm);padding:2px 6px;text-align:left" onclick="selectCustomCcss('+ccssPreviewEscapeHtml(JSON.stringify(f))+')"><span data-ccss-selected-mark>'+(active?'\u2713 ':'')+'</span>['+format+'] '+ccssPreviewEscapeHtml(label)+'</button>'
+  return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">'
+  +'<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" data-ccss-filename="'+ccssPreviewEscapeHtml(f)+'" style="flex:1;font-size:var(--fs-sm);padding:2px 8px;text-align:left" onclick="selectCustomCcss('+ccssPreviewEscapeHtml(JSON.stringify(f))+')"><span data-ccss-selected-mark>'+(active?'\u2713 ':'')+'</span>['+format+'] '+ccssPreviewEscapeHtml(label)+'</button>'
   +'<button class="btn btn-sm btn-danger-quiet btn-icon-sq" onclick="deleteCustomCcss('+ccssPreviewEscapeHtml(JSON.stringify(f))+')">\u2715</button></div>';
  }).join('');
 }
@@ -20390,7 +20507,7 @@ function meterTechnologyDefaultCcssLabel(){
  if(tech==='projector_ccss') return 'Projector family (built-in)';
  if(tech.startsWith('projector_')) return 'Projector, no built-in correction';
  if(tech==='crt') return 'CRT (built-in)';
- if(tech==='unknown') return 'Unknown technology, no built-in correction';
+ if(tech==='unknown') return 'Unknown, no built-in correction';
  return 'technology default';
 }
 
@@ -20877,7 +20994,11 @@ function saveMeterSettings(){
  // they left it on "" (Auto), the saved value stays whatever it was
  // before so the empty-SELECT fallback in meterSelectedMeasurementPort
  // still resolves to the last explicit choice instead of autodetect.
- if(meterMeasurementPort) meterSavedMeasurementPort=meterMeasurementPort;
+ // The Simulated Meter (port 99) is never the durable choice: it is on only
+ // while the Pi's switch is, and its port would outlive that switch (review
+ // 2026-11-29): while it is selected, a save sends the last real meter
+ // instead.
+ if(meterMeasurementPort&&meterMeasurementPort!==METER_SIM_PORT) meterSavedMeasurementPort=meterMeasurementPort;
  meterProfilingPort=meterSelectedProfilingPort();
  const displayTypeValue=val('meterDisplayType');
  const s={
@@ -20892,7 +21013,7 @@ function saveMeterSettings(){
   low_light_enabled:(()=>{ try{ const e=document.getElementById('meterLowLightEnabled'); return !!(e&&e.checked); }catch(e){ return false; } })(),
   low_light_mode:(()=>{ try{ const e=document.getElementById('meterLowLightMode'); return String((e&&e.value)||'1'); }catch(e){ return '1'; } })(),
   low_light_trigger:(()=>{ try{ const e=document.getElementById('meterLowLightTrigger'); const n=Number(e&&e.value); return Number.isFinite(n)?n:5.0; }catch(e){ return 5.0; } })(),
-  measurement_meter_port:meterMeasurementPort,
+  measurement_meter_port:meterMeasurementPort===METER_SIM_PORT?meterNormalizePortValue(meterSavedMeasurementPort):meterMeasurementPort,
   profiling_meter_port:meterProfilingPort,
   simulate_spectro:chk('meterSimulateSpectro'),
   target_gamut:val('meterTargetGamut','auto')||'auto',
@@ -21018,7 +21139,8 @@ async function loadMeterSettings(attempt){
  // reads this so an empty SELECT + a saved preference still resolves to the
  // preference, instead of falling through to autodetect. See
  // meter-selection-empty-port-bug-2026-06-29.md.
- meterSavedMeasurementPort=meterMeasurementPort;
+ // (A port 99 saved by an older page is not a preference: see saveMeterSettings.)
+ meterSavedMeasurementPort=meterMeasurementPort===METER_SIM_PORT?'':meterMeasurementPort;
  meterProfilingPort=meterNormalizePortValue(s.profiling_meter_port);
  meterPopulateRoleSelects(meterInventory);
  meterGreyNormalizeProfilesState();
@@ -21245,6 +21367,13 @@ if(meterCcssCreateDisplayTypeEl) meterCcssCreateDisplayTypeEl.addEventListener('
 });
 const meterMeasurementPortEl=document.getElementById('meterMeasurementPort');
 if(meterMeasurementPortEl) meterMeasurementPortEl.addEventListener('change',()=>{
+ // Choosing the Simulated Meter switches it on, choosing "No meter connected"
+ // while it runs switches it off; the Pi's next status then fills the list.
+ const chosen=meterNormalizePortValue(meterMeasurementPortEl.value);
+ if((!meterSimulatedActive&&chosen===METER_SIM_PORT)||(meterSimulatedActive&&!chosen)){
+  meterToggleSimulatedMeter();
+  return;
+ }
  meterMeasurementPort=meterStoredMeasurementPort();
  // Persist the operator's explicit selection as the durable preference so
  // meterSelectedMeasurementPort's saved/autodetect fallback chain -- used by
@@ -21252,7 +21381,7 @@ if(meterMeasurementPortEl) meterMeasurementPortEl.addEventListener('change',()=>
  // with the dropdown immediately instead of only after a page refresh. Without
  // this, switching meter left meterSavedMeasurementPort on the previous meter
  // (the spectro), so the status readout and CCSS field kept showing it.
- if(meterMeasurementPort) meterSavedMeasurementPort=meterMeasurementPort;
+ if(meterMeasurementPort&&meterMeasurementPort!==METER_SIM_PORT) meterSavedMeasurementPort=meterMeasurementPort;
  meterLastKnownName=meterSelectedMeasurementLabel();
  const label=document.getElementById('meterStatusText');
  if(label) label.textContent=meterLastKnownName;
@@ -21268,8 +21397,28 @@ if(meterDisplayTypeCapabilityEl) meterDisplayTypeCapabilityEl.addEventListener('
   const gear=document.getElementById(gearId);
   const pop=document.getElementById(popId);
   if(!gear||!pop) return;
-  const close=()=>{pop.classList.remove('open');gear.classList.remove('active');gear.setAttribute('aria-expanded','false');};
-  const open=()=>{pop.classList.add('open');gear.classList.add('active');gear.setAttribute('aria-expanded','true');if(gearId==='meterProfileGear'){try{meterUpdateProfileFieldVisibility();}catch(e){}}if(gearId==='meterCompanionGear'){try{meterIccPrepareMeasurementControls();meterIccSyncUi();meterIccLoadProfiles();meterIccRefreshCompanionStatus();}catch(e){}}};
+  // A popover hangs from its gear; one near the card's right edge (the
+  // options row sets its gears side by side) is moved back inside the card.
+  // Moved, not re-anchored, so it works for popovers held at left or right.
+  const keepInCard=()=>{
+   pop.style.transform='';
+   const card=pop.closest('.card');
+   if(!card) return;
+   const cs=getComputedStyle(card), c=card.getBoundingClientRect(), r=pop.getBoundingClientRect();
+   // Rects are in window pixels, border and padding in CSS pixels: Desktop
+   // Zoom scales one and not the other.
+   const kc=card.offsetWidth?c.width/card.offsetWidth:1;
+   const left=c.left+(parseFloat(cs.borderLeftWidth)+parseFloat(cs.paddingLeft))*kc, right=c.right-(parseFloat(cs.borderRightWidth)+parseFloat(cs.paddingRight))*kc;
+   let shift=0;
+   if(r.right>right) shift=right-r.right;
+   if(r.left+shift<left) shift=left-r.left;
+   const kp=pop.offsetWidth?r.width/pop.offsetWidth:1;
+   if(shift) pop.style.transform='translateX('+(shift/(kp||1))+'px)';
+  };
+  // Turned or resized while open: placed again from its gear.
+  window.addEventListener('resize',()=>{if(pop.classList.contains('open')) keepInCard();});
+  const close=()=>{pop.classList.remove('open');pop.style.transform='';gear.classList.remove('active');gear.setAttribute('aria-expanded','false');};
+  const open=()=>{pop.classList.add('open');keepInCard();gear.classList.add('active');gear.setAttribute('aria-expanded','true');if(gearId==='meterProfileGear'){try{meterUpdateProfileFieldVisibility();}catch(e){}}if(gearId==='meterCompanionGear'){try{meterIccPrepareMeasurementControls();meterIccSyncUi();meterIccLoadProfiles();meterIccRefreshCompanionStatus();}catch(e){}}};
   gear.addEventListener('click',e=>{e.stopPropagation();pop.classList.contains('open')?close():open();});
   document.addEventListener('click',e=>{if(!pop.contains(e.target)&&e.target!==gear) close();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape') close();});

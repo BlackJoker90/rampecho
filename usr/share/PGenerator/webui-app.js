@@ -2506,9 +2506,9 @@ function pgShowDaemonNotice(notice){
  root.setAttribute('aria-describedby','pgDaemonNoticeBody');
  root.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:100002;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
  const card=document.createElement('div');
- card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--orange,#ffa726);border-left:6px solid var(--orange,#ffa726);border-radius:10px;max-width:520px;width:100%;padding:22px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
+ card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--orange,#ffa726);border-left:6px solid var(--orange,#ffa726);border-radius:10px;max-width:520px;width:100%;padding:24px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
  const title=document.createElement('div');
- title.style.cssText='display:flex;align-items:center;gap:10px;font-size:1.1rem;font-weight:700;margin-bottom:12px';
+ title.style.cssText='display:flex;align-items:center;gap:12px;font-size:1.1rem;font-weight:700;margin-bottom:12px';
  const icon=document.createElement('span');
  icon.textContent='i';
  icon.setAttribute('aria-hidden','true');
@@ -2518,7 +2518,7 @@ function pgShowDaemonNotice(notice){
  titleText.id='pgDaemonNoticeTitle';
  title.appendChild(icon);title.appendChild(titleText);
  const body=document.createElement('div');
- body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.55;margin-bottom:18px;white-space:pre-line';
+ body.style.cssText='font-size:var(--fs-md);color:var(--text2,#a8b0c0);line-height:1.55;margin-bottom:20px;white-space:pre-line';
  body.id='pgDaemonNoticeBody';
  body.textContent=String(notice.text||'');
  const actions=document.createElement('div');
@@ -3221,7 +3221,7 @@ function rangeCheckEdidHtml(rc){
  if(!rc||!rc.verdict) return '';
  const label={match:'Match',mismatch:'Mismatch',uncertain:'Uncertain'}[rc.verdict]||'No data';
  const color={match:'var(--status-success)',mismatch:'var(--status-error)',uncertain:'var(--status-warning)'}[rc.verdict]||'var(--text2)';
- return '<div style="margin-top:6px"><b>EDID check, display range on Auto: <span style="color:'+color+'">'+label+'</span></b> &mdash; '+pgHtmlEsc(rc.reason||'')+' A range set by hand on the display is not visible to the Pi: the panel on screen shows how it decodes.</div>';
+ return '<div style="margin-top:8px"><b>EDID check, display range on Auto: <span style="color:'+color+'">'+label+'</span></b> &mdash; '+pgHtmlEsc(rc.reason||'')+' A range set by hand on the display is not visible to the Pi: the panel on screen shows how it decodes.</div>';
 }
 function diagSetInfoHtml(html){
  const el=document.getElementById('diagInfo');
@@ -5096,7 +5096,7 @@ async function cecScan(){
    return v==='00e091'?'LG':'';
   };
   let html='<table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm)">';
-  html+='<tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:2px 6px">Device</th><th style="text-align:left;padding:2px 6px">Type</th><th style="text-align:left;padding:2px 6px">Address</th><th style="text-align:left;padding:2px 6px">Vendor</th><th style="text-align:left;padding:2px 6px">Power</th></tr>';
+  html+='<tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:2px 8px">Device</th><th style="text-align:left;padding:2px 8px">Type</th><th style="text-align:left;padding:2px 8px">Address</th><th style="text-align:left;padding:2px 8px">Vendor</th><th style="text-align:left;padding:2px 8px">Power</th></tr>';
   devs.forEach(d=>{
    const vendor=cecVendorName(d.vendor)||d.vendor||'';
    const cleanName=cecCleanName(d.name);
@@ -5106,11 +5106,11 @@ async function cecScan(){
    const pwrColor=d.power===0?'var(--status-success)':d.power===1?'var(--orange)':'var(--text2)';
    html+='<tr style="border-bottom:1px solid var(--border)">';
    // Names and addresses come from the devices on the HDMI bus.
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(name)+'</td>';
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(type)+'</td>';
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(d.phys||'')+'</td>';
-   html+='<td style="padding:2px 6px">'+pgHtmlEsc(vendor)+'</td>';
-   html+='<td style="padding:2px 6px;color:'+pwrColor+'">'+pgHtmlEsc(pwr)+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(name)+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(type)+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(d.phys||'')+'</td>';
+   html+='<td style="padding:2px 8px">'+pgHtmlEsc(vendor)+'</td>';
+   html+='<td style="padding:2px 8px;color:'+pwrColor+'">'+pgHtmlEsc(pwr)+'</td>';
    html+='</tr>';
   });
   html+='</table>';
@@ -5568,7 +5568,7 @@ function pgUpdateLayoutControls(){
 // theme; Glow's colours are its own (data-theme-id="glow") over the Dark
 // base and carry no data-palette. The inline script in webui.html holds the
 // same list and the same default.
-const PG_THEMES={glow:'dark',dark:'dark',light:'light',oled:'dark',graphite:'dark',nord:'dark',amber:'dark',paper:'light',natrium:'dark','natrium-light':'light',volt:'dark',scope:'dark',ultraviolet:'dark'};
+const PG_THEMES={glow:'dark',dark:'dark',light:'light',oled:'dark',graphite:'dark',nord:'dark',amber:'dark',paper:'light',natrium:'dark','natrium-light':'light',volt:'dark',scope:'dark',ultraviolet:'dark',nachhall:'dark'};
 const PG_THEME_DEFAULT='glow';
 let pgThemeId=PG_THEME_DEFAULT;
 function pgReadThemeMode(){
@@ -5712,7 +5712,7 @@ function pgSyncMeterDesktopWorkspaceAvailability(){
  const desktop=document.body.classList.contains('layout-desktop');
  // The 3D LUT and Display Profiler workspaces stay visible even with no meter
  // attached: the operator should be able to see every feature, and the
- // no-meter banner offers the simulated meter for actual readings.
+ // Meter list offers the Simulated Meter for actual readings.
  const workspaces=[
   {target:'3d-lut',panel:'meter3dLutWorkspaceCard',tab:'3dlut'},
   {target:'icc-profile',panel:'meterIccWorkspaceCard',tab:'icc'}
@@ -6018,6 +6018,8 @@ function pgUpdateHeaderOffset(){
 // so drag-and-drop order still applies inside the open workspace.
 let pgTabletNavFrame=0;
 let pgTabletNavPinned='';
+// An update is available (pgSetUpdateAvailable); read by pgSyncTabletNav.
+let pgUpdateAvailable=false;
 let pgTabletWorkspace='output';
 function pgTabletWorkspaceAnchors(){
  const first={};
@@ -6254,10 +6256,13 @@ function pgSyncTabletNav(){
  const more=document.getElementById('tabletMoreBtn');
  if(more){
   const inMore=!!nav.querySelector('.tablet-more-item[aria-current="page"]');
-  const label=inMore?'More workspaces, current: '+PG_DESKTOP_WORKSPACES[current]:'More workspaces';
+  const updateInMore=pgUpdateAvailable&&!!nav.querySelector('.tablet-more-item[data-workspace-jump="system"]');
+  const label=(inMore?'More workspaces, current: '+PG_DESKTOP_WORKSPACES[current]:'More workspaces')+(updateInMore?', update available':'');
   more.classList.toggle('has-current',inMore);
   if(more.getAttribute('aria-label')!==label) more.setAttribute('aria-label',label);
  }
+ // The tablet bar is rebuilt from scratch: put the update badge back.
+ pgSyncUpdateBadges();
 }
 function pgScheduleTabletNavSync(){
  if(pgTabletNavFrame||!document.body.classList.contains('layout-tablet')) return;
@@ -6270,7 +6275,12 @@ function pgJumpToTabletWorkspace(workspace){
  pgTabletNavPinned=workspace;
  pgSelectTabletWorkspace(workspace);
  const control=tool?document.querySelector(tool.control):null;
- const top=control&&control.getClientRects().length?window.scrollY+control.getBoundingClientRect().top-pgTabletNavOffset()-12:0;
+ // With an update badge on System, System opens at Software Update: on a
+ // phone it sits below the fold (the header button it replaced scrolled
+ // there; review 2026-11-29).
+ const update=!control&&workspace==='system'&&pgUpdateAvailable?document.getElementById('updateCard'):null;
+ const target=control||update;
+ const top=target&&target.getClientRects().length?window.scrollY+target.getBoundingClientRect().top-pgTabletNavOffset()-12:0;
  window.scrollTo({top:Math.max(0,top),behavior:'auto'});
  pgSyncTabletNav();
  if(control){
@@ -6915,13 +6925,6 @@ function pgMarkCurrentTile(state,title){
  tile.classList.add('is-flash');
  tile.addEventListener('animationend',()=>tile.classList.remove('is-flash'),{once:true});
 }
-// OTA package target ("pi4-biasi") as board and OS ("Pi 4 \u00b7 BiasiLinux")
-function pgUpdateTargetLabel(t){
- const m=/^pi(\d+)-?(.*)$/.exec(t||'');
- if(!m) return t||'-';
- const os={biasi:'BiasiLinux',bookworm:'Bookworm'}[m[2]]||m[2];
- return 'Pi '+m[1]+(os?' \u00b7 '+os:'');
-}
 let checkUpdateSeq=0,checkUpdateApplied=0;
 async function checkUpdate(manual,background){
  _updateChecked=true;
@@ -6958,7 +6961,6 @@ async function checkUpdate(manual,background){
  document.getElementById('updateCurrent').textContent='v'+r.current;
  document.getElementById('updateLatest').textContent='v'+r.latest;
  document.getElementById('updatePublished').textContent=r.published?r.published.split('T')[0]:'-';
- document.getElementById('updateTarget').textContent=pgUpdateTargetLabel(r.target);
  // Notes of the latest release: what an update brings, or what the installed
  // build changed when it is the latest.
  pgSetReleaseNotes('updateChangelog',pgReleaseNotesText({notes:r.changelog}),
@@ -6977,22 +6979,19 @@ async function checkUpdate(manual,background){
  }
  if(r.update_available){
   document.getElementById('applyUpdateBtn').style.display='';
-  document.getElementById('updateBtn').style.display='';
-  document.getElementById('updateBtn').classList.add('update-pulse');
+  pgSetUpdateAvailable(true);
   setUpdateStatus(staleNote||'',staleNote?'warn':'');
   pgMarkCurrentTile('available','v'+r.latest+' is available (checked '+checkedAt+')');
   if(manual) toast('Update available: v'+r.latest);
  } else if(staleNote){
   document.getElementById('applyUpdateBtn').style.display='none';
-  document.getElementById('updateBtn').style.display='none';
-  document.getElementById('updateBtn').classList.remove('update-pulse');
+  pgSetUpdateAvailable(false);
   setUpdateStatus('Couldn\u2019t check for updates. '+staleNote,'warn');
   pgMarkCurrentTile(null);
   if(manual) toast('Couldn\u2019t check for updates. '+staleNote,true);
  } else {
   document.getElementById('applyUpdateBtn').style.display='none';
-  document.getElementById('updateBtn').style.display='none';
-  document.getElementById('updateBtn').classList.remove('update-pulse');
+  pgSetUpdateAvailable(false);
   setUpdateStatus('');
   pgMarkCurrentTile('latest','v'+r.current+' is the latest version (checked '+checkedAt+')');
   if(manual) toast('No update available: v'+r.current+' is the latest version.');
@@ -7013,18 +7012,48 @@ function pgWatchUpdateCard(){
   else if(!window._releaseList) loadReleaseList(true);
  },{rootMargin:'0px 0px 100% 0px'});
  io.observe(card);
- // Once per page load, so the header shows an update without a visit to
- // System. Started after the page's own requests.
+ // Once per page load, so System's badge in the navigation shows an update
+ // without a visit to System. Started after the page's own requests.
  setTimeout(()=>{ if(!_updateChecked) checkUpdate(false,true); },3000);
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',pgWatchUpdateCard);
 else pgWatchUpdateCard();
-function showUpdateCard(){
- document.getElementById('updateCard').style.display='';
- if(document.body.classList.contains('layout-desktop')) pgSelectDesktopWorkspace('system');
- else pgTabletRevealWorkspaceOf(document.getElementById('updateCard'));
- document.getElementById('updateCard').scrollIntoView({behavior:'smooth'});
- if(!_updateChecked) checkUpdate();
+// An available update shows as a "1" on System: in the desktop sidebar, on
+// the tablet bar, in its More sheet, and on More while System sits in it
+// (maintainer 2026-11-29; it replaced the green header button).
+function pgSetUpdateAvailable(on){
+ pgUpdateAvailable=!!on;
+ pgSyncUpdateBadges();
+ // The tablet bar also names it in the More label.
+ pgSyncTabletNav();
+}
+function pgSyncNavBadge(btn,on){
+ if(!btn) return;
+ let badge=btn.querySelector(':scope > .nav-badge');
+ if(on&&!badge){
+  badge=document.createElement('span');
+  badge.className='nav-badge';
+  badge.setAttribute('aria-hidden','true');
+  badge.dataset.count='1';
+  // Disc and digit in one SVG, so they share one transform and stay
+  // concentric however the browser snaps the box (maintainer 2026-11-29: the
+  // digit must sit dead centre; as text it sat 0.5-1 px low, and WebKit snaps
+  // a CSS background but not an SVG path). The digit is the tabular "1" of
+  // PGen Glow at weight 700 (fonts/glow.woff2, OFL), 11 px, its ink box
+  // centred in the 18 px disc.
+  badge.innerHTML='<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" focusable="false"><circle class="nav-badge-disc" cx="9" cy="9" r="9"/><path class="nav-badge-digit" transform="translate(6.091875 4.9025) scale(.011 -.011) translate(-35.25 -745)" d="M35.25 0V115H230.5V629.25H90.25V745H368.75V115H564V0Z"/></svg>';
+  btn.appendChild(badge);
+ }else if(!on&&badge) badge.remove();
+}
+function pgSyncUpdateBadges(){
+ document.querySelectorAll('.desktop-nav-btn[data-workspace-target="system"],[data-workspace-jump="system"]').forEach(btn=>{
+  pgSyncNavBadge(btn,pgUpdateAvailable);
+  if(pgUpdateAvailable) btn.setAttribute('aria-label','System, update available');
+  else btn.removeAttribute('aria-label');
+  if(btn.classList.contains('desktop-nav-btn')) btn.title=pgUpdateAvailable?'System: update available':'System';
+ });
+ const more=document.getElementById('tabletMoreBtn');
+ if(more) pgSyncNavBadge(more,pgUpdateAvailable&&!!document.querySelector('#tabletMoreSheet [data-workspace-jump="system"]'));
 }
 // Release notes (GitHub Markdown) as DOM nodes: headings, bullet lists,
 // paragraphs, **bold** and `code`; a quote (GitHub alert "> [!IMPORTANT]"
@@ -7610,6 +7639,11 @@ async function importSystemSettingsFile(file){
 //        Meter & Measurements JS            //
 ///////////////////////////////////////////////
 let meterDetected=false;
+// The Simulated Meter (the Pi's spotread_sim on port 99), chosen in the Meter
+// list. meterSimulatedActive mirrors "simulated":true of /api/meter/status.
+const METER_SIM_PORT='99';
+let meterSimulatedActive=false;
+let meterSimulateTogglePending=false;
 let meterStatusMisses=0;
 let meterLastKnownName='Meter';
 let meterInventory=[];
@@ -7838,9 +7872,9 @@ function pgPrompt(opts){
   input.type='text';
   input.setAttribute('aria-labelledby','pgPromptTitle');
   input.value=String(o.value||'');
-  input.style.cssText='width:100%;box-sizing:border-box;margin-bottom:6px';
+  input.style.cssText='width:100%;box-sizing:border-box;margin-bottom:8px';
   const hint=document.createElement('div');
-  hint.style.cssText='font-size:var(--fs-xs);color:var(--text2,#a8b0c0);margin-bottom:14px';
+  hint.style.cssText='font-size:var(--fs-xs);color:var(--text2,#a8b0c0);margin-bottom:16px';
   hint.textContent=String(o.hint||'');
   if(o.hint){ hint.id='pgPromptHint'; input.setAttribute('aria-describedby','pgPromptHint'); }
   const row=document.createElement('div');
@@ -16312,21 +16346,32 @@ function meterPopulateRoleSelects(meters,detectedPort){
    // The previously-deduplicated "Auto: <meter>" entry caused duplicate
    // listings and resolution mismatches; a plain list of connected meters is
    // unambiguous and always has one selected.
-   meterInventory.forEach(meter=>{
-    const port=meterNormalizePortValue(meter.port_num);
-    const option=document.createElement('option');
-    option.value=port;
-    option.textContent=meterOptionLabel(meter);
-    select.appendChild(option);
-   });
-   // No meter: the field says so instead of standing empty (audit 2026-11-16).
-   if(!meterInventory.length){
+   // No meter: the field says so instead of standing empty (audit
+   // 2026-11-16), and offers the Simulated Meter (maintainer 2026-11-29: in
+   // this list, not a banner). While it is on, the Pi lists it alone and
+   // "No meter connected" switches it off (the change handler).
+   const simOnly=meterInventory.length>0&&meterInventory.every(m=>meterNormalizePortValue(m.port_num)===METER_SIM_PORT);
+   if(!meterInventory.length||simOnly){
     const none=document.createElement('option');
     none.value='';
     none.textContent='No meter connected';
     select.appendChild(none);
    }
-   select.disabled=meterInventory.length===0;
+   meterInventory.forEach(meter=>{
+    const port=meterNormalizePortValue(meter.port_num);
+    const option=document.createElement('option');
+    option.value=port;
+    // The same name whether it is offered or on (no "[Meter 99]" port tag).
+    option.textContent=port===METER_SIM_PORT?'Simulated Meter':meterOptionLabel(meter);
+    select.appendChild(option);
+   });
+   if(!meterInventory.length){
+    const sim=document.createElement('option');
+    sim.value=METER_SIM_PORT;
+    sim.textContent='Simulated Meter';
+    select.appendChild(sim);
+   }
+   select.disabled=!!meterSimulateTogglePending;
    // Keep the operator's current meter selected if it is still connected;
    // otherwise fall back to the detected meter, then the first listed.
    const desired=currentMeter?current:autoPort;
@@ -16336,6 +16381,7 @@ function meterPopulateRoleSelects(meters,detectedPort){
     select.value=select.options[0].value;
    }
   }
+ meterUpdateSimulatedMeterNote();
  meterMeasurementPort=meterStoredMeasurementPort();
  meterResolvedMeasurementPort=resolvedPort;
  meterProfilingPort=meterNormalizePortValue(meterProfilingPort);
@@ -16784,7 +16830,7 @@ function meterRenderCcssCreateChoices(){
  if(needsReference) wrap.innerHTML=references.map(meter=>{
   const port=meterNormalizePortValue(meter.port_num);
   const active=meterProfilingPort===port;
-  return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 10px" onclick="meterChooseCcssCreationMeter(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
+  return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 12px" onclick="meterChooseCcssCreationMeter(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
  }).join('');
  if(mode==='ccmx'&&targetWrap&&targetStatus){
   const chosenTarget=meterCcssCreateSelectedTarget();
@@ -16794,7 +16840,7 @@ function meterRenderCcssCreateChoices(){
   targetWrap.innerHTML=targetMeters.map(meter=>{
    const port=meterNormalizePortValue(meter.port_num);
    const active=meterCcssCreateTargetPort===port;
-   return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 10px" onclick="meterChooseCcssCreationTarget(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
+   return '<button class="btn btn-sm '+(active?'btn-success':'btn-secondary')+'" style="text-align:left;justify-content:flex-start;padding:8px 12px" onclick="meterChooseCcssCreationTarget(\''+port+'\')">'+(active?'\u2713 ':'')+meterOptionLabel(meter)+'</button>';
   }).join('');
   targetStatus.textContent=chosenTarget
    ? 'Selected target: '+meterOptionLabel(chosenTarget)+'. The finished CCMX will be selected for this meter.'
@@ -16943,17 +16989,7 @@ async function meterCcssCreateRefreshStatus(quiet){
  if(r.status==='complete'&&token!==meterCcssCreateHandledToken){
   meterCcssCreateHandledToken=token;
   if(r.filename){
-   if(String(r.format||'').toLowerCase()==='ccmx'&&meterNormalizePortValue(r.target_port)){
-    const targetPort=meterNormalizePortValue(r.target_port);
-    const meterSelect=document.getElementById('meterMeasurementPort');
-    if(meterSelect&&Array.from(meterSelect.options).some(opt=>meterNormalizePortValue(opt.value)===targetPort)){
-     meterSelect.value=targetPort;
-     meterMeasurementPort=targetPort;
-     meterSavedMeasurementPort=targetPort;
-     meterResolvedMeasurementPort=targetPort;
-     meterSelect.dispatchEvent(new Event('change',{bubbles:true}));
-    }
-   }
+   if(String(r.format||'').toLowerCase()==='ccmx') meterChooseCcmxTargetPort(r.target_port);
    await refreshMeterCcssCatalog();
    meterSetCcssProfileSelection('custom_'+r.filename);
    await loadCustomCcssList();
@@ -17063,16 +17099,21 @@ function meterBase64Utf8(text){
  return btoa(binary);
 }
 
-async function meterSelectCreatedCcmxForTarget(filename,target){
- const targetPort=meterNormalizePortValue(target&&target.port_num);
+// A CCMX made for a meter selects that meter as the measurement meter.
+function meterChooseCcmxTargetPort(port){
+ const targetPort=meterNormalizePortValue(port);
  const meterSelect=document.getElementById('meterMeasurementPort');
- if(targetPort&&meterSelect&&Array.from(meterSelect.options).some(opt=>meterNormalizePortValue(opt.value)===targetPort)){
-  meterSelect.value=targetPort;
-  meterMeasurementPort=targetPort;
-  meterSavedMeasurementPort=targetPort;
-  meterResolvedMeasurementPort=targetPort;
-  meterSelect.dispatchEvent(new Event('change',{bubbles:true}));
- }
+ if(!targetPort||!meterSelect||!Array.from(meterSelect.options).some(opt=>meterNormalizePortValue(opt.value)===targetPort)) return;
+ meterSelect.value=targetPort;
+ meterMeasurementPort=targetPort;
+ // The Simulated Meter is never the durable choice (saveMeterSettings).
+ if(targetPort!==METER_SIM_PORT) meterSavedMeasurementPort=targetPort;
+ meterResolvedMeasurementPort=targetPort;
+ meterSelect.dispatchEvent(new Event('change',{bubbles:true}));
+}
+
+async function meterSelectCreatedCcmxForTarget(filename,target){
+ meterChooseCcmxTargetPort(target&&target.port_num);
  await refreshMeterCcssCatalog();
  const selected=meterSetCcssProfileSelection('custom_'+filename);
  await loadCustomCcssList();
@@ -21325,11 +21366,11 @@ function meterUpdateReadButtons(){
  const hasSelection=isColorSeries ? !!meterCurrentPatchStep : meterSelectedThumbIre!=null;
  const hasSeries=meterSeriesSteps&&meterSeriesSteps.length>0;
  // Read controls stay VISIBLE without a meter (disabled, with a tooltip) so
- // every feature is discoverable; the no-meter banner offers the simulated
- // meter for real interaction.
+ // every feature is discoverable; the Meter list offers the Simulated Meter
+ // for real interaction.
  const show=hasSeries&&hasSelection;
  const showSeries=hasSeries;
- const noMeterTitle='No meter connected. Connect a USB meter or enable the simulated meter.';
+ const noMeterTitle='No meter connected. Connect a USB meter or choose Simulated Meter in the Meter list.';
  const settingsDirty=hasUnsavedSettings();
  const continuousUiActive=meterContinuousActive||meterContinuousSuspendedForLgWrite;
  const busy=!!window._configApplyPending||meterActionPending||meterSeriesRunning||meterAutoCalRunning||meterLg3dAutoCalRunning||meterFullAutoCalRunning||continuousUiActive;
@@ -21517,11 +21558,10 @@ function meterUpdateCardMode(){
  const title=document.getElementById('meterCardTitleText');
  if(!card||!title) return;
  // The calibration card always shows its full content. Without a meter the
- // read actions are disabled and the banner below the header explains the
- // options (connect a meter or enable the simulated one).
+ // read actions are disabled; the Meter list offers the Simulated Meter.
  card.classList.remove('meter-patterns-only');
  title.textContent=meterCalibrationModeTitle();
- meterUpdateNoMeterBanner();
+ meterUpdateSimulatedMeterNote();
 }
 
 // AutoCal writes calibration data into a real TV, so every AutoCal entry
@@ -21533,36 +21573,35 @@ function meterBlockAutoCalForSimulation(){
  return true;
 }
 
-// "No meter" banner + simulated-meter toggle. meterSimulatedActive mirrors
-// the "simulated":true field of /api/meter/status.
-let meterSimulatedActive=false;
-let meterSimulateTogglePending=false;
-function meterUpdateNoMeterBanner(){
- const banner=document.getElementById('meterNoMeterBanner');
- if(!banner) return;
- const text=document.getElementById('meterNoMeterBannerText');
- const btn=document.getElementById('meterSimToggleBtn');
- if(meterDetected&&!meterSimulatedActive){
-  banner.style.display='none';
-  return;
+// While the Simulated Meter is on, a line under the Meter field says its
+// readings are synthetic; while it is being switched, the field waits.
+function meterUpdateSimulatedMeterNote(){
+ const note=document.getElementById('meterSimNote');
+ if(note) note.hidden=!meterSimulatedActive;
+ const select=document.getElementById('meterMeasurementPort');
+ // Screen readers hear the note with the field while it is shown.
+ if(select){
+  if(meterSimulatedActive) select.setAttribute('aria-describedby','meterSimNote');
+  else select.removeAttribute('aria-describedby');
  }
- banner.style.display='flex';
- if(meterSimulatedActive){
-  banner.classList.add('meter-banner-sim-active');
-  if(text) text.innerHTML='<strong>Simulated meter active.</strong> Readings are synthetic (an intentionally imperfect virtual display) and are for exploring and testing only.';
-  if(btn){ btn.textContent='Disable Simulated Meter'; btn.disabled=meterSimulateTogglePending; }
- } else {
-  banner.classList.remove('meter-banner-sim-active');
-  if(text) text.innerHTML='<strong>No meter connected.</strong> Connect a USB meter to measure, or use the simulated meter to explore measurements, series reads and charts with synthetic readings.';
-  if(btn){ btn.textContent='Use Simulated Meter'; btn.disabled=meterSimulateTogglePending; }
- }
+ if(select&&meterSimulateTogglePending) select.disabled=true;
 }
 
 async function meterToggleSimulatedMeter(){
  if(meterSimulateTogglePending) return;
  const enable=!meterSimulatedActive;
+ const field=document.getElementById('meterMeasurementPort');
+ // The field waits (disabled) while the Pi switches, which drops its focus.
+ const fieldHadFocus=!!field&&document.activeElement===field;
+ // A click elsewhere meanwhile moves the user on (it leaves the focus on the
+ // page itself, just as the disabled field does). The second click of a
+ // double-click on the list entry, right after it, does not.
+ let movedOn=false;
+ const startedAt=Date.now();
+ const onPointerDown=e=>{ if(e.target!==field&&Date.now()-startedAt>400) movedOn=true; };
+ document.addEventListener('pointerdown',onPointerDown,true);
  meterSimulateTogglePending=true;
- meterUpdateNoMeterBanner();
+ meterUpdateSimulatedMeterNote();
  try{
   const r=await fetchJSON('/api/meter/simulate',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({enabled:enable}),_timeoutMs:8000});
@@ -21576,8 +21615,10 @@ async function meterToggleSimulatedMeter(){
   if(enable){
    // Preselect the virtual instrument so Read Once / series work immediately.
    const sel=document.getElementById('meterMeasurementPort');
-   if(sel&&Array.from(sel.options).some(o=>o.value==='99')&&sel.value!=='99'){
-    sel.value='99';
+   // (It is chosen in the list already: the change still runs, so the choice
+   // is saved and named like any meter's.)
+   if(sel&&Array.from(sel.options).some(o=>o.value===METER_SIM_PORT)){
+    sel.value=METER_SIM_PORT;
     try{ sel.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){}
    }
    toast('Simulated meter enabled. Readings are synthetic.','warn');
@@ -21588,7 +21629,21 @@ async function meterToggleSimulatedMeter(){
   toast('Could not change the simulated meter state: '+String((e&&e.message)||e||'unknown error'),true);
  }finally{
   meterSimulateTogglePending=false;
-  meterUpdateNoMeterBanner();
+  document.removeEventListener('pointerdown',onPointerDown,true);
+  // The list shows the state the Pi has (a refused switch goes back).
+  const sel=document.getElementById('meterMeasurementPort');
+  if(sel){
+   if(sel.querySelector('option[value=""]')) sel.value=meterSimulatedActive?METER_SIM_PORT:'';
+   // Always usable again, also when a real meter came in meanwhile (its list
+   // has no "No meter connected").
+   sel.disabled=false;
+   // Give the keyboard its place back, unless it moved on meanwhile.
+   const active=document.activeElement;
+   if(fieldHadFocus&&!movedOn&&(!active||active===document.body)){
+    try{ sel.focus({preventScroll:true}); }catch(_e){}
+   }
+  }
+  meterUpdateSimulatedMeterNote();
   meterUpdateReadButtons();
  }
 }
@@ -21936,8 +21991,8 @@ function meterUpdateSeriesTabUi(){
   let visible=true;
   if(tabKey==='autocal') visible=autoCalSignalAllowed&&autoCalSeriesAvailable;
   // 3D LUT and Display Profiler stay visible without a meter so operators can
-  // see what the tools offer; the no-meter banner explains how to get
-  // readings (connect a meter or enable the simulated meter).
+  // see what the tools offer; the Meter list offers the Simulated Meter for
+  // readings without a USB meter.
   btn.style.display=visible?'':'none';
   btn.hidden=!visible;
   btn.disabled=!visible;
@@ -23289,9 +23344,9 @@ function meterRenderGreyProfileEditor(){
   const entry=profile[stepsKey][String(slot)]||{slot:slot,stimulus:slot};
   const val=(entry&&entry.stimulus!=null)?entry.stimulus:slot;
   return '<tr style="border-bottom:1px solid var(--divider)">'
-   +'<td style="padding:6px">'+slot+'%</td>'
-   +'<td style="padding:6px;color:#999">'+slot+'%</td>'
-   +'<td style="padding:6px"><input type="number" min="0" max="100" step="0.1" data-grey-slot="'+slot+'" value="'+val+'" style="width:100%;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:6px;box-sizing:border-box"></td>'
+   +'<td style="padding:8px">'+slot+'%</td>'
+   +'<td style="padding:8px;color:#999">'+slot+'%</td>'
+   +'<td style="padding:8px"><input type="number" min="0" max="100" step="0.1" data-grey-slot="'+slot+'" value="'+val+'" style="width:100%;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);padding:8px;box-sizing:border-box"></td>'
    +'</tr>';
  }).join('');
 }
@@ -24683,8 +24738,10 @@ function meterCloseLutTools(){
   const li=items[i];
   li.classList.add('is-active');
   if(scroll!==false&&menu){
-   if(li.offsetTop<menu.scrollTop) menu.scrollTop=li.offsetTop-6;
-   else if(li.offsetTop+li.offsetHeight>menu.scrollTop+menu.clientHeight) menu.scrollTop=li.offsetTop+li.offsetHeight-menu.clientHeight+6;
+   // Keep the menu's own padding in view around the row (8 px today; read, not copied).
+   const cs=getComputedStyle(menu), padT=parseFloat(cs.paddingTop)||0, padB=parseFloat(cs.paddingBottom)||0;
+   if(li.offsetTop<menu.scrollTop) menu.scrollTop=li.offsetTop-padT;
+   else if(li.offsetTop+li.offsetHeight>menu.scrollTop+menu.clientHeight) menu.scrollTop=li.offsetTop+li.offsetHeight-menu.clientHeight+padB;
   }
  }
  function move(step){

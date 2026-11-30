@@ -1,7 +1,7 @@
   <span id="meterIccProfileHome" hidden></span>
-  <div id="meterIccProfileModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10000;align-items:center;justify-content:center;padding:18px;box-sizing:border-box">
+  <div id="meterIccProfileModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10000;align-items:center;justify-content:center;padding:20px;box-sizing:border-box">
    <div class="meter-modal-scroll" style="width:min(1160px,100%);max-height:92vh;overflow:auto;background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:16px;box-sizing:border-box">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px">
      <div>
       <div class="meter-icc-dialog-title" style="font-size:var(--fs-lg);font-weight:700;color:var(--text);margin-bottom:4px">Display Profiler</div>
       <div class="meter-icc-note">Create a display profile from Patch Companion or rampecho HDMI measurements, then download the finished file.</div>
@@ -28,7 +28,7 @@
        <div id="meterIccProfileDescription" hidden></div>
        <div id="meterIccCompatibility" hidden></div>
        <div id="meterIccWindowsInstallGuide" hidden></div>
-       <div class="meter-icc-field" id="meterIccTargetTransferField" style="display:none;margin-top:10px">
+       <div class="meter-icc-field" id="meterIccTargetTransferField" style="display:none;margin-top:12px">
         <label for="meterIccTargetTransfer">Target response curve <span id="meterIccTargetTransferHelp" class="meter-icc-help" data-tip="">?</span></label>
         <select id="meterIccTargetTransfer" onchange="meterIccSyncUi()">
          <option value="srgb" selected>sRGB (Windows default)</option>
@@ -38,7 +38,7 @@
         </select>
         <div class="meter-icc-note" id="meterIccTargetTransferNote" hidden></div>
        </div>
-       <div class="meter-icc-field meter-icc-profile-model-field" style="margin-top:10px">
+       <div class="meter-icc-field meter-icc-profile-model-field" style="margin-top:12px">
         <label for="meterIccProfileModel">Algorithm type <span id="meterIccProfileModelHelp" class="meter-icc-help" data-tip="">?</span></label>
         <select id="meterIccProfileModel" onchange="meterIccProfileModelChanged()">
          <option value="clut" selected>XYZ cLUT + matrix (recommended)</option>
@@ -83,7 +83,7 @@
        </div>
        <details id="meterIccFormatAdvanced" class="meter-icc-advanced" style="margin-top:12px">
         <summary style="cursor:pointer;color:var(--text);font-size:var(--fs-xs);font-weight:600">ICC format and CICP</summary>
-        <div class="meter-icc-field" style="margin-top:10px">
+        <div class="meter-icc-field" style="margin-top:12px">
          <label for="meterIccVersion">ICC profile version <span class="meter-icc-help" data-tip="Automatic uses ICC v4.4 with CICP for KDE HDR and ICC v2.2 for the other profile categories. Select a version explicitly for compatibility testing.">?</span></label>
          <select id="meterIccVersion" onchange="meterIccFormatChanged()">
           <option value="auto" selected>Automatic (recommended)</option>
@@ -145,7 +145,7 @@
       <div class="meter-icc-panel meter-icc-generator-panel">
        <h3><span class="meter-icc-step">2</span>Patch generator</h3>
        <p class="meter-icc-section-intro">Choose whether patches come from the profiled computer or rampecho HDMI.</p>
-       <div class="meter-icc-field" style="margin-bottom:10px">
+       <div class="meter-icc-field" style="margin-bottom:12px">
         <label for="meterIccPatternProvider">Patch generator <span class="meter-icc-help" data-tip="Companion measures through the target computer's GPU and OS color path. HDMI measures the rampecho output path only and does not include that computer's color pipeline.">?</span></label>
         <select id="meterIccPatternProvider" onchange="meterIccPatternProviderChanged()">
          <option value="companion" selected>Patch Companion on the target computer</option>
@@ -162,7 +162,7 @@
         </div>
         <div class="meter-icc-note" id="meterIccCompanionDisplayModeNote" hidden></div>
         <div class="meter-icc-note" id="meterIccCompanionCorrectionNote" hidden>Profile builds always measure the uncorrected display path. The Companion is switched to no correction for the whole run and submits every patch exactly as sent, so the characterization describes the panel itself rather than the panel plus an existing profile.</div>
-        <div class="btn-row" style="margin:0 0 10px">
+        <div class="btn-row" style="margin:0 0 12px">
          <button type="button" class="btn btn-sm btn-primary" onclick="meterIccOpenGithubRelease()">Download ICC Tools</button>
          <span class="meter-icc-note" id="meterIccProfileReleaseHint" style="margin-left:8px"></span>
          <span class="meter-icc-help" style="margin-left:2px" data-tip="Opens the latest release page on GitHub in a new tab, where you can pick the download for your computer. Those copies are unpaired: the Companion finds this rampecho on the network by itself and asks you to approve it the first time it connects.">?</span>
@@ -222,12 +222,12 @@
          <label for="meterIccDarkEmphasis">Dark region concentration: <span id="meterIccDarkEmphasisLabel">20%</span></label>
          <input id="meterIccDarkEmphasis" type="range" min="0" max="100" step="1" value="20" oninput="meterIccPatchControlChanged()">
         </div>
-        <label style="display:flex;align-items:center;gap:7px;margin:8px 0;color:var(--text);font-size:var(--fs-xs)"><input id="meterIccGoodOptimization" type="checkbox" checked onchange="meterIccPatchControlChanged()"> Generate good optimized points rather than fast</label>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--text);font-size:var(--fs-xs)"><input id="meterIccGoodOptimization" type="checkbox" checked onchange="meterIccPatchControlChanged()"> Generate good optimized points rather than fast</label>
         <div class="meter-icc-field">
          <label for="meterIccPreconditionProfile">Optional device ICC / pre-conditioning profile <span class="meter-icc-help" data-tip="A representative existing profile can guide OFPS placement toward the display gamut and nonlinear regions.">?</span></label>
          <select id="meterIccPreconditionProfile" onchange="meterIccPatchControlChanged()"><option value="">None</option></select>
         </div>
-        <label style="display:flex;align-items:center;gap:7px;margin:8px 0;color:var(--text);font-size:var(--fs-xs)"><input id="meterIccAutoPrecondition" type="checkbox" checked onchange="meterIccPatchControlChanged()"> Auto-optimize from a 34-patch display pre-read <span class="meter-icc-help" data-tip="rampecho first builds a temporary matrix characterization, then places the final patches using the measured response. Skipped when a known display profile is selected.">?</span></label>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--text);font-size:var(--fs-xs)"><input id="meterIccAutoPrecondition" type="checkbox" checked onchange="meterIccPatchControlChanged()"> Auto-optimize from a 34-patch display pre-read <span class="meter-icc-help" data-tip="rampecho first builds a temporary matrix characterization, then places the final patches using the measured response. Skipped when a known display profile is selected.">?</span></label>
        </details>
       </div>
       <div class="meter-icc-panel">
@@ -241,22 +241,22 @@
         <label for="meterIccMeterProfile">Meter profile (CCSS / CCMX)</label>
         <select id="meterIccMeterProfile" onchange="meterIccLinkedMeterProfileChanged()"></select>
        </div>
-       <label style="display:flex;align-items:center;gap:7px;margin:8px 0;color:var(--text);font-size:var(--fs-xs)">
+       <label style="display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--text);font-size:var(--fs-xs)">
         <input id="meterIccPatternInsertion" type="checkbox" onchange="meterIccLinkedPatternInsertionChanged()"> Pattern insertion <span class="meter-icc-help" data-tip="Uses the timing and level settings configured in the Calibration workspace.">?</span>
        </label>
       </div>
      <div class="meter-icc-panel meter-icc-review-panel">
       <h3><span class="meter-icc-step">5</span>Review and build</h3>
       <p class="meter-icc-section-intro">Review the active configuration, then begin the measurement run.</p>
-      <div id="meterIccRunSummary" class="meter-icc-note" style="margin-bottom:10px"></div>
+      <div id="meterIccRunSummary" class="meter-icc-note" style="margin-bottom:12px"></div>
       <div id="meterIccProgress" style="display:none">
-       <div style="display:flex;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:var(--fs-xs);color:var(--text2)">
+       <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:var(--fs-xs);color:var(--text2)">
         <span id="meterIccProgressLabel">Preparing measurement</span>
         <span id="meterIccProgressCount">0 / 0</span>
        </div>
        <div class="meter-icc-progress-track"><div id="meterIccProgressFill" class="meter-icc-progress-fill"></div></div>
       </div>
-      <div id="meterIccStatus" class="meter-icc-note" role="status" style="margin-top:10px"></div>
+      <div id="meterIccStatus" class="meter-icc-note" role="status" style="margin-top:12px"></div>
       <div class="meter-icc-actions">
        <button type="button" class="btn btn-sm btn-secondary" id="meterIccRetryBuildBtn" onclick="meterIccRetryBuild()" style="display:none">Rebuild Last Run</button>
        <button type="button" class="btn btn-sm btn-danger" id="meterIccStopBtn" onclick="meterIccStop()" style="display:none">Stop</button>
@@ -274,9 +274,9 @@
    </div>
   </div>
 
-  <div id="meterIccValidationModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10020;align-items:center;justify-content:center;padding:18px;box-sizing:border-box">
-   <div style="width:min(760px,100%);max-height:90vh;overflow:auto;background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:18px;box-sizing:border-box">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px">
+  <div id="meterIccValidationModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10020;align-items:center;justify-content:center;padding:20px;box-sizing:border-box">
+   <div style="width:min(760px,100%);max-height:90vh;overflow:auto;background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:20px;box-sizing:border-box">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px">
      <div>
       <div style="font-size:var(--fs-lg);font-weight:700;color:var(--text)">Profile Check</div>
       <div id="meterIccValidationFile" class="meter-icc-note" style="margin-top:4px"></div>
@@ -299,20 +299,20 @@
     <div id="meterIccValidationStructure" class="meter-icc-note" style="margin-bottom:12px"></div>
     <div id="meterIccValidationCharacterization" class="meter-icc-note" style="margin-bottom:12px"></div>
     <div id="meterIccValidationDistribution" class="meter-icc-note" style="margin-bottom:12px"></div>
-    <div id="meterIccValidationScale" class="meter-icc-note" style="margin-bottom:12px;padding:9px;border:1px solid var(--border);border-radius:6px"></div>
-    <div id="meterIccValidationMhc2" class="meter-icc-note" style="display:none;margin-bottom:12px;padding:9px;border:1px solid var(--success);border-radius:6px;color:var(--success)"></div>
-    <div style="font-size:var(--fs-xs);font-weight:700;color:var(--text);margin-bottom:7px">Largest profile-fit errors</div>
+    <div id="meterIccValidationScale" class="meter-icc-note" style="margin-bottom:12px;padding:8px;border:1px solid var(--border);border-radius:6px"></div>
+    <div id="meterIccValidationMhc2" class="meter-icc-note" style="display:none;margin-bottom:12px;padding:8px;border:1px solid var(--success);border-radius:6px;color:var(--success)"></div>
+    <div style="font-size:var(--fs-xs);font-weight:700;color:var(--text);margin-bottom:8px">Largest profile-fit errors</div>
     <div style="overflow-x:auto">
-     <table style="width:100%;border-collapse:collapse;font-size:var(--fs-xs);color:var(--text2)"><thead><tr><th style="text-align:left;padding:6px;border-bottom:1px solid var(--border)">Patch</th><th style="text-align:left;padding:6px;border-bottom:1px solid var(--border)">RGB %</th><th style="text-align:right;padding:6px;border-bottom:1px solid var(--border)">ΔE00</th></tr></thead><tbody id="meterIccValidationWorst"></tbody></table>
+     <table style="width:100%;border-collapse:collapse;font-size:var(--fs-xs);color:var(--text2)"><thead><tr><th style="text-align:left;padding:8px;border-bottom:1px solid var(--border)">Patch</th><th style="text-align:left;padding:8px;border-bottom:1px solid var(--border)">RGB %</th><th style="text-align:right;padding:8px;border-bottom:1px solid var(--border)">ΔE00</th></tr></thead><tbody id="meterIccValidationWorst"></tbody></table>
     </div>
-    <div id="meterIccValidationNote" class="meter-icc-note" style="margin-top:12px;padding:9px;border:1px solid var(--border);border-radius:6px"></div>
+    <div id="meterIccValidationNote" class="meter-icc-note" style="margin-top:12px;padding:8px;border:1px solid var(--border);border-radius:6px"></div>
    </div>
   </div>
 
-  <div id="meterIccReuseModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10021;align-items:center;justify-content:center;padding:18px;box-sizing:border-box">
-   <div style="width:min(560px,100%);background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:18px;box-sizing:border-box">
+  <div id="meterIccReuseModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10021;align-items:center;justify-content:center;padding:20px;box-sizing:border-box">
+   <div style="width:min(560px,100%);background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:20px;box-sizing:border-box">
     <div style="font-size:var(--fs-lg);font-weight:700;color:var(--text);margin-bottom:8px">Reuse Previous Test Patch Read Results?</div>
-    <div id="meterIccReuseMessage" class="meter-icc-note" style="line-height:1.55;margin-bottom:14px"></div>
+    <div id="meterIccReuseMessage" class="meter-icc-note" style="line-height:1.55;margin-bottom:16px"></div>
     <div class="btn-row btn-row-end" style="margin:0">
      <button type="button" class="btn btn-sm btn-secondary" onclick="meterIccResolveReuseChoice('cancel')">Cancel</button>
      <button type="button" class="btn btn-sm btn-secondary" onclick="meterIccResolveReuseChoice('fresh')">Start All New Test Patch Reads</button>
@@ -321,12 +321,12 @@
    </div>
   </div>
 
-  <div id="meterIccFineTuneModeModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10023;align-items:center;justify-content:center;padding:18px;box-sizing:border-box">
-   <div style="width:min(560px,100%);background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:18px;box-sizing:border-box">
+  <div id="meterIccFineTuneModeModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10023;align-items:center;justify-content:center;padding:20px;box-sizing:border-box">
+   <div style="width:min(560px,100%);background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:20px;box-sizing:border-box">
     <div style="font-size:var(--fs-lg);font-weight:700;color:var(--text);margin-bottom:8px">Fine-tune mode</div>
-    <div id="meterIccFineTuneModeFile" class="meter-icc-note" style="margin-bottom:10px"></div>
-    <div id="meterIccFineTuneModeMessage" class="meter-icc-note" style="line-height:1.55;margin-bottom:14px">Choose how to refine this Windows HDR cLUT profile.</div>
-    <div id="meterIccFineTuneModeClosedLoopReason" class="meter-icc-note" style="line-height:1.55;margin-bottom:14px;display:none"></div>
+    <div id="meterIccFineTuneModeFile" class="meter-icc-note" style="margin-bottom:12px"></div>
+    <div id="meterIccFineTuneModeMessage" class="meter-icc-note" style="line-height:1.55;margin-bottom:16px">Choose how to refine this Windows HDR cLUT profile.</div>
+    <div id="meterIccFineTuneModeClosedLoopReason" class="meter-icc-note" style="line-height:1.55;margin-bottom:16px;display:none"></div>
     <div class="btn-row btn-row-end" style="margin:0">
      <button type="button" class="btn btn-sm btn-secondary" onclick="meterIccResolveFineTuneMode('cancel')">Cancel</button>
      <button type="button" class="btn btn-sm btn-secondary" id="meterIccFineTuneModeGreyBtn" onclick="meterIccResolveFineTuneMode('grey-color')">Grey and colour loop</button>
@@ -335,8 +335,8 @@
    </div>
   </div>
 
-  <div id="meterIccFineTuneModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10024;align-items:center;justify-content:center;padding:18px;box-sizing:border-box">
-   <div style="width:min(620px,100%);max-height:90vh;overflow:auto;background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:18px;box-sizing:border-box">
+  <div id="meterIccFineTuneModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10024;align-items:center;justify-content:center;padding:20px;box-sizing:border-box">
+   <div style="width:min(620px,100%);max-height:90vh;overflow:auto;background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:20px;box-sizing:border-box">
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px">
      <div>
       <div style="font-size:var(--fs-lg);font-weight:700;color:var(--text)">Fine-tune Progress</div>
@@ -347,16 +347,16 @@
       <button type="button" class="btn btn-sm btn-secondary" onclick="meterIccFineTuneProgressHide()" title="Hide this window — the fine-tune session keeps running and the Fine tune button keeps showing its progress">Hide</button>
      </div>
     </div>
-    <div id="meterIccFineTuneFile" class="meter-icc-note" style="margin-bottom:10px"></div>
+    <div id="meterIccFineTuneFile" class="meter-icc-note" style="margin-bottom:12px"></div>
     <div id="meterIccFineTuneSteps"></div>
-    <div id="meterIccFineTuneHistory" class="meter-icc-note" style="margin-top:10px"></div>
+    <div id="meterIccFineTuneHistory" class="meter-icc-note" style="margin-top:12px"></div>
    </div>
   </div>
 
-  <div id="meterIccCubeModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10022;align-items:center;justify-content:center;padding:18px;box-sizing:border-box">
-   <div style="width:min(560px,100%);background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:18px;box-sizing:border-box">
+  <div id="meterIccCubeModal" class="pg-modal-in" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10022;align-items:center;justify-content:center;padding:20px;box-sizing:border-box">
+   <div style="width:min(560px,100%);background:var(--surface-modal);border:1px solid var(--border);border-radius:10px;padding:20px;box-sizing:border-box">
     <div style="font-size:var(--fs-lg);font-weight:700;color:var(--text);margin-bottom:8px">3D LUT Created</div>
-    <div id="meterIccCubeSummary" class="meter-icc-note" style="line-height:1.55;margin-bottom:14px"></div>
+    <div id="meterIccCubeSummary" class="meter-icc-note" style="line-height:1.55;margin-bottom:16px"></div>
     <div class="btn-row btn-row-end" style="margin:0">
      <button type="button" class="btn btn-sm btn-secondary" onclick="meterIccCloseCubeModal()">Close</button>
      <button type="button" class="btn btn-sm btn-secondary" onclick="meterIccCubeOpenWorkspace()" title="Open LUT Tools and load this LUT in the 3D cube viewer">View in 3D LUT Workspace</button>

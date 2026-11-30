@@ -127,13 +127,13 @@ Without a display, the renderer waits instead of failing. The UI says so in a ba
 
 ### 🖥️ A reworked Web UI
 
-**13 themes**, ten dark and three light, and workspace navigation. Every theme has the same look and differs only in its colours: Output laid out as a dashboard, the settings as tiles with an icon, each with a line for what the generator actually sends, the HDR metadata on its ST 2084 curve, and the Signal Self-Test as a ring with one segment per mode.
+**14 themes**, eleven dark and three light, and workspace navigation. Every theme has the same look and differs in its colours (Nachhall, a port of a T3 Code theme, also keeps that theme's grey glass and red gradient button): Output laid out as a dashboard, the settings as tiles with an icon, each with a line for what the generator actually sends, the HDR metadata on its ST 2084 curve, and the Signal Self-Test as a ring with one segment per mode.
 
 <details>
 <summary>More detail</summary>
 
 - One accent colour is kept for the signal (the port in use, a value not applied yet, the action that sends it).
-- The default, **Glow**, is warm near-black with an orange accent; the others (dark, light, OLED, Natrium, the lime Volt …) bring their own ground and accent.
+- The default, **Glow**, is warm near-black with an orange accent; the others (dark, light, OLED, Natrium, the lime Volt, the red Nachhall …) bring their own ground and accent.
 - The typefaces are served by the Pi itself, so the page looks the same without internet.
 - Only sending patterns (for example from Calman or HCFR)?
 - Hide the Measure workspaces with one switch in Settings.
@@ -360,7 +360,7 @@ New in rampecho: **8-bit SDR picture**, H.264 via V4L2 hardware decode and zero-
 
 **WebUI themes**<br/>
 Original: dark / light / system<br/>
-rampecho: **13 themes** (10 dark, 3 light) in one look with a dashboard layout for Output, each in its own colours: Glow (the default), Natrium dark & light, Volt, Scope, Ultraviolet …
+rampecho: **14 themes** (11 dark, 3 light) in one look with a dashboard layout for Output, each in its own colours: Glow (the default), Natrium dark & light, Volt, Scope, Ultraviolet, Nachhall …
 
 **WebUI look**<br/>
 New in rampecho: signal settings as keys with their name inside, each with its read-back line, own typeface served by the Pi (works offline); a select's menu opens above or below its key, never over its name
@@ -418,7 +418,7 @@ rampecho: **off by default** (Settings → Network Access); patterns and signal 
 </p>
 
 <p align="center">
-  <img src="screenshots/webui-system.png" alt="System workspace: Device Info with CPU, memory and temperature meters and tiles for board, hostname, resolution, uptime, RAM and network, plus the GPU Memory and Scaling Type selects, and Software Update below" width="900"/><br/>
+  <img src="screenshots/webui-system.png" alt="System workspace: Device Info with CPU, memory and temperature meters and tiles for board, hostname, resolution, uptime, RAM and network, plus the GPU Memory and Scaling Type selects, and Software Update below; the badge on System in the navigation says an update is available" width="900"/><br/>
   <sub>System: CPU, memory and temperature at a glance, the device facts, GPU memory and CPU Scaling Type set right in their tiles, and the OTA update</sub>
 </p>
 
@@ -496,7 +496,7 @@ From then on the Pi follows this fork's releases. The update source is `usr/shar
 
 ### ⬆️ Updating
 
-- **Web UI:** **System → Software Update → Check for Updates → Install Update.** The dialog shows the release notes and download progress, then restarts the service. The release dropdown also lets you reinstall the current release or roll back to an earlier one, as long as that release carries a signature (the updater refuses unsigned ones). Coming from 2.13.51 or older, install 2.13.52 first: only from there does the updater offer 3.0.
+- **Web UI:** **System → Software Update → Check for Updates → Install Update.** The page checks on its own after it opens; when a newer release is out, a badge on **System** in the navigation says so. The dialog shows the release notes and download progress, then restarts the service. The release dropdown also lets you reinstall the current release or roll back to an earlier one, as long as that release carries a signature (the updater refuses unsigned ones). Coming from 2.13.51 or older, install 2.13.52 first: only from there does the updater offer 3.0.
 - **SSH** (`root` / `PGenerator!!$`):
 
   ```bash
@@ -636,7 +636,7 @@ Active signal, the infoframe decoder (AVI, DRM and SPD), the measured HDMI link 
 
 **Settings**
 
-Layout, zoom, **13 themes** in a Dark and a Light group (Glow is the default), Show/Hide for the Measure workspaces, settings backup and restore, and **Network Access** (whether software on ports 85 and 2100 may send device commands such as boot configuration, network or reboot; off by default)
+Layout, zoom, **14 themes** in a Dark and a Light group (Glow is the default), Show/Hide for the Measure workspaces, settings backup and restore, and **Network Access** (whether software on ports 85 and 2100 may send device commands such as boot configuration, network or reboot; off by default)
 
 **Don't need the meter tools?** Settings → UI Settings → **Measure Workspaces → Hide** removes Calibration, Meter Profiler, 3D LUT and Display Profiler from the navigation, along with the meter status in the header. Saved measurements, profiles and LUTs are kept, and **Show** brings everything back. The choice is stored per browser.
 
@@ -770,6 +770,8 @@ The header shows the connection, HDMI display, calibration software, meter and t
 - **Patch controls:** settle delay, patch size, APL windows, refresh-rate override, OLED pattern insertion, i1D3 AIO disable.
 - **Low Light Averaging:** in series, Read Once and AutoCal, a patch below a chosen target Y is read 2 to 5 times and the reads are averaged in linear XYZ. The greyscale chart tooltip shows the number of reads and their spread. Continuous and ICC profiling read once.
 - **Charts:** luminance, CCT, chromaticity, RGB balance, luminance tracking, CIELUV and CIEDE2000 ΔE. The greyscale ΔE average and maximum leave out the 0% step, as HCFR does; its bar and report row stay.
+- **Chart zoom:** drag a box inside a greyscale chart's plot, or scroll on a chart's Y axis; **Reset zoom** at the chart's top (or a double-click on the plot) shows the whole chart again.
+- **Simulated Meter:** without a USB meter, choose **Simulated Meter** in the Meter field to try the workflow with synthetic readings. A note under the field says they are not a measurement of the display; choosing **No meter connected** switches it off.
 - **Supported meters:** Calibrite/X-Rite i1Display Pro Plus, i1 Pro, i1 Display Pro / ColorMunki Display, Datacolor Spyder 5 / SpyderX, ColorVision Spyder, Sequel Chroma 5.
 - **Runtime:** bundled ArgyllCMS `spotread` 3.5.0 (armhf) at `/usr/bin/spotread`, with `spotread_wrapper.sh`, `spotread_measure.py`, `meter_session.sh` and `meter_series.sh`. Plain Linux USB/HID plus bundled udev rules; no proprietary drivers.
 - **CCSS:** a bundled library in `/usr/share/PGenerator/ccss/`, display-type presets, and `.ccss` or spectral `.csv` uploads (stored in `ccss/custom/`). Import and `/api/ccss/validate` check the ArgyllCMS 3.5.0 file structure and spectral data before use; refusals name the field and value. CCSS files are limited to 1 MiB and 633 format fields. PGenerator additionally requires at least three spectral bands and three distinct nonzero spectra as admission policies. Distinctness is not a rank or linear-independence check. NUL bytes are allowed only as trailing zero padding outside an unfinished comment. Negative spectral samples remain valid. Legacy profiles are validated before and after optional keyword normalization, which must preserve all parsed header values; if normalization or saving fails, the valid original remains usable. Format/data blocks remain byte-identical, including files using lone-CR logical lines. Concurrent repair preserves a newer successful upload and cannot recreate a successfully deleted profile. File checks do not compute or certify the meter's correction matrix; even finite input values can overflow its numerical computation.
