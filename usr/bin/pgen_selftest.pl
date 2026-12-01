@@ -305,56 +305,19 @@ sub infoframes {
  return { bytes=>\@b, drm=>($drm ne "" ? 1 : 0), count=>scalar(() = $dmesg=~/AVI IF:/g), unread=>$unread };
 }
 
-# DOVI_OUTPUT_METADATA connector blob on the connected HDMI connector,
-# via modetest (atomic cap first, then legacy fallback).
-sub dovi_connector_blob {
- for my $flags ("-a","") {
-  my $out=`timeout 5 modetest -M vc4 $flags -c 2>/dev/null`;
-  next if($? || !defined($out) || $out eq "");
-  my $blob=PGSelfTestCheck::dovi_blob_from_modetest($out);
-  return $blob if(defined($blob));
- }
- return undef;
-}
-
-# The vendor infoframe on the wire (pgen_hdmi_packet reads the packet RAM,
-# as root through PGenerator_cmd.pl). On the Bookworm kernel (Pi 4 and Pi 5:
-# by choice the same path on both, the helper reads no /dev/mem packet RAM
-# there and refuses slot 1), and on a Pi 5 whatever the OS, verify slot 1
-# from the hardware packet gate
-# (HDMI_RAM_PACKET_CONFIG bit 16 + bit 1) and, when active, the connected
-# HDMI connector's DOVI_OUTPUT_METADATA blob. $want_dv is the kind the
-# scenario expects ("none" outside Dolby Vision).
+# The vendor infoframe on the wire: the bytes the HDMI block sends, read from
+# its packet RAM (pgen_hdmi_packet, as root through PGenerator_cmd.pl) on the
+# Pi 4 and the Pi 5, on BiasiLinux and on the Bookworm image alike. Kernel
+# state (the DOVI_OUTPUT_METADATA connector blob, the slot gate) proves
+# nothing about the cable and is never read here: when the packet RAM cannot
+# be read the answer is "unreadable" (not verified), never a pass.
 sub vendor_infoframe {
- my ($reg,$want_dv)=@_;
- # pgen_hdmi_packet maps no debugfs file to slot 1 on the Bookworm kernel
- # and refuses it there: go straight to the gate and the connector blob.
- if(ref($reg) eq "HASH" && &kms_debugfs_readback()) {
-  my $pkt=$reg->{HDMI_RAM_PACKET_CONFIG};
-  my $slot1_on=(defined($pkt) && ($pkt & 0x10000) && ($pkt & 0x02)) ? 1 : 0;
-  return PGSelfTestCheck::pi5_vendor_from_state($pkt,"") if(!$slot1_on);
-  my $blob=&dovi_connector_blob();
-  if(($want_dv // "none") eq "none") {
-   # Slot 1 must be off: the enabled gate alone is the failure, the blob
-   # only names what is sent.
-   my $v=PGSelfTestCheck::pi5_vendor_from_state($pkt,$blob);
-   return ($v->{kind} eq "unreadable") ? { kind=>"other", label=>"vendor infoframe (slot 1 on; ".$v->{label}.")" } : $v;
-  }
-  if(!defined($blob) || $blob eq "") {
-   # modetest prints the same bare "value:" for an unattached blob and a
-   # failed blob lookup (libdrm tests/modetest dump_blob): read once more.
-   sleep(0.3);
-   $blob=&dovi_connector_blob();
-  }
-  # Still empty: a failure, not "not verified". Without the blob the DV
-  # kernel leaves slot 1 as it was (drm_vc4.patch,
-  # vc4_hdmi_set_dovi_vendor_infoframe returns early), and an unverified
-  # mode would let the run end "passed".
-  return PGSelfTestCheck::pi5_vendor_from_state($pkt,$blob);
- }
  my $line=&sudo_cmd("HDMI_PACKET",1);
- return { kind=>"unreadable", label=>"packet RAM not readable" }
-  if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m);
+ return { kind=>"unreadable", label=>"slot 1 gate (HDMI_RAM_PACKET_CONFIG) not readable" } if($line=~/^slot=1 enabled=\?/m);
+ if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m) {
+  my ($why)=$line=~/^ERR packet RAM not readable: (.*?)\s*$/m;
+  return { kind=>"unreadable", label=>"packet RAM not readable".(defined($why) && $why ne "" ? ": $why" : "") };
+ }
  my ($on,$type,$ver,$len,@b)=($1,hex($2),hex($3),hex($4),map { hex($_) } split(/:/,$5));
  return { kind=>"none", label=>"none" } if($on ne "1");
  my $label=sprintf("infoframe type 0x%02x",$type);
@@ -382,7 +345,7 @@ sub vendor_infoframe {
   return { kind=>"other", label=>sprintf("Dolby VSIF without the low-latency DV signal (PB4 0x%02x)",$b[4]) };
  }
  return { kind=>"Standard DV VSIF", label=>"Standard DV VSIF", %bytes } if($oui eq "00:0c:03" && $len == 0x18);
- return { kind=>"other", label=>"vendor infoframe, OUI $oui, length ".sprintf("0x%02x",$len) };
+ return { kind=>"other", label=>"vendor infoframe, OUI $oui, length ".sprintf("0x%02x",$len), oui=>$oui };
 }
 
 # 1 when the running vc4.ko can send the DV VSIF forms a dv_vsif_form
@@ -416,11 +379,10 @@ sub dv_vsif_form_check {
  return if(($sc->{config}{signal_mode} || "") ne "dv");
  my $transport=(($sc->{config}{dv_transport} || "") eq "standard") ? "standard" : "lldv";
  my $want_kind=($transport eq "standard") ? "Standard DV VSIF" : "Dolby VSIF";
- return if(($vsif->{kind} || "") ne $want_kind || (!defined($vsif->{pb4}) && !$vsif->{pi5_blob}));
- my $has_wire_bytes=defined($vsif->{pb4}) ? 1 : 0;
- my $got=$has_wire_bytes ? PGSelfTestCheck::dv_vsif_describe($vsif) : "";
+ return if(($vsif->{kind} || "") ne $want_kind || !defined($vsif->{pb4}));
+ my $got=PGSelfTestCheck::dv_vsif_describe($vsif);
  if(ref($conf) ne "HASH" || !%$conf) {
-  add_check($entry,"Dolby Vision VSIF form","form from the conf","not verified (conf not readable)".($got ne "" ? ", read $got" : ""),0,1);
+  add_check($entry,"Dolby Vision VSIF form","form from the conf","not verified (conf not readable), read $got",0,1);
   $entry->{unverified}=1;
   return;
  }
@@ -434,15 +396,6 @@ sub dv_vsif_form_check {
  my ($cf,$cb)=(defined($conf->{dv_vsif_form}) ? "$conf->{dv_vsif_form}" : "",defined($conf->{dv_ll_bt2020}) ? "$conf->{dv_ll_bt2020}" : "");
  add_check($entry,"Dolby Vision VSIF override",$name->($form,$bt2020),$name->($cf,$cb),($cf eq $form && $cb eq $bt2020));
  my $want=PGSelfTestCheck::dv_vsif_expect($transport,$conf->{dv_vsif_form},$conf->{dv_ll_bt2020},1);
- if(!$has_wire_bytes) {
-  # Pi 5 connector blob + slot 1 gate prove DV signalling is active for the
-  # requested transport, but the packed wire bytes (checksum, length, PB4..27)
-  # are not read from packet RAM: keep the wire-form check honestly unverified.
-  add_check($entry,"Dolby Vision VSIF form",$want->{form}.": ".PGSelfTestCheck::dv_vsif_describe($want).", PB6 and up 0",
-            "not verified (packet RAM not readable; connector blob + slot 1 gate active)",0,1);
-  $entry->{unverified}=1;
-  return;
- }
  my $needs_patch=(($want->{form} // "") !~ /kernel/) ? 1 : 0;
  if($needs_patch && !defined $module_forms) {
   add_check($entry,"Dolby Vision VSIF form","form from the conf","not verified (vc4 module version not readable), read $got",0,1);
@@ -484,22 +437,23 @@ sub infoframe_checks {
   # Unread: the caller has reported it as not verified.
   add_check($entry,"AVI infoframe","in the kernel log","not found",0) if(!$log_unread);
  } else {
-  add_check($entry,"AVI checksum","valid",$avi->{checksum_ok} ? "valid" : "invalid",$avi->{checksum_ok});
+  my $tag=(($entry->{link}{avi_source} // "") eq "debugfs") ? " (from the kernel's debugfs, not the packet RAM)" : "";
+  add_check($entry,"AVI checksum$tag","valid",$avi->{checksum_ok} ? "valid" : "invalid",$avi->{checksum_ok});
   if(!%$conf) {
-   add_check($entry,"AVI colorimetry","per the settings","not verified (settings unreadable)",0,1);
+   add_check($entry,"AVI colorimetry$tag","per the settings","not verified (settings unreadable)",0,1);
    $entry->{unverified}=1;
   } else {
    my $want=PGSelfTestCheck::avi_colorimetry_expect($mode,$format,$conf->{colorimetry},$sc->{config}{dv_transport});
-   add_check($entry,"AVI colorimetry",PGSelfTestCheck::colorimetry_name(@$want),PGSelfTestCheck::colorimetry_name($avi->{C},$avi->{EC}),
+   add_check($entry,"AVI colorimetry$tag",PGSelfTestCheck::colorimetry_name(@$want),PGSelfTestCheck::colorimetry_name($avi->{C},$avi->{EC}),
              $avi->{C} == $want->[0] && ($want->[0] != 3 || $avi->{EC} == $want->[1]));
   }
   my $crtc=PGSelfTestCheck::crtc_mode_from_state($state_text);
   if(!$crtc) {
-   add_check($entry,"AVI VIC","the mode's VIC","not verified (scanned-out mode unreadable), sent VIC $avi->{VIC}",0,1);
+   add_check($entry,"AVI VIC$tag","the mode's VIC","not verified (scanned-out mode unreadable), sent VIC $avi->{VIC}",0,1);
    $entry->{unverified}=1;
   } else {
    my ($ok,$info,$expect)=PGSelfTestCheck::vic_verdict($avi->{VIC},PGSelfTestCheck::cea_vic_for_mode($crtc));
-   add_check($entry,"AVI VIC","$expect ($crtc->{name}, $crtc->{vrefresh} Hz)","VIC $avi->{VIC}",$ok,$info);
+   add_check($entry,"AVI VIC$tag","$expect ($crtc->{name}, $crtc->{vrefresh} Hz)","VIC $avi->{VIC}",$ok,$info);
   }
  }
  return if(!$sc->{drm});
@@ -560,11 +514,13 @@ sub board_is_pi5 {
  return ($model=~/Raspberry Pi 5|Compute Module 5|BCM2712/i) ? 1 : 0;
 }
 
-# Whether the infoframes are read back through the kernel's debugfs (AVI, DRM)
-# and the slot 1 gate plus the connector's DOVI blob (vendor infoframe), not
-# the kernel log and /dev/mem packet RAM. A kernel fact: the Bookworm image's
-# 6.x kernel on a Pi 4 or Pi 5 (os-release), or a Pi 5 on any OS. BiasiLinux's
-# patched 5.10 module logs "AVI IF:" lines and the Pi 4 packet RAM is read.
+# Whether the AVI infoframe is not taken from the kernel log: the Bookworm
+# image's 6.x kernel on a Pi 4 or Pi 5 (os-release), or a Pi 5 on any OS,
+# log no "AVI IF:" lines, so the AVI is read with HDMI_PACKET 2 (the packet
+# RAM; the kernel's debugfs infoframes/avi only when the packet RAM cannot
+# be read; the line's source= says which). BiasiLinux's patched 5.10 module logs
+# "AVI IF:" lines. The vendor and DRM infoframes are read from the packet RAM
+# on every board and OS, whatever this returns.
 sub kms_debugfs_readback {
  return (&board_is_pi5() || PGSignalCheck::os_is_bookworm()) ? 1 : 0;
 }
@@ -826,22 +782,45 @@ for(my $n=0;$n<@scenarios;$n++) {
  # The AVI comes from the kernel log, where the Pi 4's patched vc4 writes
  # it at every mode set: there a readable log without a single AVI line
  # is a module that lost the patch, and the AVI checks fail. The Bookworm
- # kernel's vc4 (Pi 4 and Pi 5) does not log them, so read its debugfs
- # infoframes/avi via HDMI_PACKET
- # slot 2; only when neither source yields an AVI is it marked not verified.
+ # kernel's vc4 (Pi 4 and Pi 5) does not log them, so read HDMI_PACKET
+ # slot 2: the packet RAM frame as sent, an invalid one included (a
+ # failure); the kernel's debugfs infoframes/avi only when the packet RAM
+ # cannot be read (kernel state, the same evidence class as the log;
+ # recorded in link.avi_source and named in every AVI check label). Only
+ # when neither source yields an AVI is it marked not verified.
+ # $avi_from_debugfs: the AVI (or its slot being off) came from HDMI_PACKET 2
+ # rather than the kernel log, whichever of the two sources answered.
+ # $avi_bad: slot 2 is on but holds no AVI the checks can read (another
+ # type, too short): what is sent is no valid AVI, a failure. $avi_why: why
+ # slot 2 could not be judged at all (not verified).
  my $avi_from_debugfs=0;
  my $avi_slot_off=0;
+ my $avi_source="";
+ my $avi_bad="";
+ my $avi_why="";
  if(!@avi && !$if->{count} && &kms_debugfs_readback()) {
-  my $pkt2=&sudo_cmd("HDMI_PACKET",2);
+  my $pkt2=&sudo_cmd("HDMI_PACKET",2) // "";
   my $p=PGSelfTestCheck::packet_fields($pkt2,2);
+  my ($src2)=$pkt2=~/^slot=2 .*? source=([a-z-]+)/m;
   if($p && $p->{enabled} eq "0") {
    $avi_slot_off=1;
    $avi_from_debugfs=1;
+   $avi_source=$p->{source} // "";
   } elsif($p && $p->{enabled} eq "1" && $p->{type} == 0x82 && defined($p->{pb0}) && ref($p->{pb}) eq "ARRAY" && @{$p->{pb}} >= 5) {
    @avi=($p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}});
    $avi_from_debugfs=1;
+   $avi_source=$p->{source} // "";
+  } elsif($pkt2=~/^slot=2 enabled=1 type=([0-9a-f]{2}) version=[0-9a-f]{2} length=([0-9a-f]{2})/m) {
+   $avi_bad=sprintf("slot 2 on, holding type 0x%s length 0x%s: no AVI infoframe",$1,$2);
+   $avi_from_debugfs=1;
+   $avi_source=$src2 // "";
+  } elsif($pkt2=~/^slot=2 enabled=\?/m) {
+   $avi_why="slot 2 gate (HDMI_RAM_PACKET_CONFIG) not readable";
+  } elsif($pkt2=~/^ERR packet RAM not readable: (.*?)\s*$/m) {
+   $avi_why="packet RAM not readable: $1";
   }
  }
+ my $avi_tag=($avi_source eq "debugfs") ? " (from the kernel's debugfs, not the packet RAM)" : "";
  my $avi_not_logged=(!$if->{unread} && !$if->{count} && !$avi_from_debugfs && &kms_debugfs_readback()) ? 1 : 0;
  my $avi_unread=(($if->{unread} && !$avi_from_debugfs) || $avi_not_logged) ? 1 : 0;
  my %fmt_name=(0=>"RGB",1=>"YCbCr 4:2:2",2=>"YCbCr 4:4:4");
@@ -849,6 +828,7 @@ for(my $n=0;$n<@scenarios;$n++) {
  my $avi_q=@avi > 6 ? (($avi[6]>>2)&3) : -1;
  $entry->{link}={ bpc=>$bpc, format=>$format, csc=>(!defined($csc) ? "unread" : $csc_unity ? "unity" : "range"), prop=>$prop,
                   avi=>join(" ",map { sprintf("%02x",$_) } @avi[0..($#avi < 7 ? $#avi : 7)]), drm=>$if->{drm}, width=>$w, height=>$h };
+ $entry->{link}{avi_source}=$avi_source if($avi_source ne "");
  $entry->{link}{readback}=$fb_unreadable if($fb_unreadable ne "");
  # Recorded, not judged: the plane scanned out at the switch (link.fb is the
  # last window's), and the depth the renderer asked the kernel for next to
@@ -859,24 +839,26 @@ for(my $n=0;$n<@scenarios;$n++) {
  $entry->{link}{kms}=$kms if($kms && grep { $_ ne "connector" } keys %$kms);
 
  if($avi_slot_off) {
-  add_check($entry,"AVI infoframe",$format,"not sent (slot 2 off)",0);
+  add_check($entry,"AVI infoframe$avi_tag",$format,"not sent (slot 2 off)",0);
+ } elsif($avi_bad ne "") {
+  add_check($entry,"AVI infoframe$avi_tag",$format,$avi_bad,0);
  } elsif($if->{unread} && !$avi_from_debugfs) {
   add_check($entry,"AVI infoframe",$format,"not verified (kernel log not readable)",0,1);
   $entry->{unverified}=1;
  } elsif($avi_not_logged) {
-  add_check($entry,"AVI infoframe",$format,"not verified (no AVI infoframe in the kernel log: the Bookworm kernel's vc4 module does not log them)",0,1);
+  add_check($entry,"AVI infoframe",$format,"not verified (no AVI infoframe in the kernel log: the Bookworm kernel's vc4 module does not log them; slot 2: ".($avi_why ne "" ? $avi_why : "not read from the packet RAM or the kernel's debugfs").")",0,1);
   $entry->{unverified}=1;
  } else {
-  add_check($entry,"AVI colour format",$format,$avi_format || "none",$avi_format eq $format);
+  add_check($entry,"AVI colour format$avi_tag",$format,$avi_format || "none",$avi_format eq $format);
  }
- if(!$avi_unread && !$avi_slot_off && $format eq "RGB") {
+ if(!$avi_unread && !$avi_slot_off && $avi_bad eq "" && $format eq "RGB") {
   my $want_q=(($sc->{range} || "") eq "FULL") ? 2 : 1;
-  add_check($entry,"AVI quantisation",$want_q == 2 ? "Full" : "Limited",$avi_q == 2 ? "Full" : $avi_q == 1 ? "Limited" : "Default",$avi_q == $want_q);
- } elsif(!$avi_unread && !$avi_slot_off && $format=~/^YCbCr/ && @avi > 8) {
+  add_check($entry,"AVI quantisation$avi_tag",$want_q == 2 ? "Full" : "Limited",$avi_q == 2 ? "Full" : $avi_q == 1 ? "Limited" : "Default",$avi_q == $want_q);
+ } elsif(!$avi_unread && !$avi_slot_off && $avi_bad eq "" && $format=~/^YCbCr/ && @avi > 8) {
   # YQ (PB5 bits 7..6): 0 Limited, 1 Full
   my $want_yq=(($sc->{range} || "") eq "FULL") ? 1 : 0;
   my $avi_yq=($avi[8]>>6)&3;
-  add_check($entry,"AVI YCC quantisation",$want_yq ? "Full" : "Limited",$avi_yq == 1 ? "Full" : $avi_yq == 0 ? "Limited" : "Reserved",$avi_yq == $want_yq);
+  add_check($entry,"AVI YCC quantisation$avi_tag",$want_yq ? "Full" : "Limited",$avi_yq == 1 ? "Full" : $avi_yq == 0 ? "Limited" : "Reserved",$avi_yq == $want_yq);
  }
  if($format ne "YCbCr 4:2:2") {
   my $want_bpc=$sc->{depth} > 10 ? 10 : $sc->{depth};
@@ -889,8 +871,9 @@ for(my $n=0;$n<@scenarios;$n++) {
  }
  # HDR metadata from the packet gate (bit 7), so a frame left over from an
  # earlier HDR mode cannot pass SDR; the kernel log when the register is
- # unreadable. On Pi 5 (no DRM IF: in dmesg), reading AVI via debugfs does
- # not supply DRM infoframe logs either.
+ # unreadable. A kernel without "DRM IF:" log lines (Bookworm, Pi 5) gives
+ # no fallback there: without the register the check is not verified. The
+ # DRM frame's bytes (HDR metadata fields) always come from packet RAM slot 7.
  my $pkt=$reg{"HDMI_RAM_PACKET_CONFIG"};
  my $drm_on=defined($pkt) ? (($pkt & 0x80) ? 1 : 0) : $if->{drm};
  my $drm_log_unread=($avi_unread || $avi_from_debugfs) ? 1 : 0;
@@ -910,25 +893,32 @@ for(my $n=0;$n<@scenarios;$n++) {
  # the Dolby VSIF without Low_Latency (PB4 0x02). Outside DV neither may
  # be sent.
  my $want_dv=(($sc->{config}{signal_mode} || "") eq "dv") ? ((($sc->{config}{dv_transport} || "") eq "standard") ? "Standard DV VSIF" : "Dolby VSIF") : "none";
- my $vsif=&vendor_infoframe(\%reg,$want_dv);
+ my $vsif=&vendor_infoframe();
  my $dv_kind=$vsif->{kind};
- if($dv_kind eq "unreadable") {
-  # No packet data: neither DV on nor DV off is proven.
-  add_check($entry,"Dolby Vision signalling",$want_dv,"not verified (".$vsif->{label}.")",0,1);
-  $entry->{unverified}=1;
- } else {
-  add_check($entry,"Dolby Vision signalling",$want_dv,$vsif->{label},$dv_kind eq $want_dv);
- }
-
  # The conf after the switch holds the values the renderer was given: the
  # DV VSIF form, the AVI colorimetry and VIC, the DRM metadata fields; its
  # colorimetry also names the matrix the Y'CbCr colour windows are
  # expected with.
  my ($ccode,$conf)=&http_json("GET","/api/config");
  $conf={} if($ccode != 200 || ref($conf) ne "HASH");
+ if($dv_kind eq "unreadable") {
+  # No packet data: neither DV on nor DV off is proven.
+  add_check($entry,"Dolby Vision signalling",$want_dv,"not verified (".$vsif->{label}.")",0,1);
+  $entry->{unverified}=1;
+ } else {
+  my $got_dv=$vsif->{label};
+  # LLDV with the HDMI 1.4b OUI while the conf holds dv_vsif_h14b=1 (as a
+  # number, as the renderer reads it with atof): the
+  # Bookworm renderer's opt-in override, not the reference (PGenerator 1.6
+  # sends the Dolby VSIF in LLDV). It fails, and the row names the override;
+  # without the key the bytes are described as read.
+  $got_dv="HDMI 1.4b VSIF in Low-Latency DV (the dv_vsif_h14b=1 override; PGenerator 1.6 sends the Dolby VSIF)"
+   if($want_dv eq "Dolby VSIF" && ($vsif->{oui} // "") eq "00:0c:03" && ($conf->{dv_vsif_h14b} // "")=~/^\s*\+?0*1(?:\.0*)?\s*$/);
+  add_check($entry,"Dolby Vision signalling",$want_dv,$got_dv,$dv_kind eq $want_dv);
+ }
  &dv_vsif_form_check($entry,$sc,$conf,$vsif,scalar(&vc4_dv_vsif_forms())) if(($sc->{config}{signal_mode} || "") eq "dv");
  $sc->{matrix}=%$conf ? PGSelfTestCheck::ycc_matrix_for(@{PGSelfTestCheck::avi_colorimetry_expect($sc->{config}{signal_mode},$format,$conf->{colorimetry},$sc->{config}{dv_transport})},$h) : "";
- &infoframe_checks($entry,$sc,$format,$conf,\@avi,&dri_state(),$sc->{drm} ? &sudo_cmd("HDMI_PACKET",7) : "",($avi_unread || $avi_slot_off));
+ &infoframe_checks($entry,$sc,$format,$conf,\@avi,&dri_state(),$sc->{drm} ? &sudo_cmd("HDMI_PACKET",7) : "",($avi_unread || $avi_slot_off || $avi_bad ne ""));
 
  # A framebuffer the probe cannot decode fails as a check of its own, so the
  # score, the detail table and the copied report name it.
