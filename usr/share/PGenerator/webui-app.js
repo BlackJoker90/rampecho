@@ -4366,6 +4366,19 @@ function selftestLinkText(link){
  if(link.fb) parts.push('framebuffer '+link.fb);
  return parts.join(' · ');
 }
+// Where a mode's AVI bytes came from (link.avi_source): the packet RAM is
+// what the HDMI block sends; the kernel's copies stand in only when it
+// cannot be read, and say so. Results of released scripts up to 3.0.15
+// record no source: they took the AVI from the kernel log (the Pi 5 from
+// the kernel's debugfs), never from the packet RAM.
+function selftestAviSource(link){
+ const s=link&&link.avi_source;
+ if(!s) return link&&link.avi?'source not recorded (older self-test: the kernel\'s copy, not the packet RAM)':'';
+ if(s==='packet-ram') return 'from the packet RAM';
+ if(s==='kernel-log') return 'from the kernel log, not the packet RAM';
+ if(s==='debugfs') return "from the kernel's debugfs, not the packet RAM";
+ return 'from '+s;
+}
 // A mode's score. A running mode counts against the checks it will have
 // (planned, from the script once its windows are known): 1/13, 2/13 ...;
 // without planned (before its windows, or an older script) it has none. A
@@ -4392,7 +4405,7 @@ function selftestModeRow(mode,result,running){
  const rows=(r.checks||[]).map(c=>'<tr class="'+(c.ok?'':'is-off')+'"><th scope="row">'+(c.swatch?'<span class="selftest-swatch" style="background:'+selftestSwatchColor(c.swatch)+'"></span>':'')+pgHtmlEsc(c.label)+'</th><td>'+pgHtmlEsc(c.expect)+'</td><td>'+pgHtmlEsc(c.got)+'</td><td class="selftest-cell-state">'+(c.ok?(c.swatch?'Exact':'Match'):(c.info?'Not verified':'Mismatch'))+'</td></tr>').join('');
  const detail=(r.checks||[]).length?
   '<div class="selftest-detail" id="selftestDetail_'+mode.id+'"'+(open?'':' hidden')+'>'+
-   (r.link&&r.link.avi?'<p class="selftest-detail-meta">AVI infoframe <code>'+pgHtmlEsc(r.link.avi)+'</code>'+(r.link.prop>=0?' · range property '+pgHtmlEsc(r.link.prop):'')+'</p>':'')+
+   (r.link&&r.link.avi?'<p class="selftest-detail-meta">AVI infoframe <code>'+pgHtmlEsc(r.link.avi)+'</code>'+(selftestAviSource(r.link)?' · '+pgHtmlEsc(selftestAviSource(r.link)):'')+(r.link.prop>=0?' · range property '+pgHtmlEsc(r.link.prop):'')+'</p>':'')+
    '<table class="selftest-table"><thead><tr><th scope="col">Check</th><th scope="col">Expected'+chans+'</th><th scope="col">Read back'+chans+'</th><th scope="col"><span class="sr-only">Result</span></th></tr></thead><tbody>'+rows+'</tbody></table>'+
   '</div>':'';
  return '<li class="selftest-mode" data-status="'+pgHtmlEsc(status)+'" data-group="'+groupKey+'">'+
@@ -4551,7 +4564,7 @@ async function selftestCopyReport(){
   lines.push('');
   lines.push(r.group+' '+r.label+' '+r.depth+'-bit: '+(SELFTEST_STATUS_TEXT[r.status]||r.status)+(selftestScore(r)?' '+selftestScore(r):''));
   if(r.note) lines.push('  '+r.note);
-  if(r.link&&r.link.avi) lines.push('  AVI '+r.link.avi+' | '+selftestLinkText(r.link));
+  if(r.link&&r.link.avi) lines.push('  AVI '+r.link.avi+(selftestAviSource(r.link)?' \u00b7 '+selftestAviSource(r.link):'')+' | '+selftestLinkText(r.link));
   (r.checks||[]).forEach(c=>lines.push('  '+(c.ok?'ok  ':(c.info?'n/a ':'FAIL'))+' '+c.label+': expected '+c.expect+', read '+c.got));
  });
  const text=lines.join('\n');
