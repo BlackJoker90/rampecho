@@ -1,45 +1,63 @@
 #!/usr/bin/python3
-# pgen_hdmi_packet [slot ...]: print the infoframes the Pi 4 HDMI block of
-# the connected port is sending, read from its packet RAM, one line per slot
-# after a "port=" line:
-#   slot=1 enabled=1 type=81 version=01 length=1b bytes=48:46:d0:00:...
-# "bytes" starts with the checksum (PB0). A slot is on the wire when its
-# bit in HDMI_RAM_PACKET_CONFIG is set ("enabled"); a disabled slot can
-# still hold an old frame. Slots follow vc4: 1 vendor (VSIF), 3 SPD, 7 DRM.
-# The AVI slot (2) does not decode with this layout; the AVI infoframe is in
-# the kernel log ("AVI IF:"). Default: slots 1, 3 and 7. Needs root
-# (/dev/mem). Python 3.5. The port is the connected HDMI-A-N connector
-# (PGEN_HDMI_PORT=0|1 overrides); its packet region comes from the device
-# tree, so HDMI1 (HDMI-A-2) is read from its own block, not from HDMI0.
-# The /dev/mem read is only for a BCM2711 (Pi 4, Pi 400, CM4) on the old
-# BiasiLinux OS. On any other board, and on the Bookworm image (os-release
-# VERSION_CODENAME=bookworm, Pi 4 included), it reads the kernel's debugfs
-# infoframes instead and prints "ERR ..." without a slot line when there are
-# none, without opening /dev/mem.
-# PGEN_DEVICE_TREE, PGEN_DEV_MEM and PGEN_OS_RELEASE replace /proc/device-tree,
-# /dev/mem and /etc/os-release in tests. The device's caller (PGenerator_cmd.pl HDMI_PACKET, run through
-# sudo) removes both before it starts this script.
+# pgen_hdmi_packet [slot ...]: print the infoframes the HDMI block of the
+# connected port is sending, read from its packet RAM (the bytes the block
+# puts on the cable), one line per slot after a "port=" line:
+#   slot=1 enabled=1 type=81 version=01 length=1b bytes=48:46:d0:00:... source=packet-ram
+# "bytes" starts with the checksum (PB0); "source" says where the frame was
+# read: packet-ram (the HDMI block's RAM, through /dev/mem) or debugfs (the
+# kernel's copy of the frame, only ever for the AVI, see below). A packet-RAM
+# slot is on the wire when its bit in HDMI_RAM_PACKET_CONFIG is set
+# ("enabled"); a disabled slot can still hold an old frame. Slots follow vc4:
+# 1 vendor (VSIF), 2 AVI, 3 SPD, 7 DRM. Default: slots 1, 3 and 7. Needs
+# root (/dev/mem). Python 3.5.
+# Boards: BCM2711 (Pi 4, Pi 400, CM4) and BCM2712 (Pi 5, 500, CM5), on any
+# OS (BiasiLinux, Bookworm). vc4_hdmi_write_infoframe (rpi-6.12.y) puts
+# frame N at the "packet" register region + 0x24 * (type - 0x80) on both
+# chips. The region's CPU address comes from the device tree: the hdmi@
+# node's "packet" reg, translated through the ranges of its bus node (/soc
+# on BCM2711, /soc@107c000000 on BCM2712, above 4 GiB) and the root
+# #address-cells. Only a BCM2711 has a fixed fallback address when the tree
+# cannot be read; on a BCM2712 and on any other board that is an ERR, never
+# a guessed address (and no /dev/mem is opened on an unknown board).
+# When /dev/mem cannot be read (open or mmap fails, an offset the Python
+# cannot map) the script prints "ERR packet RAM not readable: <reason>" and
+# no packet-ram slot line, so a reader says "not verified".
+# A slot past the end of the region (its size from the same reg entry) is
+# never mapped: "ERR slot N outside the packet region".
+# The AVI (slot 2) is read like every other slot: an invalid frame in the
+# packet RAM is printed as read, so a reader fails it. Each word is read
+# with one aligned 32-bit load (read_slots); the wider copy used until
+# 2026-12-01 garbled every 8-byte aligned slot, slot 2 among them. Only
+# when the packet RAM cannot be read is the kernel's debugfs
+# infoframes/avi printed for slot 2 (source=debugfs: kernel state, not
+# wire bytes).
+# The port is the connected HDMI-A-N connector (PGEN_HDMI_PORT=0|1
+# overrides); its packet region comes from its own hdmi@ node, so HDMI1
+# (HDMI-A-2) is read from its own block, not from HDMI0.
+# PGEN_DEVICE_TREE, PGEN_DEV_MEM and PGEN_DEBUGFS_DRI replace
+# /proc/device-tree, /dev/mem and /sys/kernel/debug/dri in tests. The
+# device's caller (PGenerator_cmd.pl HDMI_PACKET, run through sudo) removes
+# them before it starts this script.
+import glob
 import mmap
 import os
 import re
 import struct
 import sys
 
-import glob
-
-# "packet" regions of hdmi@7ef00700 / hdmi@7ef05700 (BCM2711), used when the
-# device tree cannot be read.
+# "packet" regions of hdmi@7ef00700 / hdmi@7ef05700 (BCM2711 only, 0x200
+# bytes each), used when the device tree of a BCM2711 cannot be read.
 PACKET_RAM_FALLBACK = {0: 0xfef01b00, 1: 0xfef06b00}
+PACKET_RAM_FALLBACK_SIZE = 0x200
 STRIDE = 0x24               # 9 words per slot
+BCM2711 = "brcm,bcm2711"
+BCM2712 = "brcm,bcm2712"
 DT = os.environ.get("PGEN_DEVICE_TREE") or "/proc/device-tree"
 DEV_MEM = os.environ.get("PGEN_DEV_MEM") or "/dev/mem"
 DEBUGFS_DRI = os.environ.get("PGEN_DEBUGFS_DRI") or "/sys/kernel/debug/dri"
-# Linux 6.9+ DRM HDMI connector debugfs files (0400, raw packed infoframes from
-# hdmi_infoframe_pack): used on non-BCM2711 boards (Pi 5) and on the Bookworm
-# image without touching /dev/mem. Slot 1 (vendor/VSIF) is not mapped here
-# because the Bookworm kernel writes the DV VSIF outside
-# connector_state->hdmi.infoframes.
-DEBUGFS_SLOTS = {2: "avi", 7: "hdr_drm"}
+# Linux 6.9+ DRM HDMI connector debugfs file (0400, the raw packed AVI
+# infoframe from hdmi_infoframe_pack): the AVI's second source.
+DEBUGFS_AVI = {2: "avi"}
 
 
 def board_compatible():
@@ -49,25 +67,6 @@ def board_compatible():
             return [c.decode("ascii", "replace") for c in f.read().split(b"\0") if c]
     except (IOError, OSError):
         return []
-
-
-def os_is_bookworm():
-    """True on the Bookworm image: os-release says VERSION_CODENAME=bookworm."""
-    path = os.environ.get("PGEN_OS_RELEASE") or "/etc/os-release"
-    try:
-        with open(path) as f:
-            lines = f.read().splitlines()
-    except (IOError, OSError, UnicodeDecodeError):
-        return False
-    found = False
-    for line in lines:
-        m = re.match(r"\s*VERSION_CODENAME\s*=\s*(.*?)\s*$", line)
-        if m:
-            v = m.group(1)
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                v = v[1:-1]
-            found = (v == "bookworm")
-    return found
 
 
 def connected_port():
@@ -93,35 +92,52 @@ def cells(path, default):
         return default
 
 
+def soc_dir():
+    """The bus node that holds the hdmi@ nodes: /soc (BCM2711) or
+    /soc@<addr> (BCM2712). None unless exactly one such node has them."""
+    found = [d for d in sorted(glob.glob(DT + "/soc") + glob.glob(DT + "/soc@*"))
+             if glob.glob(d + "/hdmi@*")]
+    return found[0] if len(found) == 1 else None
+
+
 def packet_ram(port):
-    """CPU address of the port's "packet" region, from the device tree."""
+    """(CPU address, size) of the port's "packet" region from the device
+    tree, or None when it cannot be worked out."""
+    soc = soc_dir()
+    if soc is None:
+        return None
     try:
-        nodes = sorted(glob.glob(DT + "/soc/hdmi@*"), key=lambda n: int(n.split("@")[1], 16))
+        nodes = sorted(glob.glob(soc + "/hdmi@*"), key=lambda n: int(n.split("@")[-1], 16))
         node = nodes[port]
         with open(node + "/reg-names", "rb") as f:
             names = f.read().decode("ascii").rstrip("\0").split("\0")
         with open(node + "/reg", "rb") as f:
             reg = f.read()
-        ac = cells(DT + "/soc/#address-cells", 1)
-        sc = cells(DT + "/soc/#size-cells", 1)
+        ac = cells(soc + "/#address-cells", 1)
+        sc = cells(soc + "/#size-cells", 1)
         entry = 4 * (ac + sc)
         i = names.index("packet")
+        if len(reg) < (i + 1) * entry:
+            return None
         bus = int.from_bytes(reg[i * entry:i * entry + 4 * ac], "big")
-        # soc ranges: child (ac cells), parent (root #address-cells), size (sc)
+        region = int.from_bytes(reg[i * entry + 4 * ac:(i + 1) * entry], "big")
+        # bus ranges: child (ac cells), parent (root #address-cells), size (sc)
         pc = cells(DT + "/#address-cells", 2)
-        with open(DT + "/soc/ranges", "rb") as f:
+        with open(soc + "/ranges", "rb") as f:
             ranges = f.read()
+        if not ranges:
+            return (bus, region)
         rlen = 4 * (ac + pc + sc)
         for k in range(0, len(ranges) - rlen + 1, rlen):
             r = ranges[k:k + rlen]
             child = int.from_bytes(r[:4 * ac], "big")
             parent = int.from_bytes(r[4 * ac:4 * (ac + pc)], "big")
             size = int.from_bytes(r[4 * (ac + pc):], "big")
-            if child <= bus < child + size:
-                return parent + (bus - child)
+            if child <= bus and bus + region <= child + size:
+                return (parent + (bus - child), region)
     except (IOError, OSError, IndexError, ValueError, UnicodeDecodeError):
         pass
-    return PACKET_RAM_FALLBACK.get(port, PACKET_RAM_FALLBACK[0])
+    return None
 
 
 def regs_file(port):
@@ -129,24 +145,18 @@ def regs_file(port):
     return found[0] if found else "%s/1/hdmi%d_regs" % (DEBUGFS_DRI, port)
 
 
-def read_debugfs_slots(slots, connector):
-    """Read Linux 6.9+ raw packed HDMI infoframes from debugfs (slots 2, 7)."""
-    out = {}
+def read_debugfs_avi(connector):
+    """The kernel's raw packed AVI infoframe (debugfs), or None."""
     if not connector or connector == "none":
-        return out
-    for slot in slots:
-        fname = DEBUGFS_SLOTS.get(slot)
-        if not fname:
-            continue
-        found = sorted(glob.glob("%s/*/%s/infoframes/%s" % (DEBUGFS_DRI, connector, fname)))
-        if not found:
-            continue
-        try:
-            with open(found[0], "rb") as f:
-                out[slot] = f.read(64)
-        except (IOError, OSError):
-            pass
-    return out
+        return None
+    found = sorted(glob.glob("%s/*/%s/infoframes/avi" % (DEBUGFS_DRI, connector)))
+    if not found:
+        return None
+    try:
+        with open(found[0], "rb") as f:
+            return f.read(64)
+    except (IOError, OSError):
+        return None
 
 
 def packet_config(regs):
@@ -159,81 +169,126 @@ def packet_config(regs):
 
 
 def read_slots(slots, packet_base):
+    """{slot: (header, body)} from the packet RAM at CPU address packet_base.
+    Raises OSError / OverflowError / ValueError when it cannot be mapped."""
     # The map starts on an allocation boundary (4 KiB on the Pi).
     gran = mmap.ALLOCATIONGRANULARITY
     page = packet_base & ~(gran - 1)
+    need = packet_base - page + (max(slots) + 1) * STRIDE if slots else gran
+    length = gran * ((need + gran - 1) // gran)
+    if packet_base % 4:
+        raise ValueError("packet address 0x%x is not word aligned" % packet_base)
     fd = os.open(DEV_MEM, os.O_RDONLY | os.O_SYNC)
     try:
-        mem = mmap.mmap(fd, gran, mmap.MAP_SHARED, mmap.PROT_READ, offset=page)
+        mem = mmap.mmap(fd, length, mmap.MAP_SHARED, mmap.PROT_READ, offset=page)
     finally:
         os.close(fd)
     out = {}
-    for slot in slots:
-        off = packet_base - page + slot * STRIDE
-        words = struct.unpack("<9I", mem[off:off + 36])
-        header = [words[0] & 0xff, (words[0] >> 8) & 0xff, (words[0] >> 16) & 0xff]
-        body = []
-        # vc4_hdmi_write_infoframe: PB0..PB27 in groups of 7 bytes over
-        # two words (4 + 3 bytes).
-        for k in range(4):
-            a, b = words[1 + 2 * k], words[2 + 2 * k]
-            body += [a & 0xff, (a >> 8) & 0xff, (a >> 16) & 0xff, (a >> 24) & 0xff,
-                     b & 0xff, (b >> 8) & 0xff, (b >> 16) & 0xff]
-        out[slot] = (header, body[:header[2] + 1])
-    mem.close()
+    view = None
+    try:
+        # One 32-bit element per word (a single aligned load as the Pi's
+        # CPython builds it; proven by a readback on the Pi, not here). A
+        # wider copy (a slice of the map is a memcpy) reads this RAM wrong: on BiasiLinux slot 2 (offset
+        # 0x48, 8-byte aligned) came back with each 8-byte aligned word
+        # twice, PB0..PB3 read as the header word (audit-20261130,
+        # sdr_rgb_full_10, against the kernel log's AVI).
+        view = memoryview(mem).cast("I")
+        for slot in slots:
+            first = (packet_base - page + slot * STRIDE) // 4
+            words = [view[first + i] for i in range(9)]
+            header = [words[0] & 0xff, (words[0] >> 8) & 0xff, (words[0] >> 16) & 0xff]
+            body = []
+            # vc4_hdmi_write_infoframe: PB0..PB27 in groups of 7 bytes over
+            # two words (4 + 3 bytes).
+            for k in range(4):
+                a, b = words[1 + 2 * k], words[2 + 2 * k]
+                body += [a & 0xff, (a >> 8) & 0xff, (a >> 16) & 0xff, (a >> 24) & 0xff,
+                         b & 0xff, (b >> 8) & 0xff, (b >> 16) & 0xff]
+            out[slot] = (header, body[:header[2] + 1])
+    finally:
+        if view is not None:
+            view.release()
+        mem.close()
     return out
+
+
+def slot_line(slot, enabled, header, body, source):
+    return "slot=%d enabled=%s type=%02x version=%02x length=%02x bytes=%s source=%s" % (
+        slot, enabled, header[0], header[1], header[2],
+        ":".join("%02x" % x for x in body), source)
+
+
+def debugfs_line(slot, raw, cfg):
+    # The kernel's copy, not the wire: enabled needs the global
+    # VC4_HDMI_RAM_PACKET_ENABLE (bit 16) and the slot bit; "?" when
+    # hdmiN_regs is unreadable.
+    if cfg is None:
+        enabled = "?"
+    else:
+        enabled = "1" if ((cfg & 0x10000) and ((cfg >> slot) & 1)) else "0"
+    if len(raw) >= 4:
+        header = [raw[0], raw[1], raw[2]]
+        return slot_line(slot, enabled, header, list(raw[3:3 + header[2] + 1]), "debugfs")
+    # A 1-byte zero body (PB0) so an empty debugfs file with enabled=1
+    # parses as type=00 (a counted mismatch), not as unreadable.
+    return slot_line(slot, enabled, [0, 0, 0], [0], "debugfs")
+
+
+def one_line(text):
+    return " ".join(str(text).split())
 
 
 def main():
     slots = [int(a) for a in sys.argv[1:]] or [1, 3, 7]
     compatible = board_compatible()
     port, name = connected_port()
-    bookworm = os_is_bookworm()
-    if "brcm,bcm2711" not in compatible or bookworm:
-        # The packet RAM address and layout are the BCM2711's; on another
-        # chip (BCM2712: soc@107c000000, no "/soc" node) the fallback
-        # address would read some other device through /dev/mem. On the
-        # Bookworm kernel (6.x, Pi 4 and Pi 5) read the kernel's debugfs
-        # infoframes for AVI/HDR DRM.
-        dfs = read_debugfs_slots(slots, name)
-        if not dfs:
-            if bookworm:
-                print("ERR no debugfs infoframes on the Bookworm image (board: %s)" % (
-                    ", ".join(compatible) or "unknown"))
-            else:
-                print("ERR packet RAM read on BCM2711 only (board: %s)" % (
-                    ", ".join(compatible) or "unknown"))
-            return
-        cfg = packet_config(regs_file(port))
-        print("port=%s hdmi=%d source=debugfs" % (name, port))
-        for slot, raw in sorted(dfs.items()):
-            # Check both global VC4_HDMI_RAM_PACKET_ENABLE (bit 16) and the
-            # slot bit when hdmiN_regs is readable; emit "?" when unreadable
-            # (matching the BCM2711 path below).
-            if cfg is None:
-                enabled = "?"
-            else:
-                enabled = "1" if ((cfg & 0x10000) and ((cfg >> slot) & 1)) else "0"
-            if len(raw) >= 4:
-                header = [raw[0], raw[1], raw[2]]
-                body = list(raw[3:3 + header[2] + 1])
-                print("slot=%d enabled=%s type=%02x version=%02x length=%02x bytes=%s" % (
-                    slot, enabled, header[0], header[1], header[2],
-                    ":".join("%02x" % x for x in body)))
-            else:
-                # Emit a 1-byte zero body (PB0) so enabled=1 with an empty
-                # debugfs file parses as type=00 (a counted mismatch) instead
-                # of returning undef ("unreadable").
-                print("slot=%d enabled=%s type=00 version=00 length=00 bytes=00" % (slot, enabled))
+    board = BCM2711 if BCM2711 in compatible else BCM2712 if BCM2712 in compatible else None
+    if board is None:
+        # Another chip's packet RAM is not at these addresses: never open
+        # /dev/mem for it.
+        print("ERR packet RAM read on BCM2711 and BCM2712 only (board: %s)" % (
+            ", ".join(compatible) or "unknown"))
         return
-    base = packet_ram(port)
     cfg = packet_config(regs_file(port))
-    print("port=%s hdmi=%d packet=0x%08x" % (name, port, base))
-    for slot, (header, body) in sorted(read_slots(slots, base).items()):
-        enabled = "?" if cfg is None else str((cfg >> slot) & 1)
-        print("slot=%d enabled=%s type=%02x version=%02x length=%02x bytes=%s" % (
-            slot, enabled, header[0], header[1], header[2],
-            ":".join("%02x" % x for x in body)))
+    region = packet_ram(port)
+    if region is None and board == BCM2711:
+        region = (PACKET_RAM_FALLBACK.get(port, PACKET_RAM_FALLBACK[0]), PACKET_RAM_FALLBACK_SIZE)
+    wanted = sorted(set(slots))
+    # A slot past the end of the region would read another block's
+    # registers: never mapped, named instead.
+    outside = [s for s in wanted if region is not None and (s + 1) * STRIDE > region[1]]
+    inside = [s for s in wanted if s not in outside]
+    ram = {}
+    if region is None:
+        problem = "no packet address in the device tree (board: %s)" % board
+    else:
+        try:
+            ram = read_slots(inside, region[0]) if inside else {}
+            problem = ""
+        except (IOError, OSError, OverflowError, ValueError) as e:
+            problem = one_line(e)
+    lines = []
+    for slot in inside:
+        got = ram.get(slot)
+        if got:
+            enabled = "?" if cfg is None else str((cfg >> slot) & 1)
+            lines.append(slot_line(slot, enabled, got[0], got[1], "packet-ram"))
+        elif slot == 2:
+            # The packet RAM cannot be read: the kernel's copy of the AVI,
+            # marked as such. A readable packet RAM is never replaced.
+            raw = read_debugfs_avi(name)
+            if raw is not None:
+                lines.append(debugfs_line(slot, raw, cfg))
+    if problem:
+        print("ERR packet RAM not readable: %s" % problem)
+        if lines:
+            print("port=%s hdmi=%d source=debugfs" % (name, port))
+    else:
+        print("port=%s hdmi=%d packet=0x%08x" % (name, port, region[0]))
+    for slot in outside:
+        print("ERR slot %d outside the packet region (0x%x bytes)" % (slot, region[1]))
+    for line in lines:
+        print(line)
 
 
 if __name__ == "__main__":

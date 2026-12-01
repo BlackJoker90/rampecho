@@ -142,7 +142,8 @@ sub scanout_probe(@) {
 }
 
 # Signal self-test: the infoframes in the HDMI packet RAM (root only,
-# /dev/mem). Arguments are packet slots.
+# /dev/mem; the AVI from debugfs only when the packet RAM cannot be read).
+# Arguments are packet slots.
 sub hdmi_packet_probe(@) {
  my @slots=@ARGV[1..$#ARGV];
  for(@slots) {
@@ -153,7 +154,7 @@ sub hdmi_packet_probe(@) {
  # sudo passes only PG_CMD on (env_keep in sudoers); this stays as a second
  # guard: the read goes to the real device tree, /dev/mem and debugfs, never
  # to a test's stand-ins.
- delete @ENV{qw(PGEN_DEVICE_TREE PGEN_DEV_MEM PGEN_DEBUGFS_DRI PGEN_OS_RELEASE)};
+ delete @ENV{qw(PGEN_DEVICE_TREE PGEN_DEV_MEM PGEN_DEBUGFS_DRI)};
  system($probe,@slots);
  exit(0);
 }
