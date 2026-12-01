@@ -43,6 +43,7 @@ PGENERATOR_CONF_FILE="${PGENERATOR_CONF_FILE:-/etc/PGenerator/PGenerator.conf}"
 UPDATE_CHANNEL_FILE="${UPDATE_CHANNEL_FILE:-/usr/share/PGenerator/update-channel}"
 DEVICE_MODEL_FILE="${DEVICE_MODEL_FILE:-/proc/device-tree/model}"
 DEVICE_COMPATIBLE_FILE="${DEVICE_COMPATIBLE_FILE:-/proc/device-tree/compatible}"
+OS_RELEASE_FILE="${OS_RELEASE_FILE:-${PGEN_OS_RELEASE:-/etc/os-release}}"
 # Set by resolve_update_repo / detect_update_target below.
 UPDATE_REPO=""
 UPDATE_REPO_SOURCE=""
@@ -187,8 +188,28 @@ resolve_update_repo() {
 }
 
 # ── Device target (selects the matching OTA asset) ──
-# Sets UPDATE_TARGET to pi5-bookworm-armhf on a Raspberry Pi 5 / CM5
-# (BCM2712), otherwise pi4-biasi. PGEN_UPDATE_TARGET overrides detection.
+# True on the Bookworm image (os-release VERSION_CODENAME=bookworm). BiasiLinux
+# has no os-release; an unreadable file is not Bookworm.
+os_is_bookworm() {
+ [ -r "$OS_RELEASE_FILE" ] || return 1
+ local line value found=1
+ while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+   VERSION_CODENAME=*)
+    value="${line#VERSION_CODENAME=}"
+    value="$(trim_value "$value")"
+    if [ "$value" = "bookworm" ]; then found=0; else found=1; fi
+    ;;
+  esac
+ done < "$OS_RELEASE_FILE"
+ return $found
+}
+
+# Sets UPDATE_TARGET to pi5-bookworm-armhf on the Bookworm image (Pi 4 and
+# Pi 5 boot the same one; the asset keeps its name, fielded Pi 5 updaters
+# match on it). Without Bookworm (BiasiLinux, no or unreadable os-release) the
+# board decides: a Raspberry Pi 5 / CM5 (BCM2712) gets pi5-bookworm-armhf,
+# anything else pi4-biasi. PGEN_UPDATE_TARGET overrides detection.
 detect_update_target() {
  local model=""
  case "${PGEN_UPDATE_TARGET:-}" in
@@ -199,6 +220,10 @@ detect_update_target() {
   "") ;;
   *) log_file_only "WARNING: ignoring unknown PGEN_UPDATE_TARGET '$PGEN_UPDATE_TARGET'" ;;
  esac
+ if os_is_bookworm; then
+  UPDATE_TARGET="pi5-bookworm-armhf"
+  return 0
+ fi
  if [ -r "$DEVICE_MODEL_FILE" ]; then
   model="$(tr -d '\000' < "$DEVICE_MODEL_FILE" 2>/dev/null || true)"
  fi

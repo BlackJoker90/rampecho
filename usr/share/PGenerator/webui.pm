@@ -3048,11 +3048,11 @@ sub webui_handle_request (@) {
     system("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
    }
    elsif($path eq "/api/boot/memory") {
-    # Pi 4 (BiasiLinux): the firmware GPU split (gpu_mem) is the graphics
-    # memory. Pi 5 (Bookworm): the firmware reports a fixed 8M and ignores
-    # gpu_mem; the display/3D buffers live in the kernel CMA pool sized by
-    # the vc4-kms-v3d overlay's cma- parameter, so that is what the card
-    # reads and sets there.
+    # BiasiLinux (Pi 4): the firmware GPU split (gpu_mem) is the graphics
+    # memory. Bookworm image (Pi 4 and Pi 5): the display/3D buffers live in
+    # the kernel CMA pool sized by the vc4-kms-v3d overlay's cma- parameter
+    # (on a Pi 5 the firmware also reports a fixed 8M and ignores gpu_mem),
+    # so that is what the card reads and sets there.
     my $memory_model=&webui_boot_memory_model();
     if($method eq "GET") {
      my $gpu_mem=&pgenerator_cmd("GET_GPU_MEMORY");
@@ -3086,7 +3086,7 @@ sub webui_handle_request (@) {
       system("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
      }
      elsif($memory_model eq "cma") {
-      my $r='{"status":"error","message":"This Raspberry Pi 5 uses the CMA pool: send cma_mb (default, 64, 96, 128, 192, 256, 320, 384, 448 or 512)"}';
+      my $r='{"status":"error","message":"This Bookworm image sizes graphics memory by the CMA pool: send cma_mb (default, 64, 96, 128, 192, 256, 320, 384, 448 or 512)"}';
       my $len=length($r);
       print $client "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$r";
      }
@@ -12023,7 +12023,7 @@ sub webui_info_json (@) {
  # firmware split only serves the VideoCore firmware itself.
  my ($cma_total)=&webui_cma_pool_mb();
  if(&webui_boot_memory_model() eq "cma") {
-  # Pi 5: the firmware split is a fixed 8M and not what the renderer uses.
+  # CMA model (Bookworm image, Pi 5): the firmware split is not what the renderer uses.
   $gpu_mem="CMA ${cma_total}M" if(defined $cma_total);
  }
  my $cma_json=defined $cma_total ? $cma_total : "null";
@@ -15737,10 +15737,13 @@ sub webui_signal_code_policy (@) {
  return $policy;
 }
 
-# Which boot setting is the graphics memory on this board. Pi 5 / CM5
-# (BCM2712) firmware ignores gpu_mem and reports a fixed 8M; the vc4/v3d
-# drivers allocate from the kernel CMA pool sized by the vc4-kms-v3d overlay.
+# Which boot setting is the graphics memory on this system. The Bookworm
+# image (Pi 4 and Pi 5): the vc4/v3d drivers allocate from the kernel CMA pool
+# sized by the vc4-kms-v3d overlay. Otherwise the board decides: Pi 5 / CM5
+# (BCM2712) firmware ignores gpu_mem and reports a fixed 8M, so it is CMA too.
 sub webui_boot_memory_model (@) {
+ require PGSignalCheck;
+ return "cma" if(PGSignalCheck::os_is_bookworm());
  my $model=&read_from_file("/proc/device-tree/model");
  $model="" if(!defined $model);
  $model=~s/\0//g;

@@ -11,10 +11,13 @@
 # (/dev/mem). Python 3.5. The port is the connected HDMI-A-N connector
 # (PGEN_HDMI_PORT=0|1 overrides); its packet region comes from the device
 # tree, so HDMI1 (HDMI-A-2) is read from its own block, not from HDMI0.
-# Only on a BCM2711 (Pi 4, Pi 400, CM4): on any other board, a Pi 5 among
-# them, it prints "ERR ..." and no slot line, without opening /dev/mem.
-# PGEN_DEVICE_TREE and PGEN_DEV_MEM replace /proc/device-tree and /dev/mem
-# in tests. The device's caller (PGenerator_cmd.pl HDMI_PACKET, run through
+# The /dev/mem read is only for a BCM2711 (Pi 4, Pi 400, CM4) on the old
+# BiasiLinux OS. On any other board, and on the Bookworm image (os-release
+# VERSION_CODENAME=bookworm, Pi 4 included), it reads the kernel's debugfs
+# infoframes instead and prints "ERR ..." without a slot line when there are
+# none, without opening /dev/mem.
+# PGEN_DEVICE_TREE, PGEN_DEV_MEM and PGEN_OS_RELEASE replace /proc/device-tree,
+# /dev/mem and /etc/os-release in tests. The device's caller (PGenerator_cmd.pl HDMI_PACKET, run through
 # sudo) removes both before it starts this script.
 import mmap
 import os
@@ -32,9 +35,10 @@ DT = os.environ.get("PGEN_DEVICE_TREE") or "/proc/device-tree"
 DEV_MEM = os.environ.get("PGEN_DEV_MEM") or "/dev/mem"
 DEBUGFS_DRI = os.environ.get("PGEN_DEBUGFS_DRI") or "/sys/kernel/debug/dri"
 # Linux 6.9+ DRM HDMI connector debugfs files (0400, raw packed infoframes from
-# hdmi_infoframe_pack): used on non-BCM2711 boards (Pi 5) without touching
-# /dev/mem. Slot 1 (vendor/VSIF) is not mapped here because Pi 5 DV VSIF is
-# written outside connector_state->hdmi.infoframes.
+# hdmi_infoframe_pack): used on non-BCM2711 boards (Pi 5) and on the Bookworm
+# image without touching /dev/mem. Slot 1 (vendor/VSIF) is not mapped here
+# because the Bookworm kernel writes the DV VSIF outside
+# connector_state->hdmi.infoframes.
 DEBUGFS_SLOTS = {2: "avi", 7: "hdr_drm"}
 
 
@@ -45,6 +49,25 @@ def board_compatible():
             return [c.decode("ascii", "replace") for c in f.read().split(b"\0") if c]
     except (IOError, OSError):
         return []
+
+
+def os_is_bookworm():
+    """True on the Bookworm image: os-release says VERSION_CODENAME=bookworm."""
+    path = os.environ.get("PGEN_OS_RELEASE") or "/etc/os-release"
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except (IOError, OSError, UnicodeDecodeError):
+        return False
+    found = False
+    for line in lines:
+        m = re.match(r"\s*VERSION_CODENAME\s*=\s*(.*?)\s*$", line)
+        if m:
+            v = m.group(1)
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            found = (v == "bookworm")
+    return found
 
 
 def connected_port():
@@ -165,15 +188,21 @@ def main():
     slots = [int(a) for a in sys.argv[1:]] or [1, 3, 7]
     compatible = board_compatible()
     port, name = connected_port()
-    if "brcm,bcm2711" not in compatible:
+    bookworm = os_is_bookworm()
+    if "brcm,bcm2711" not in compatible or bookworm:
         # The packet RAM address and layout are the BCM2711's; on another
         # chip (BCM2712: soc@107c000000, no "/soc" node) the fallback
-        # address would read some other device through /dev/mem. On Linux
-        # 6.9+ (Pi 5) read the kernel's debugfs infoframes for AVI/HDR DRM.
+        # address would read some other device through /dev/mem. On the
+        # Bookworm kernel (6.x, Pi 4 and Pi 5) read the kernel's debugfs
+        # infoframes for AVI/HDR DRM.
         dfs = read_debugfs_slots(slots, name)
         if not dfs:
-            print("ERR packet RAM read on BCM2711 only (board: %s)" % (
-                ", ".join(compatible) or "unknown"))
+            if bookworm:
+                print("ERR no debugfs infoframes on the Bookworm image (board: %s)" % (
+                    ", ".join(compatible) or "unknown"))
+            else:
+                print("ERR packet RAM read on BCM2711 only (board: %s)" % (
+                    ", ".join(compatible) or "unknown"))
             return
         cfg = packet_config(regs_file(port))
         print("port=%s hdmi=%d source=debugfs" % (name, port))
