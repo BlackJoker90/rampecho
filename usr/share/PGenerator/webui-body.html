@@ -1870,7 +1870,7 @@ __PG_LOGO_DARK__
     </select>
    </div>
    <div class="info-item devinfo-fact devinfo-control" id="cmaMemField" style="display:none">
-    <label class="label" for="cma_mb">Graphics Memory <span class="meter-help-tip" id="cmaMemTip" tabindex="0" title="The kernel CMA pool. Changes require a reboot. The Pi 5 renderer allocates its scanout buffers from this pool; a 4K 10-bit buffer needs about 32 MB, so use 256 MB or more for 4K 10-bit patterns." aria-label="Graphics memory help">?</span></label>
+    <label class="label" for="cma_mb">Graphics Memory <span class="meter-help-tip" id="cmaMemTip" tabindex="0" title="The kernel CMA pool. Changes require a reboot. The Bookworm renderer allocates its scanout buffers from this pool; a 4K 10-bit buffer needs about 32 MB, so use 256 MB or more for 4K 10-bit patterns." aria-label="Graphics memory help">?</span></label>
     <select id="cma_mb" onchange="applyMemory()">
      <option value="default">64 MB (Raspberry Pi OS default)</option>
      <option value="128">128 MB</option>

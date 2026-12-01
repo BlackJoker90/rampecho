@@ -8,14 +8,15 @@ package PGSignalCheck;
 # (vc4 lowers the bit depth until the TMDS rate fits), so nothing is ever
 # measured in a mode that was not selected.
 #
-# Pure functions: no conf, no files. command.pm gathers the inputs.
+# Pure functions: no conf, no files. command.pm gathers the inputs. The one
+# exception is os_is_bookworm, which reads the OS release file.
 
 use strict;
 use warnings;
 use Exporter qw(import);
 
 our @EXPORT_OK=qw(
- signal_check signal_board_limits signal_port_info signal_tmds_mhz
+ signal_check signal_board_limits os_is_bookworm signal_port_info signal_tmds_mhz
  signal_format_label signal_mode_label signal_hdr_label
  signal_wire_from_infoframes signal_wire_parts signal_wire_label signal_wire_adjustments signal_wire_compare
  signal_vsif_dv signal_avi_fields signal_range_expectation signal_range_plate_lines
@@ -36,6 +37,26 @@ sub signal_board_limits {
  my $max=600;
  $max=340 if(!$pi5 && $port eq "HDMI-A-2");
  return {name=>$name,board=>($pi5 ? "pi5" : "pi4"),port=>$port,max_tmds_mhz=>$max};
+}
+
+# Whether this is the Bookworm image (Pi 4 and Pi 5 boot the same one): the
+# OS release file says VERSION_CODENAME=bookworm. BiasiLinux has no such file,
+# and the image builder fakes its marker files on Bookworm, so only this tells
+# the two apart. An unreadable file counts as not Bookworm (today's board-based
+# behaviour). PGEN_OS_RELEASE replaces /etc/os-release in tests. The board
+# facts (signal_board_limits) stay board-based.
+sub os_is_bookworm {
+ my $file=(defined $ENV{PGEN_OS_RELEASE} && $ENV{PGEN_OS_RELEASE} ne "") ? $ENV{PGEN_OS_RELEASE} : "/etc/os-release";
+ open(my $fh,"<",$file) or return 0;
+ my $bookworm=0;
+ while(my $line=<$fh>) {
+  next if($line!~/^\s*VERSION_CODENAME\s*=\s*(.*?)\s*$/);
+  my $v=$1;
+  $v=$1 if($v=~/^"(.*)"$/ || $v=~/^'(.*)'$/);
+  $bookworm=($v eq "bookworm") ? 1 : 0;
+ }
+ close($fh);
+ return $bookworm;
 }
 
 # The port as the board labels it (HDMI-A-1/-2 are HDMI0/HDMI1) and the

@@ -4727,8 +4727,9 @@ function setPowerButtonState(online){
  b.title=effective?'Power off':(_powerOffRequested?'Shutdown requested':'Offline');
 }
 
-// 'gpu_mem' (Pi 4: firmware GPU split) or 'cma' (Pi 5: kernel CMA pool sized
-// by the vc4-kms-v3d overlay; the firmware split there is a fixed, unused 8M).
+// 'gpu_mem' (BiasiLinux Pi 4: firmware GPU split) or 'cma' (Bookworm image,
+// Pi 4 and Pi 5: kernel CMA pool sized by the vc4-kms-v3d overlay; the
+// firmware split there is not used).
 let memoryModel='gpu_mem';
 async function loadMemory(){
  const m=await fetchJSON('/api/boot/memory',{_quiet:true});
@@ -4750,7 +4751,7 @@ async function loadMemory(){
    sel.dataset.applied=configured;
   }
   if(cmaTip){
-   pgSetTipSuffix(cmaTip,' Now: '+(m.cma_total_mb!=null?m.cma_total_mb+' MB':'unknown')+(m.cma_free_mb!=null?', '+m.cma_free_mb+' MB free':'')+'; firmware split '+(m.gpu_mem||'8')+' MB (not used on Pi 5).');
+   pgSetTipSuffix(cmaTip,' Now: '+(m.cma_total_mb!=null?m.cma_total_mb+' MB':'unknown')+(m.cma_free_mb!=null?', '+m.cma_free_mb+' MB free':'')+'; firmware split '+(m.gpu_mem||'8')+' MB (not used on this image).');
   }
  }else{
   if(gpuField)gpuField.style.display='';

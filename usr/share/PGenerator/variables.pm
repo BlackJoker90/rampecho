@@ -113,9 +113,9 @@ sub pg_dv_cable_interface(@) {
 # $c: one already read): the transport is Standard, the packet is not a
 # PiTPG session's and the tunnel is not PiTPG's full-range one
 # (dv_signal_range 2). Both renderer flavours have that tunnel (pg16_shaders;
-# the Pi 5's since 2026-11-23): a Pi 5 gets its renderer only in its image,
-# with this code (pgenerator-update takes only a -pi5-bookworm-armhf
-# package there).
+# the Bookworm flavour's since 2026-11-23): the Bookworm image (Pi 4 and Pi 5)
+# gets its renderer only in its image, with this code (pgenerator-update takes
+# only a -pi5-bookworm-armhf package there).
 sub pg_dv_tunnel_pg16_grid(@) {
  my $c=shift || &pg_dv_cable_conf();
  return 0 if(lc($c->{"dv_transport"} // "") eq "lldv");

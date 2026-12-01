@@ -143,7 +143,7 @@ usb_gadget_ecm_or_rndis () {
 
 rc_PGenerator_start () { 
  PROJECT="RPI3"
- MODEL=$(cat /proc/device-tree/model)
+ MODEL=$(tr -d '\0' < /proc/device-tree/model)
  if [[ $MODEL =~ "Pi 2" ]];then
   PROJECT="RPI2"
  fi

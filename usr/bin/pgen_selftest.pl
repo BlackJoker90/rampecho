@@ -24,6 +24,7 @@ use MIME::Base64 qw(encode_base64);
 use Time::HiRes qw(sleep time);
 use lib "/usr/share/PGenerator";
 use PGSelfTestCheck;
+use PGSignalCheck ();
 use PGEdidDolby ();
 
 my $state_file=shift || "/tmp/pgen-selftest.json";
@@ -317,16 +318,18 @@ sub dovi_connector_blob {
 }
 
 # The vendor infoframe on the wire (pgen_hdmi_packet reads the packet RAM,
-# as root through PGenerator_cmd.pl). On a Pi 5 (BCM2712, where /dev/mem
-# packet RAM is not read and the helper refuses slot 1), verify slot 1 from the hardware packet gate
+# as root through PGenerator_cmd.pl). On the Bookworm kernel (Pi 4 and Pi 5:
+# by choice the same path on both, the helper reads no /dev/mem packet RAM
+# there and refuses slot 1), and on a Pi 5 whatever the OS, verify slot 1
+# from the hardware packet gate
 # (HDMI_RAM_PACKET_CONFIG bit 16 + bit 1) and, when active, the connected
 # HDMI connector's DOVI_OUTPUT_METADATA blob. $want_dv is the kind the
 # scenario expects ("none" outside Dolby Vision).
 sub vendor_infoframe {
  my ($reg,$want_dv)=@_;
- # pgen_hdmi_packet maps no debugfs file to slot 1 on the BCM2712 and
- # refuses it there: go straight to the gate and the connector blob.
- if(ref($reg) eq "HASH" && &board_is_pi5()) {
+ # pgen_hdmi_packet maps no debugfs file to slot 1 on the Bookworm kernel
+ # and refuses it there: go straight to the gate and the connector blob.
+ if(ref($reg) eq "HASH" && &kms_debugfs_readback()) {
   my $pkt=$reg->{HDMI_RAM_PACKET_CONFIG};
   my $slot1_on=(defined($pkt) && ($pkt & 0x10000) && ($pkt & 0x02)) ? 1 : 0;
   return PGSelfTestCheck::pi5_vendor_from_state($pkt,"") if(!$slot1_on);
@@ -555,6 +558,15 @@ sub board_is_pi5 {
  my $model="";
  if(open(my $fh,"<","/proc/device-tree/model")) { local $/; $model=<$fh> // ""; close($fh); }
  return ($model=~/Raspberry Pi 5|Compute Module 5|BCM2712/i) ? 1 : 0;
+}
+
+# Whether the infoframes are read back through the kernel's debugfs (AVI, DRM)
+# and the slot 1 gate plus the connector's DOVI blob (vendor infoframe), not
+# the kernel log and /dev/mem packet RAM. A kernel fact: the Bookworm image's
+# 6.x kernel on a Pi 4 or Pi 5 (os-release), or a Pi 5 on any OS. BiasiLinux's
+# patched 5.10 module logs "AVI IF:" lines and the Pi 4 packet RAM is read.
+sub kms_debugfs_readback {
+ return (&board_is_pi5() || PGSignalCheck::os_is_bookworm()) ? 1 : 0;
 }
 
 # Expected framebuffer channels for a grey or colour window. $max 4095:
@@ -813,12 +825,13 @@ for(my $n=0;$n<@scenarios;$n++) {
  my @avi=@{$if->{bytes}};
  # The AVI comes from the kernel log, where the Pi 4's patched vc4 writes
  # it at every mode set: there a readable log without a single AVI line
- # is a module that lost the patch, and the AVI checks fail. The Pi 5's
- # vc4 does not log them, so read its debugfs infoframes/avi via HDMI_PACKET
+ # is a module that lost the patch, and the AVI checks fail. The Bookworm
+ # kernel's vc4 (Pi 4 and Pi 5) does not log them, so read its debugfs
+ # infoframes/avi via HDMI_PACKET
  # slot 2; only when neither source yields an AVI is it marked not verified.
  my $avi_from_debugfs=0;
  my $avi_slot_off=0;
- if(!@avi && !$if->{count} && board_is_pi5()) {
+ if(!@avi && !$if->{count} && &kms_debugfs_readback()) {
   my $pkt2=&sudo_cmd("HDMI_PACKET",2);
   my $p=PGSelfTestCheck::packet_fields($pkt2,2);
   if($p && $p->{enabled} eq "0") {
@@ -829,7 +842,7 @@ for(my $n=0;$n<@scenarios;$n++) {
    $avi_from_debugfs=1;
   }
  }
- my $avi_not_logged=(!$if->{unread} && !$if->{count} && !$avi_from_debugfs && board_is_pi5()) ? 1 : 0;
+ my $avi_not_logged=(!$if->{unread} && !$if->{count} && !$avi_from_debugfs && &kms_debugfs_readback()) ? 1 : 0;
  my $avi_unread=(($if->{unread} && !$avi_from_debugfs) || $avi_not_logged) ? 1 : 0;
  my %fmt_name=(0=>"RGB",1=>"YCbCr 4:2:2",2=>"YCbCr 4:4:4");
  my $avi_format=@avi > 4 ? ($fmt_name{($avi[4]>>5)&3} || "?") : "";
@@ -851,7 +864,7 @@ for(my $n=0;$n<@scenarios;$n++) {
   add_check($entry,"AVI infoframe",$format,"not verified (kernel log not readable)",0,1);
   $entry->{unverified}=1;
  } elsif($avi_not_logged) {
-  add_check($entry,"AVI infoframe",$format,"not verified (no AVI infoframe in the kernel log: the Pi 5's vc4 module does not log them)",0,1);
+  add_check($entry,"AVI infoframe",$format,"not verified (no AVI infoframe in the kernel log: the Bookworm kernel's vc4 module does not log them)",0,1);
   $entry->{unverified}=1;
  } else {
   add_check($entry,"AVI colour format",$format,$avi_format || "none",$avi_format eq $format);
