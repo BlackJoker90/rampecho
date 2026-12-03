@@ -317,6 +317,7 @@ sub vendor_infoframe {
   if($line!~/^slot=1 enabled=(\d) type=([0-9a-f]{2}) version=([0-9a-f]{2}) length=([0-9a-f]{2}) bytes=([0-9a-f:]*)/m);
  my ($on,$type,$ver,$len,@b)=($1,hex($2),hex($3),hex($4),map { hex($_) } split(/:/,$5));
  return { kind=>"none", label=>"none" } if($on ne "1");
+ return { kind=>"unreadable", label=>"slot 1 line cut short" } if(&slot_line_cut($line,1));
  my $label=sprintf("infoframe type 0x%02x",$type);
  return { kind=>"other", label=>$label } if($type != 0x81);
  # Checksum byte first, then the payload: type + version + length + all
@@ -513,6 +514,17 @@ sub write_pattern {
  open(my $rf,">","$var_dir/running/return") or return 0;
  close($rf);
  return 1;
+}
+
+# An enabled slot's line without the " source=" field pgen_hdmi_packet ends
+# every slot line with: cut short on the way, so the slot was not read, not
+# judged. A whole line with too few bytes (a short debugfs AVI) is a frame as
+# sent, judged as such.
+sub slot_line_cut {
+ my ($line,$slot)=@_;
+ my ($l)=($line // "")=~/^(slot=$slot enabled=1 .*)$/m;
+ return 0 if(!defined($l));
+ return $l=~/ source=[a-z-]+\s*$/ ? 0 : 1;
 }
 
 # Why pgen_hdmi_packet gave no frame for $slot that can be judged: the
@@ -813,6 +825,8 @@ for(my $n=0;$n<@scenarios;$n++) {
           PGSelfTestCheck::avi_fields([$p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}}])) {
   @avi=($p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}});
   $avi_source=$p->{source} // "";
+ } elsif(&slot_line_cut($pkt2,2)) {
+  $avi_why="slot 2 line cut short";
  } elsif($pkt2=~/^slot=2 enabled=1 type=([0-9a-f]{2}) version=[0-9a-f]{2} length=([0-9a-f]{2})/m) {
   $avi_bad=sprintf("slot 2 on, holding type 0x%s length 0x%s: no AVI infoframe",$1,$2);
   $avi_source=$src2 // "";
@@ -875,7 +889,10 @@ for(my $n=0;$n<@scenarios;$n++) {
  # no fallback there: without the register the check is not verified. The
  # DRM frame's bytes (HDR metadata fields) always come from packet RAM slot 7.
  my $pkt=$reg{"HDMI_RAM_PACKET_CONFIG"};
- my $drm_on=defined($pkt) ? (($pkt & 0x80) ? 1 : 0) : $if->{drm};
+ # The slot bit counts only with the global VC4_HDMI_RAM_PACKET_ENABLE (bit
+ # 16) on: vc4 needs it to store a packet (vc4_hdmi_write_infoframe WARN);
+ # not read back at the cable.
+ my $drm_on=defined($pkt) ? ((($pkt & 0x10000) && ($pkt & 0x80)) ? 1 : 0) : $if->{drm};
  my $drm_log_unread=($if->{unread} || !$if->{count}) ? 1 : 0;
  my $drm_tag=defined($pkt) ? "" : " (from the kernel log, not the packet gate)";
  if(!defined($pkt) && $drm_log_unread) {

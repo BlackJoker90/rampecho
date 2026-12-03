@@ -10,7 +10,9 @@
 #   byte 28-29  = max_fall (cd/m^2)
 #
 # Also surfaces the kernel's HDMI RAM_PACKET_CONFIG register.  bit7 is the
-# "DRM/HDR infoframe enable" bit — if it's 0 the TV never sees the EOTF
+# "DRM/HDR infoframe enable" bit and bit16 the global packet RAM enable
+# (VC4_HDMI_RAM_PACKET_ENABLE, vc4_regs.h), which vc4 needs on to store a
+# packet. If either is 0 the TV never sees the EOTF
 # even though the connector property blob is set, and the panel will
 # decode the PQ-coded signal as gamma (which is the classic "20% reads
 # ~10x target" autocal failure mode).
@@ -18,7 +20,7 @@
 # Usage:  check-hdr-eotf.sh            # auto-find connected HDMI connector
 #         check-hdr-eotf.sh 33         # force connector id
 #
-# Exit:   0  = EOTF on wire is ST.2084 (PQ) AND RAM_PACKET_CONFIG bit7 is set
+# Exit:   0  = EOTF on wire is ST.2084 (PQ) AND RAM_PACKET_CONFIG bits 7 and 16 are set
 #         1  = anything else (with a diagnostic printed first)
 #         2  = modetest not available
 
@@ -79,7 +81,7 @@ EOTF = {0: "SDR (traditional gamma)",
 
 print "=== HDR_OUTPUT_METADATA on-wire check (vc4 connector %s) ===" % conn
 if rpc.strip():
-    print "RAM_PACKET_CONFIG (bit1=DV-VSIF  bit2=AVI  bit3=SPD  bit7=DRM/HDR):"
+    print "RAM_PACKET_CONFIG (bit1=DV-VSIF  bit2=AVI  bit3=SPD  bit7=DRM/HDR  bit16=packet RAM):"
     for ln in rpc.strip().splitlines():
         v = ln.rsplit("=", 1)[-1].strip()
         try:
@@ -87,8 +89,9 @@ if rpc.strip():
             bit7 = "ON " if iv & 0x80 else "OFF"
             bit2 = "on " if iv & 0x04 else "off"
             bit1 = "on " if iv & 0x02 else "off"
-            print "  %s  [DRM/HDR-bit7=%s  AVI-bit2=%s  DV-VSIF-bit1=%s]" \
-                % (ln, bit7, bit2, bit1)
+            bit16 = "on " if iv & 0x10000 else "OFF"
+            print "  %s  [DRM/HDR-bit7=%s  AVI-bit2=%s  DV-VSIF-bit1=%s  RAM-bit16=%s]" \
+                % (ln, bit7, bit2, bit1, bit16)
         except ValueError:
             print "  %s" % ln
 else:
@@ -165,13 +168,14 @@ w = (coord(18), coord(20))
 print "primaries          R=(%.4f,%.4f) G=(%.4f,%.4f) B=(%.4f,%.4f)" % (r+g+bl)
 print "white point        = (%.4f,%.4f)" % w
 
-# RAM_PACKET_CONFIG bit7 is the DRM/HDR infoframe gate
+# RAM_PACKET_CONFIG bit7 is the DRM/HDR infoframe gate; it counts only with
+# bit16 (VC4_HDMI_RAM_PACKET_ENABLE, needed to store a packet) on
 rpc_bit7 = False
 for ln in rpc.strip().splitlines():
     m = re.search(r"=\s*([0-9A-Fa-fx]+)\s*$", ln)
     if m:
         try:
-            if int(m.group(1), 16) & 0x80:
+            if int(m.group(1), 16) & 0x10080 == 0x10080:
                 rpc_bit7 = True
         except ValueError:
             pass
@@ -184,7 +188,7 @@ if eotf == 2 and rpc_bit7:
     print "      windows / picture-mode tone-map), not the source."
     sys.exit(0)
 elif eotf == 2 and not rpc_bit7:
-    print "FAIL: blob says EOTF=2 (PQ) but RAM_PACKET_CONFIG bit7 is OFF."
+    print "FAIL: blob says EOTF=2 (PQ) but RAM_PACKET_CONFIG bit7 or bit16 is OFF."
     print "      The TV never receives the HDR infoframe and decodes the"
     print "      PQ-coded signal as gamma -> autocal targets are unreachable."
     print "      Likely cause: PGeneratord is down (the renderer is the only"

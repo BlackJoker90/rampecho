@@ -405,8 +405,8 @@ sub drm_expect {
 # length=1a bytes=PB0:PB1:.. source=packet-ram". Returns {enabled, type,
 # version, length, pb=>[PB1..], checksum_ok, source} or undef; source is the
 # line's trailing "source=" field ("packet-ram", or "debugfs" for an AVI the
-# kernel gave), "" when the line has none. A slot that is off (its bit in
-# HDMI_RAM_PACKET_CONFIG clear) holds whatever is in the RAM, after boot
+# kernel gave), "" when the line has none. A slot that is off (its bit or the
+# global bit 16 in HDMI_RAM_PACKET_CONFIG clear) holds whatever is in the RAM, after boot
 # random bytes with any length: then {enabled=>0, ...} without pb and
 # checksum_ok when the bytes do not make a packet.
 sub packet_fields {
