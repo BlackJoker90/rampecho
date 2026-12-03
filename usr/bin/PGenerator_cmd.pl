@@ -153,8 +153,8 @@ sub hdmi_packet_probe(@) {
  if(!-x $probe) { print "ERR $probe missing\n"; exit 1; }
  # sudo passes only PG_CMD on (env_keep in sudoers); this stays as a second
  # guard: the read goes to the real device tree, /dev/mem and debugfs, never
- # to a test's stand-ins.
- delete @ENV{qw(PGEN_DEVICE_TREE PGEN_DEV_MEM PGEN_DEBUGFS_DRI)};
+ # to a test's stand-ins, on the connected port.
+ delete @ENV{qw(PGEN_DEVICE_TREE PGEN_DEV_MEM PGEN_DEBUGFS_DRI PGEN_HDMI_PORT)};
  system($probe,@slots);
  exit(0);
 }

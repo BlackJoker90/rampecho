@@ -6,8 +6,10 @@
 # "bytes" starts with the checksum (PB0); "source" says where the frame was
 # read: packet-ram (the HDMI block's RAM, through /dev/mem) or debugfs (the
 # kernel's copy of the frame, only ever for the AVI, see below). A packet-RAM
-# slot is on the wire when its bit in HDMI_RAM_PACKET_CONFIG is set
-# ("enabled"); a disabled slot can still hold an old frame. Slots follow vc4:
+# slot counts as on the wire when its bit and the global packet RAM enable
+# (bit 16, VC4_HDMI_RAM_PACKET_ENABLE) in HDMI_RAM_PACKET_CONFIG are set
+# ("enabled", see slot_enabled); a disabled slot can still hold an old
+# frame. Slots follow vc4:
 # 1 vendor (VSIF), 2 AVI, 3 SPD, 7 DRM. Default: slots 1, 3 and 7. Needs
 # root (/dev/mem). Python 3.5.
 # Boards: BCM2711 (Pi 4, Pi 400, CM4) and BCM2712 (Pi 5, 500, CM5), on any
@@ -218,14 +220,21 @@ def slot_line(slot, enabled, header, body, source):
         ":".join("%02x" % x for x in body), source)
 
 
-def debugfs_line(slot, raw, cfg):
-    # The kernel's copy, not the wire: enabled needs the global
-    # VC4_HDMI_RAM_PACKET_ENABLE (bit 16) and the slot bit; "?" when
-    # hdmiN_regs is unreadable.
+def slot_enabled(cfg, slot):
+    """"1" when the slot's own bit and the global VC4_HDMI_RAM_PACKET_ENABLE
+    (bit 16 of HDMI_RAM_PACKET_CONFIG, vc4_regs.h) are set. vc4 needs bit 16
+    on to store a packet (WARN_ONCE "Packet RAM has to be on to store the
+    packet." in vc4_hdmi_write_infoframe), so a slot bit without it counts
+    as not sent; not read back at the cable. "?" when hdmiN_regs is
+    unreadable."""
     if cfg is None:
-        enabled = "?"
-    else:
-        enabled = "1" if ((cfg & 0x10000) and ((cfg >> slot) & 1)) else "0"
+        return "?"
+    return "1" if ((cfg & 0x10000) and ((cfg >> slot) & 1)) else "0"
+
+
+def debugfs_line(slot, raw, cfg):
+    # The kernel's copy, not the wire; enabled as for the packet RAM.
+    enabled = slot_enabled(cfg, slot)
     if len(raw) >= 4:
         header = [raw[0], raw[1], raw[2]]
         return slot_line(slot, enabled, header, list(raw[3:3 + header[2] + 1]), "debugfs")
@@ -253,7 +262,9 @@ def main():
     region = packet_ram(port)
     if region is None and board == BCM2711:
         region = (PACKET_RAM_FALLBACK.get(port, PACKET_RAM_FALLBACK[0]), PACKET_RAM_FALLBACK_SIZE)
-    wanted = sorted(set(slots))
+    # Slots count from 0: a negative one would index before the region.
+    negative = sorted(set(s for s in slots if s < 0))
+    wanted = sorted(set(s for s in slots if s >= 0))
     # A slot past the end of the region would read another block's
     # registers: never mapped, named instead.
     outside = [s for s in wanted if region is not None and (s + 1) * STRIDE > region[1]]
@@ -271,7 +282,7 @@ def main():
     for slot in inside:
         got = ram.get(slot)
         if got:
-            enabled = "?" if cfg is None else str((cfg >> slot) & 1)
+            enabled = slot_enabled(cfg, slot)
             lines.append(slot_line(slot, enabled, got[0], got[1], "packet-ram"))
         elif slot == 2:
             # The packet RAM cannot be read: the kernel's copy of the AVI,
@@ -285,6 +296,8 @@ def main():
             print("port=%s hdmi=%d source=debugfs" % (name, port))
     else:
         print("port=%s hdmi=%d packet=0x%08x" % (name, port, region[0]))
+    for slot in negative:
+        print("ERR slot %d is no packet slot" % slot)
     for slot in outside:
         print("ERR slot %d outside the packet region (0x%x bytes)" % (slot, region[1]))
     for line in lines:

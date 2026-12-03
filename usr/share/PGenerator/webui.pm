@@ -12627,7 +12627,7 @@ sub webui_create_logs_bundle (@) {
  push @out, ($wire_report ne "" ? $wire_report : "(no DOVI/HDR blob properties on this kernel)");
  my $ram_packet=`grep RAM_PACKET_CONFIG /sys/kernel/debug/dri/*/hdmi*_regs 2>/dev/null`;
  chomp($ram_packet);
- push @out, "RAM_PACKET_CONFIG (bit1=vendor/DV VSIF, bit2=AVI, bit7=DRM/HDR):", ($ram_packet ne "" ? $ram_packet : "(debugfs unavailable)");
+ push @out, "RAM_PACKET_CONFIG (bit1=vendor/DV VSIF, bit2=AVI, bit7=DRM/HDR, bit16=packet RAM on, needed to store a packet):", ($ram_packet ne "" ? $ram_packet : "(debugfs unavailable)");
  push @out, &webui_logs_bundle_hdmi_link();
 
  # Signal Self-Test: last result, its output, a scanout probe now
@@ -13952,8 +13952,10 @@ sub webui_hdmi_link_info (@) {
  # Without a renderer the link carries the console/splash mode, not the
  # configured signal.
  my $renderer=&webui_renderer_alive();
- # Packet id 3 (SPD, type 0x83) in the infoframe packet enable register.
- my $spd_sent=defined($reg{"HDMI_RAM_PACKET_CONFIG"}) ? (($reg{"HDMI_RAM_PACKET_CONFIG"} & 0x8) ? 1 : 0) : -1;
+ # Packet id 3 (SPD, type 0x83) in the infoframe packet enable register,
+ # counted only with the global packet RAM enable (bit 16,
+ # VC4_HDMI_RAM_PACKET_ENABLE) on: vc4 needs it to store a packet.
+ my $spd_sent=defined($reg{"HDMI_RAM_PACKET_CONFIG"}) ? ((($reg{"HDMI_RAM_PACKET_CONFIG"} & 0x10008)==0x10008) ? 1 : 0) : -1;
  return {port=>$port,bpc=>$bpc,gcp=>$gcp,tmds_mhz=>$tmds,renderer=>$renderer,spd_sent=>$spd_sent};
 }
 
