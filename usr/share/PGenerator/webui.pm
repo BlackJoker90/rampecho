@@ -9664,16 +9664,29 @@ sub _webui_ccss_from_ti3 (@) {
    }
   }
 
-  # Build the per-wavelength data structure used by the shared CCSS builder.
-  my @data;
-  for my $j (0..$spec_n-1) {
-   my $wl=$nmstart+($j*($nmend-$nmstart)/($spec_n>1?$spec_n-1:1));
-   my %pt=(wl=>$wl,r=>$sets[0]->[$j],g=>$sets[1]->[$j],b=>$sets[2]->[$j]);
-   $pt{w}=$sets[3]->[$j] if($has_white);
-   push @data,\%pt;
+  # Resample all spectral sets to 380-780 nm (1 nm) so multi-set EDRs (7-patch
+  # RGBWCMY or multi-panel family EDRs) keep every sample on import.
+  my @series_list;
+  my $den=($spec_n>1)?($spec_n-1):1;
+  my $is_1nm_grid=($spec_n==401 && abs($nmstart-380.0)<0.001 && abs($nmend-780.0)<0.001) ? 1 : 0;
+  foreach my $s (@sets) {
+   if($is_1nm_grid) {
+    push @series_list,[@{$s}];
+   } else {
+    my @pts;
+    for my $j (0..$spec_n-1) {
+     my $wl=$nmstart+($j*($nmend-$nmstart)/$den);
+     push @pts,{wl=>$wl,v=>$s->[$j]};
+    }
+    my @series;
+    for(my $nm=380;$nm<=780;$nm++) {
+     push @series,&_interp_spectral(\@pts,"v",$nm);
+    }
+    push @series_list,\@series;
+   }
   }
 
-  my $ccss_content=&_webui_csv_data_to_ccss(\@data,$profile_name,$orig_filename,$has_white);
+  my $ccss_content=&_webui_csv_rows_to_ccss(\@series_list,$profile_name,$orig_filename);
   if(!$ccss_content) {
    return (0,"Failed to build CCSS from EDR spectral data","");
   }
@@ -9993,7 +10006,7 @@ sub webui_ccss_upload (@) {
  # Assume CSV — try to convert
  my $ccss_content=&csv_to_ccss($raw,$name,$orig_filename);
  if(!$ccss_content) {
-   return '{"status":"error","message":"Failed to parse upload. Supported formats: CCSS, EDR, TI3, CSV with wavelength,R,G,B,W columns, or raw 3/4-row spectral CSV (380-780nm)"}';
+   return '{"status":"error","message":"Failed to parse upload. Supported formats: CCSS, EDR, TI3, CSV with wavelength,R,G,B,W columns, or raw multi-row spectral CSV (380-780nm)"}';
  }
 
  return &_webui_ccss_save_content($ccss_content,$custom_storage_dir,$safe_name,"CSV converted to CCSS");
@@ -10430,7 +10443,9 @@ sub webui_ccss_validate (@) {
 
    my $global_max=0;
    my @parsed_samples;
-   my @default_labels=("Red","Green","Blue","White");
+   my @default_labels=(scalar(@samples)==7)
+    ? ("Red","Green","Blue","White","Cyan","Magenta","Yellow")
+    : ("Red","Green","Blue","White");
    for(my $idx=0;$idx<scalar(@samples);$idx++) {
     my $sample=$samples[$idx];
     my @values=@{$sample->{values}||[]};
@@ -10483,14 +10498,15 @@ sub webui_ccss_validate (@) {
 
   sub _webui_ccss_preview_payload (@) {
    my ($parsed,$resolved_source)=@_;
+   my $val_prec=($parsed->{max_value} && $parsed->{max_value}<0.01) ? 8 : 6;
    my @sample_json;
    foreach my $sample (@{$parsed->{samples}||[]}) {
-    my @values_json=map { &_webui_ccss_format_number($_,6) } @{$sample->{values}||[]};
+    my @values_json=map { &_webui_ccss_format_number($_,$val_prec) } @{$sample->{values}||[]};
     push @sample_json,
      '{"id":"'.&_webui_json_escape($sample->{id}).'"'
      .',"label":"'.&_webui_json_escape($sample->{label}).'"'
      .',"peak_nm":'.&_webui_ccss_format_number($sample->{peak_nm},3)
-     .',"peak_value":'.&_webui_ccss_format_number($sample->{peak_value},6)
+     .',"peak_value":'.&_webui_ccss_format_number($sample->{peak_value},$val_prec)
      .',"values":['.join(',',@values_json).']}'
     ;
    }
@@ -10508,8 +10524,8 @@ sub webui_ccss_validate (@) {
     .',"bands":'.($parsed->{bands}+0)
     .',"start_nm":'.&_webui_ccss_format_number($parsed->{start_nm},3)
     .',"end_nm":'.&_webui_ccss_format_number($parsed->{end_nm},3)
-    .',"norm":'.&_webui_ccss_format_number($parsed->{norm},6)
-    .',"max_value":'.&_webui_ccss_format_number($parsed->{max_value},6)
+    .',"norm":'.&_webui_ccss_format_number($parsed->{norm},$val_prec)
+    .',"max_value":'.&_webui_ccss_format_number($parsed->{max_value},$val_prec)
     .',"wavelengths":['.join(',',@wavelengths_json).']'
     .',"samples":['.join(',',@sample_json).']'
     .'}';
@@ -10519,7 +10535,7 @@ sub webui_ccss_validate (@) {
    my ($parsed)=@_;
    my @samples=@{$parsed->{samples}||[]};
     my @wavelengths=@{$parsed->{wavelengths}||[]};
-    my $can_emit_raw_rows=((scalar(@samples)==3 || scalar(@samples)==4) && scalar(@wavelengths)==401);
+    my $can_emit_raw_rows=(scalar(@samples)>=3 && scalar(@samples)<=100 && scalar(@wavelengths)==401);
     if($can_emit_raw_rows) {
      my $is_uniform_1nm=1;
      $is_uniform_1nm=0 if(abs((($wavelengths[0]||0)+0)-380)>0.01 || abs((($wavelengths[-1]||0)+0)-780)>0.01);
@@ -10530,7 +10546,7 @@ sub webui_ccss_validate (@) {
      if($is_uniform_1nm) {
       my @lines;
       foreach my $sample (@samples) {
-      my @values=map { sprintf("%.2E",(defined($_) ? $_ : 0)+0) } @{$sample->{values}||[]};
+      my @values=map { sprintf("%.6E",(defined($_) ? $_ : 0)+0) } @{$sample->{values}||[]};
       push @lines, join(',',@values);
       }
       return join("\n",@lines)."\n";
@@ -10538,14 +10554,20 @@ sub webui_ccss_validate (@) {
     }
    my @headers=("wavelength");
    for(my $idx=0;$idx<scalar(@samples);$idx++) {
-    push @headers, ($idx==0 ? "R" : $idx==1 ? "G" : $idx==2 ? "B" : $idx==3 ? "W" : ("Set".($idx+1)));
+    my $h=($idx==0 ? "R" : $idx==1 ? "G" : $idx==2 ? "B" : $idx==3 ? "W"
+     : (scalar(@samples)==7 && $idx==4) ? "C"
+     : (scalar(@samples)==7 && $idx==5) ? "M"
+     : (scalar(@samples)==7 && $idx==6) ? "Y"
+     : ("Set".($idx+1)));
+    push @headers, $h;
    }
+   my $col_prec=($parsed->{max_value} && $parsed->{max_value}<0.01) ? 8 : 6;
    my @lines=(join(',',@headers));
    for(my $i=0;$i<scalar(@wavelengths);$i++) {
     my @row=(&_webui_ccss_format_number($wavelengths[$i],3));
     foreach my $sample (@samples) {
      my $value=(ref($sample->{values}) eq "ARRAY" && defined($sample->{values}->[$i])) ? $sample->{values}->[$i] : 0;
-     push @row, &_webui_ccss_format_number($value,6);
+     push @row, &_webui_ccss_format_number($value,$col_prec);
     }
     push @lines, join(',',@row);
    }
@@ -10678,7 +10700,6 @@ sub webui_ccss_validate (@) {
    my $creation_tool="rampecho CCSS export";
    $creation_tool.=" - ".$parsed->{originator} if($parsed->{originator});
    my $tech_type=&_webui_ccss_edr_tech_type($parsed->{technology},$parsed->{display},$parsed->{safe_name});
-   my $norm=($parsed->{norm}||0)+0;
 
   my $edr=pack(
    "a9 x7 L< L<",
@@ -10701,7 +10722,7 @@ sub webui_ccss_validate (@) {
     1,
     380.0,
     780.0,
-    $norm,
+    1.0,
     0
    );
 
@@ -10870,46 +10891,50 @@ sub _webui_ccss_guess_meta (@) {
  return ($display,$technology);
 }
 
-sub _webui_csv_data_to_ccss (@) {
- my ($data,$profile_name,$orig_filename,$has_white)=@_;
- return undef if(ref($data) ne "ARRAY" || scalar(@{$data})<10);
+sub _webui_csv_rows_to_ccss (@) {
+ my ($series_list,$profile_name,$orig_filename)=@_;
+ return undef if(ref($series_list) ne "ARRAY" || scalar(@{$series_list})<3);
 
- my @resampled;
- for(my $nm=380;$nm<=780;$nm++) {
-  my %pt=(wl=>$nm);
-  for my $ch ("r","g","b","w") {
-   next if($ch eq "w" && !$has_white);
-   $pt{$ch}=&_interp_spectral($data,$ch,$nm);
-  }
-  push @resampled,\%pt;
- }
-
- my $num_sets=$has_white?4:3;
  my $norm=0;
- for my $pt (@resampled) {
-  for my $ch ("r","g","b",($has_white?"w":())) {
-   $norm=$pt->{$ch} if($pt->{$ch}>$norm);
+ for my $series (@{$series_list}) {
+  return undef if(ref($series) ne "ARRAY" || scalar(@{$series})!=401);
+  for my $v (@{$series}) {
+   $norm=$v if($v>$norm);
   }
  }
  $norm=1 if($norm<=0);
+ my $dec=($norm>=1.0) ? 6 : ($norm>=0.01) ? 8 : 9;
+ my $fmt="%.".$dec."f";
 
- my $bands=scalar(@resampled);
+ my $bands=401;
+ my $num_sets=scalar(@{$series_list});
  my $now_str=localtime();
  my ($display_name,$technology_name)=&_webui_ccss_guess_meta($profile_name,$orig_filename);
  my $ccss="CCSS   \n\n";
  $ccss.="DESCRIPTOR \"$profile_name\"\n";
  $ccss.="ORIGINATOR \"PGenerator+ csv2ccss converter\"\n";
  $ccss.="CREATED \"$now_str\"\n";
+ $ccss.="KEYWORD \"DISPLAY\"\n";
  $ccss.="DISPLAY \"$display_name\"\n";
- $ccss.="TECHNOLOGY \"$technology_name\"\n" if($technology_name ne "");
+ if($technology_name ne "") {
+  $ccss.="KEYWORD \"TECHNOLOGY\"\n";
+  $ccss.="TECHNOLOGY \"$technology_name\"\n";
+ }
  $ccss.="KEYWORD \"DISPLAY_TYPE_REFRESH\"\n";
  $ccss.="DISPLAY_TYPE_REFRESH \"NO\"\n";
+ $ccss.="KEYWORD \"REFERENCE\"\n";
  $ccss.="REFERENCE \"User provided\"\n";
+ $ccss.="KEYWORD \"SPECTRAL_BANDS\"\n";
  $ccss.="SPECTRAL_BANDS \"$bands\"\n";
+ $ccss.="KEYWORD \"SPECTRAL_START_NM\"\n";
  $ccss.="SPECTRAL_START_NM \"380.000000\"\n";
+ $ccss.="KEYWORD \"SPECTRAL_END_NM\"\n";
  $ccss.="SPECTRAL_END_NM \"780.000000\"\n";
- $ccss.=sprintf("SPECTRAL_NORM \"%f\"\n",$norm);
+ $ccss.="KEYWORD \"SPECTRAL_NORM\"\n";
+ $ccss.=sprintf("SPECTRAL_NORM \"$fmt\"\n",$norm);
  $ccss.="\n";
+ $ccss.="KEYWORD \"SAMPLE_ID\"\n";
+ for(my $nm=380;$nm<=780;$nm++) { $ccss.="KEYWORD \"SPEC_$nm\"\n"; }
  $ccss.="NUMBER_OF_FIELDS ".($bands+1)."\n";
  $ccss.="BEGIN_DATA_FORMAT\n";
  $ccss.="SAMPLE_ID";
@@ -10917,17 +10942,79 @@ sub _webui_csv_data_to_ccss (@) {
  $ccss.="\nEND_DATA_FORMAT\n\n";
  $ccss.="NUMBER_OF_SETS $num_sets\n";
  $ccss.="BEGIN_DATA\n";
- my @channels=("r","g","b");
- push @channels,"w" if($has_white);
  my $set_id=1;
- for my $ch (@channels) {
+ for my $series (@{$series_list}) {
   $ccss.=$set_id;
-  for my $pt (@resampled) { $ccss.=sprintf(" %f",$pt->{$ch}); }
+  for my $v (@{$series}) {
+   my $s=sprintf($fmt,$v);
+   $s=~s/^-// if($s=~/^-/ && $s+0==0);
+   $ccss.=" ".$s;
+  }
   $ccss.="\n";
   $set_id++;
  }
  $ccss.="END_DATA\n";
  return $ccss;
+}
+
+sub _webui_csv_band_shares (@) {
+ my ($series)=@_;
+ my ($b,$g,$r)=(0,0,0);
+ for(my $i=0;$i<401;$i++) {
+  my $v=$series->[$i]||0;
+  next if($v<=0);
+  if($i<116) { $b+=$v; }
+  elsif($i<201) { $g+=$v; }
+  else { $r+=$v; }
+ }
+ my $t=($r+$g+$b) || 1;
+ return ($r/$t,$g/$t,$b/$t);
+}
+
+sub _webui_csv_order_block (@) {
+ my ($rows)=@_;
+ my $n=scalar(@{$rows});
+ return $rows if($n!=4 && $n!=7);
+ my @sh=map { [&_webui_csv_band_shares($_)] } @{$rows};
+ my ($ri,$gi,$bi)=(0,0,0);
+ for(my $i=1;$i<$n;$i++) {
+  $ri=$i if($sh[$i][0]>$sh[$ri][0]);
+  $gi=$i if($sh[$i][1]>$sh[$gi][1]);
+  $bi=$i if($sh[$i][2]>$sh[$bi][2]);
+ }
+ return $rows if($ri==$gi || $ri==$bi || $gi==$bi);
+ my %used=($ri=>1,$gi=>1,$bi=>1);
+ my @rem=grep { !$used{$_} } (0..$n-1);
+ if($n==4) {
+  return [$rows->[$ri],$rows->[$gi],$rows->[$bi],$rows->[$rem[0]]];
+ }
+ my ($ci,$mi,$yi)=($rem[0],$rem[0],$rem[0]);
+ for my $i (@rem) {
+  $ci=$i if($sh[$i][0]<$sh[$ci][0]);
+  $mi=$i if($sh[$i][1]<$sh[$mi][1]);
+  $yi=$i if($sh[$i][2]<$sh[$yi][2]);
+ }
+ return $rows if($ci==$mi || $ci==$yi || $mi==$yi);
+ my %sused=($ci=>1,$mi=>1,$yi=>1);
+ my ($wi)=grep { !$sused{$_} } @rem;
+ return [$rows->[$ri],$rows->[$gi],$rows->[$bi],$rows->[$wi],$rows->[$ci],$rows->[$mi],$rows->[$yi]];
+}
+
+sub _webui_csv_data_to_ccss (@) {
+ my ($data,$profile_name,$orig_filename,$has_white)=@_;
+ return undef if(ref($data) ne "ARRAY" || scalar(@{$data})<10);
+
+ my @channels=("r","g","b");
+ push @channels,"w" if($has_white);
+ my @series_list;
+ for my $ch (@channels) {
+  my @series;
+  for(my $nm=380;$nm<=780;$nm++) {
+   push @series,&_interp_spectral($data,$ch,$nm);
+  }
+  push @series_list,\@series;
+ }
+ return &_webui_csv_rows_to_ccss(\@series_list,$profile_name,$orig_filename);
 }
 
 sub csv_to_ccss (@) {
@@ -10936,48 +11023,87 @@ sub csv_to_ccss (@) {
  return undef if(!@all_lines);
 
  my @first_cols=split(/[,\t]/,$all_lines[0],-1);
- if((scalar(@all_lines)==3 || scalar(@all_lines)==4) && scalar(@first_cols)>=50) {
+ if(scalar(@all_lines)>=3 && scalar(@all_lines)<=100 && scalar(@first_cols)>=50) {
   my $bands=scalar(@first_cols);
   my $raw_row_major=1;
-  foreach my $line (@all_lines) {
-   my @cells=split(/[,\t]/,$line,-1);
+  my @raw_rows;
+  my $all_last_empty=1;
+  for(my $row_idx=0;$row_idx<scalar(@all_lines);$row_idx++) {
+   my @cells=split(/[,\t]/,$all_lines[$row_idx],-1);
    if(scalar(@cells)!=$bands) { $raw_row_major=0; last; }
+   my @clean;
    for(my $i=0;$i<$bands;$i++) {
     my $val=$cells[$i];
-    $val=~s/^\x{FEFF}// if($i==0);
-    $val=~s/[^\d.eE\-+]//g;
-    if($val eq "") { $raw_row_major=0; last; }
+    if($i==0) {
+     $val=~s/^\xEF\xBB\xBF//;
+     $val=~s/^\x{FEFF}//;
+    }
+    $val=~s/^\s+|\s+$//g;
+    $val=$1 if($val=~/^"(.*)"$/);
+    $val=~s/^\s+|\s+$//g;
+    push @clean,$val;
    }
-   last if(!$raw_row_major);
+   $all_last_empty=0 if($clean[-1] ne "");
+   push @raw_rows,\@clean;
+  }
+  if($raw_row_major && $all_last_empty && $bands>50) {
+   foreach my $r (@raw_rows) { pop @{$r}; }
+   $bands--;
+  }
+  my @rows;
+  if($raw_row_major) {
+   foreach my $clean (@raw_rows) {
+    my @values;
+    my $numeric_count=0;
+    for(my $i=0;$i<$bands;$i++) {
+     my $val=$clean->[$i];
+     if($val eq "") {
+      push @values, 0;
+      next;
+     }
+     if($val!~/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/) {
+      $raw_row_major=0;
+      last;
+     }
+     $numeric_count++;
+     push @values, $val+0;
+    }
+    if(!$raw_row_major || $numeric_count < int($bands/2)) { $raw_row_major=0; last; }
+    push @rows,\@values;
+   }
   }
   if($raw_row_major) {
    my $step=$bands>1 ? (400/($bands-1)) : 1;
    return undef if($step<=0);
-   my @rows;
-   foreach my $line (@all_lines) {
-    my @cells=split(/[,\t]/,$line,-1);
-    my @values;
-    for(my $i=0;$i<$bands;$i++) {
-     my $val=$cells[$i];
-     $val=~s/^\x{FEFF}// if($i==0);
-     $val=~s/[^\d.eE\-+]//g;
-     push @values, ($val ne "" ? $val+0 : 0);
+   my @resampled_rows;
+   foreach my $r (@rows) {
+    if($bands==401) {
+     push @resampled_rows,$r;
+    } else {
+     my @pts;
+     for(my $idx=0;$idx<$bands;$idx++) {
+      push @pts,{wl=>380+($idx*$step),v=>$r->[$idx]};
+     }
+     my @series;
+     for(my $nm=380;$nm<=780;$nm++) {
+      push @series,&_interp_spectral(\@pts,"v",$nm);
+     }
+     push @resampled_rows,\@series;
     }
-    push @rows,\@values;
    }
-   my $has_white=(scalar(@rows)>=4)?1:0;
-   my @data;
-   for(my $idx=0;$idx<$bands;$idx++) {
-    my %row=(
-     wl=>380+($idx*$step),
-     r=>$rows[0]->[$idx],
-     g=>$rows[1]->[$idx],
-     b=>$rows[2]->[$idx]
-    );
-    $row{w}=$rows[3]->[$idx] if($has_white);
-    push @data,\%row;
+   my $n=scalar(@resampled_rows);
+   my @ordered;
+   if($n==4 || $n==7) {
+    @ordered=@{&_webui_csv_order_block(\@resampled_rows)};
+   } elsif($n>=8 && ($n % 4)==0) {
+    for(my $off=0;$off<$n;$off+=4) {
+     my @blk=@resampled_rows[$off..$off+3];
+     push @ordered,@{&_webui_csv_order_block(\@blk)};
+    }
+   } else {
+    @ordered=@resampled_rows;
    }
-   return &_webui_csv_data_to_ccss(\@data,$profile_name,$orig_filename,$has_white);
+   return &_webui_csv_rows_to_ccss(\@ordered,$profile_name,$orig_filename);
   }
  }
 
@@ -10986,16 +11112,20 @@ sub csv_to_ccss (@) {
  return undef if(!$header);
  my @cols=split(/[,\t]/,$header);
  my ($wl_col,$r_col,$g_col,$b_col,$w_col)=(-1,-1,-1,-1,-1);
+ my @extra_cols;
  for(my $i=0;$i<scalar(@cols);$i++) {
   my $c=lc($cols[$i]);
+  $c=~s/^\xEF\xBB\xBF// if($i==0);
   $c=~s/^\s+|\s+$//g;
   $c=~s/^\x{FEFF}//;
   $c=~s/^"(.*)"$/$1/;
+  $c=~s/^\s+|\s+$//g;
   if($c=~/^(wavelength|nm|lambda|wl)$/) { $wl_col=$i; }
   elsif($c=~/^(red|r)$/) { $r_col=$i; }
   elsif($c=~/^(green|g)$/) { $g_col=$i; }
   elsif($c=~/^(blue|b)$/) { $b_col=$i; }
   elsif($c=~/^(white|w)$/) { $w_col=$i; }
+  elsif($c=~/^(cyan|c|magenta|m|yellow|y|set\d+)$/) { push @extra_cols,$i; }
  }
  if($wl_col<0) {
   my @first_vals;
@@ -11005,12 +11135,23 @@ sub csv_to_ccss (@) {
   }
   if(@first_vals && $first_vals[0]>=300 && $first_vals[0]<=400) {
    $wl_col=0;
-   if(scalar(@cols)>=5) { $r_col=1;$g_col=2;$b_col=3;$w_col=4; }
-   elsif(scalar(@cols)>=4) { $r_col=1;$g_col=2;$b_col=3; }
-   else { return undef; }
+   if(scalar(@cols)>=5) {
+    $r_col=1;$g_col=2;$b_col=3;$w_col=4;
+    @extra_cols=(5..scalar(@cols)-1) if(scalar(@cols)>5);
+   } elsif(scalar(@cols)>=4) {
+    $r_col=1;$g_col=2;$b_col=3;
+   } else {
+    return undef;
+   }
   }
  }
  return undef if($wl_col<0 || $r_col<0 || $g_col<0 || $b_col<0);
+
+ my @col_specs=([$r_col,"s0"],[$g_col,"s1"],[$b_col,"s2"]);
+ push @col_specs,[$w_col,"s3"] if($w_col>=0);
+ for(my $ei=0;$ei<scalar(@extra_cols) && scalar(@col_specs)<100;$ei++) {
+  push @col_specs,[$extra_cols[$ei],"s".scalar(@col_specs)];
+ }
 
  my @data;
  for my $line (@lines) {
@@ -11019,17 +11160,23 @@ sub csv_to_ccss (@) {
   my $wl=$v[$wl_col]; $wl=~s/[^\d.]//g;
   next if($wl eq "" || $wl<300 || $wl>900);
   my %row=(wl=>$wl+0);
-  for my $ch (["r",$r_col],["g",$g_col],["b",$b_col]) {
-   my $val=$v[$ch->[1]]||0; $val=~s/[^\d.eE\-+]//g; $val=($val+0);
-   $row{$ch->[0]}=$val;
-  }
-  if($w_col>=0 && defined $v[$w_col]) {
-   my $val=$v[$w_col]||0; $val=~s/[^\d.eE\-+]//g;
-   $row{w}=$val+0;
+  for my $spec (@col_specs) {
+   my $val=defined($v[$spec->[0]]) ? $v[$spec->[0]] : 0;
+   $val=~s/[^\d.eE\-+]//g;
+   $row{$spec->[1]}=($val ne "" ? $val+0 : 0);
   }
   push @data,\%row;
  }
- return &_webui_csv_data_to_ccss(\@data,$profile_name,$orig_filename,($w_col>=0)?1:0);
+ return undef if(scalar(@data)<10);
+ my @series_list;
+ for my $spec (@col_specs) {
+  my @series;
+  for(my $nm=380;$nm<=780;$nm++) {
+   push @series,&_interp_spectral(\@data,$spec->[1],$nm);
+  }
+  push @series_list,\@series;
+ }
+ return &_webui_csv_rows_to_ccss(\@series_list,$profile_name,$orig_filename);
 }
 
 sub _interp_spectral (@) {

@@ -681,6 +681,7 @@ body.layout-desktop [data-widget="lg"] .grid>.field>input:not([type=checkbox]),b
 .ccss-field>.ccss-editor-label,.ccss-field>.file-pick,.ccss-field>.ccss-editor-status{margin:0}
 .ccss-upload-field{gap:4px;flex:1 0 auto}
 .ccss-import-panel>.ccss-editor-sub{margin:0}
+#ccssPreviewFilter{display:block;width:100%;margin-bottom:8px}
 #ccssPreviewSelect{width:100%}
 .ccss-viewer-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
 .ccss-lock-toggle{display:inline-flex;align-items:center;gap:8px;margin-right:auto;font-size:var(--fs-sm);color:var(--text-secondary);white-space:nowrap;cursor:pointer}

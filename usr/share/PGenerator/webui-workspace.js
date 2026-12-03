@@ -20035,6 +20035,28 @@ function ccssFormatDropdownLabel(entry){
  return filenameLabel;
 }
 
+function ccssBuildLabelCounts(files){
+ const counts=new Map();
+ (Array.isArray(files)?files:[]).forEach(entry=>{
+  if(!entry||!entry.name) return;
+  const key=ccssFormatDropdownLabel(entry).toLowerCase();
+  if(!key) return;
+  counts.set(key,(counts.get(key)||0)+1);
+ });
+ return counts;
+}
+
+function ccssFormatUniqueDropdownLabel(entry,labelCounts){
+ const base=ccssFormatDropdownLabel(entry);
+ if(!base||!labelCounts) return base;
+ const ref=ccssCleanLabelPart(entry&&entry.reference);
+ if(!ref||/^user provided$/i.test(ref)) return base;
+ if((labelCounts.get(base.toLowerCase())||0)>1){
+  if(base.toLowerCase().indexOf(ref.toLowerCase())<0) return base+' \u2014 '+ref;
+ }
+ return base;
+}
+
 function ccssPreviewValue(entry){
  return String((entry&&entry.source)||'system')+'\t'+String((entry&&entry.name)||'');
 }
@@ -20177,8 +20199,8 @@ async function deleteSelectedCustomCcss(){
 function ccssPreviewSampleColor(index){
  const lightTheme=(document.documentElement.getAttribute('data-theme')==='light');
  const colors=lightTheme
-  ? ['#c92536','#16813a','#1764b8','#927000','#b84d16','#7040a8']
-  : ['#ff6b6b','#67d36f','#6fb6ff','#f6ef9a','#ff9f68','#d29cff'];
+  ? ['#c92536','#16813a','#1764b8','#927000','#0b7d8c','#9c2ca8','#b84d16']
+  : ['#ff6b6b','#67d36f','#6fb6ff','#f6ef9a','#4dd4e6','#e07be0','#f5b841'];
  return colors[index%colors.length];
 }
 
@@ -20220,22 +20242,49 @@ function ccssPreviewClear(message){
  lines.forEach((l,i)=>ctx.fillText(l,ctx.w/2,top+i*lh));
 }
 
-function ccssPreviewPopulateOptions(files){
+function ccssPreviewFilterChanged(){
+ ccssPreviewPopulateOptions(meterCcssLibrary,true);
+}
+
+function ccssPreviewMatchesFilter(entry,terms){
+ if(!terms.length) return true;
+ const hay=[
+  ccssFormatDropdownLabel(entry),
+  entry&&entry.display,
+  entry&&entry.technology,
+  entry&&entry.reference,
+  entry&&entry.instrument,
+  entry&&entry.name,
+  entry&&entry.source
+ ].filter(Boolean).join(' ').toLowerCase();
+ return terms.every(t=>hay.indexOf(t)>=0);
+}
+
+function ccssPreviewPopulateOptions(files,fromFilter){
  const select=document.getElementById('ccssPreviewSelect');
  if(!select) return;
+ const list=Array.isArray(files)?files:[];
+ const filterEl=document.getElementById('ccssPreviewFilter');
+ const rawQuery=filterEl?String(filterEl.value||'').trim():'';
+ const terms=rawQuery?rawQuery.toLowerCase().split(/\s+/).filter(Boolean):[];
  const previous=select.value||ccssPreviewActiveValue||ccssPreviewCurrentDisplayValue()||(customCcssFile?('custom\t'+customCcssFile):'');
- select.innerHTML='<option value="">Choose installed meter profile…</option>';
+ const labelCounts=ccssBuildLabelCounts(list);
+ const matched=terms.length?list.filter(e=>ccssPreviewMatchesFilter(e,terms)):list;
+ const placeholder=terms.length
+  ? ('Matching meter profiles ('+matched.length+' of '+list.length+')\u2026')
+  : ('Choose installed meter profile ('+list.length+')\u2026');
+ select.innerHTML='<option value="">'+ccssPreviewEscapeHtml(placeholder)+'</option>';
  const customGroup=document.createElement('optgroup');
  customGroup.label='Custom';
  const systemGroup=document.createElement('optgroup');
  systemGroup.label='Installed';
- (Array.isArray(files)?files:[])
+ matched
   .slice()
-  .sort((a,b)=>ccssFormatDropdownLabel(a).localeCompare(ccssFormatDropdownLabel(b)))
+  .sort((a,b)=>ccssFormatUniqueDropdownLabel(a,labelCounts).localeCompare(ccssFormatUniqueDropdownLabel(b,labelCounts),undefined,{sensitivity:'base',numeric:true}))
   .forEach(entry=>{
    const option=document.createElement('option');
    option.value=ccssPreviewValue(entry);
-   option.textContent='['+meterCorrectionProfileFormat(entry).toUpperCase()+'] '+ccssFormatDropdownLabel(entry)+(entry.source==='custom'?' (custom)':'');
+   option.textContent='['+meterCorrectionProfileFormat(entry).toUpperCase()+'] '+ccssFormatUniqueDropdownLabel(entry,labelCounts)+(entry.source==='custom'?' (custom)':'');
    if(entry.source==='custom') customGroup.appendChild(option);
    else systemGroup.appendChild(option);
   });
@@ -20243,7 +20292,9 @@ function ccssPreviewPopulateOptions(files){
  if(systemGroup.children.length) select.appendChild(systemGroup);
  select.value=previous;
  if(select.value!==previous) select.value='';
- ccssPreviewActiveValue=select.value||'';
+ if(fromFilter) return;
+ const previousStillExists=!!(previous&&list.some(entry=>ccssPreviewValue(entry)===previous));
+ ccssPreviewActiveValue=select.value||(terms.length&&previousStillExists?previous:'');
  ccssSyncCustomListHighlight();
  ccssExportSyncControls();
  if(ccssPreviewActiveValue) ccssPreviewLoadByValue(ccssPreviewActiveValue,true);
@@ -20262,7 +20313,17 @@ async function ccssPreviewLoadByValue(value,quiet){
   return;
  }
  ccssPreviewActiveValue=ccssPreviewValue(entry);
- if(select) select.value=ccssPreviewActiveValue;
+ if(select){
+  select.value=ccssPreviewActiveValue;
+  if(!quiet&&select.value!==ccssPreviewActiveValue){
+   const filterEl=document.getElementById('ccssPreviewFilter');
+   if(filterEl&&filterEl.value){
+    filterEl.value='';
+    ccssPreviewPopulateOptions(meterCcssLibrary,true);
+    select.value=ccssPreviewActiveValue;
+   }
+  }
+ }
  ccssSyncCustomListHighlight();
  ccssExportSyncControls();
  const meta=document.getElementById('ccssPreviewMeta');
@@ -20426,7 +20487,7 @@ function ccssPreviewRender(payload){
    const peakNm=Number(sample.peak_nm)||0;
    const peakValue=Number(sample.peak_value)||0;
    const peakText=!isCombinedRgb&&peakNm>0
-    ? ('Peak '+Math.round(peakNm)+' nm'+(peakValue>0?' / '+peakValue.toFixed(3):''))
+    ? ('Peak '+Math.round(peakNm)+' nm'+(peakValue>0?' / '+(peakValue<0.01?peakValue.toFixed(5):peakValue.toFixed(3)):''))
     : '';
    return '<div class="ccss-legend-item">'
     +'<span class="ccss-legend-swatch" style="background:'+color+'"></span>'
@@ -20590,9 +20651,11 @@ function populateMeterCcssProfileSelect(wizardId){
  const ids=wizardId?['meterCcssProfile',wizardId]:['meterCcssProfile'];
  // Sort by the human profile name, not the visible [CCSS] / [CCMX] prefix,
  // so mixed-format libraries remain naturally alphabetical.
- const library=(Array.isArray(meterCcssLibrary)?meterCcssLibrary:[]).slice().sort(function(a,b){
-  const aLabel=ccssFormatDropdownLabel(a||{});
-  const bLabel=ccssFormatDropdownLabel(b||{});
+ const rawLibrary=Array.isArray(meterCcssLibrary)?meterCcssLibrary:[];
+ const labelCounts=ccssBuildLabelCounts(rawLibrary);
+ const library=rawLibrary.slice().sort(function(a,b){
+  const aLabel=ccssFormatUniqueDropdownLabel(a||{},labelCounts);
+  const bLabel=ccssFormatUniqueDropdownLabel(b||{},labelCounts);
   const byLabel=String(aLabel||'').localeCompare(String(bLabel||''),undefined,{sensitivity:'base',numeric:true});
   if(byLabel) return byLabel;
   return String((a&&a.name)||'').localeCompare(String((b&&b.name)||''),undefined,{sensitivity:'base',numeric:true});
@@ -20630,7 +20693,7 @@ function populateMeterCcssProfileSelect(wizardId){
    seen.add(value+':'+id);
    const opt=document.createElement('option');
    opt.value=value;
-   opt.textContent='['+meterCorrectionProfileFormat(entry).toUpperCase()+'] '+ccssFormatDropdownLabel(entry)+(entry.source==='custom'?' (custom)':'');
+   opt.textContent='['+meterCorrectionProfileFormat(entry).toUpperCase()+'] '+ccssFormatUniqueDropdownLabel(entry,labelCounts)+(entry.source==='custom'?' (custom)':'');
    const compatible=meterCorrectionProfileCompatible(entry);
    opt.disabled=!compatible;
    if(!compatible){
