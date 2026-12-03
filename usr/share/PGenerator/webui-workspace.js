@@ -20000,7 +20000,7 @@ function ccssFormatNameFromFilename(name){
  // suffix match must not contain a ')' after it, otherwise a '_-_' INSIDE
  // the parenthesised mode part ("(Lamp_Projector_-_High_Lamp_-_Filter_Off)")
  // truncates the name mid-parenthesis and drops the model number.
- const base=String(name||'').replace(/\.(?:ccss|ccmx)$/i,'').replace(/_-_[^)]*$/,'');
+ const base=String(name||'').replace(/\.(?:ccss|ccmx)$/i,'').replace(/\)-_[^)]*$/,')').replace(/_-_[^)]*$/,'');
  let match=base.match(/^(.*)_\(([^)]+)\)$/);
  if(match){
   return ccssCleanLabelPart(match[1])+' ('+ccssPrettyTechnology(match[2])+')';
@@ -20055,6 +20055,61 @@ function ccssFormatUniqueDropdownLabel(entry,labelCounts){
   if(base.toLowerCase().indexOf(ref.toLowerCase())<0) return base+' \u2014 '+ref;
  }
  return base;
+}
+
+const CCSS_DISPLAY_GROUP_ORDER=[
+ 'Custom',
+ 'WRGB OLED',
+ 'QD-OLED',
+ 'RGB OLED & AMOLED',
+ 'Mini-LED & QD-Mini LED',
+ 'QD-LED (QLED)',
+ 'Wide-Gamut LED (PFS / RGB / GB-R)',
+ 'LCD & W-LED',
+ 'Projectors',
+ 'Plasma, CRT & CCFL',
+ 'Other'
+];
+
+function ccssDisplayTypeGroup(entry){
+ if(entry&&entry.source==='custom') return 'Custom';
+ const hay=[entry&&entry.technology,entry&&entry.display,entry&&entry.name].filter(Boolean).join(' ').toLowerCase();
+ if(/qd[\s_-]*oled/.test(hay)) return 'QD-OLED';
+ if(/wrgb[\s_-]*oled|\bwoled\b/.test(hay)) return 'WRGB OLED';
+ if(/joled|amoled|rgb[\s_-]*oled|\boled\b|ipad[\s_-]*pro[\s_-]*2024/.test(hay)) return 'RGB OLED & AMOLED';
+ if(/projector|lazer|\blaser\b|\blamp\b/.test(hay)) return 'Projectors';
+ if(/plasma|\bcrt\b|ccfl/.test(hay)) return 'Plasma, CRT & CCFL';
+ if(/mini[\s_-]*(?:qd[\s_-]*)?led|micro[\s_-]*led|qd[\s_-]*mini|pa32uc[gx]\b|bravia[\s_-]*9\b/.test(hay)) return 'Mini-LED & QD-Mini LED';
+ if(/qd[\s_-]*led|quantum/.test(hay)) return 'QD-LED (QLED)';
+ if(/\bpfs\b|\bksf\b|rg[\s_-]*phosphor|gb[\s_-]*r|gb[\s_-]*led|psr[\s_-]*led|rgb[\s_-]*led/.test(hay)) return 'Wide-Gamut LED (PFS / RGB / GB-R)';
+ if(/w[\s_-]*led|white[\s_-]*led|edge[\s_-]*led|direct[\s_-]*led|array[\s_-]*led|va[\s_-]*led|ips[\s_-]*led|\blcd\b|\btft\b|\blmcl\b|pro[\s_-]*display[\s_-]*xdr|macbook|surface/.test(hay)) return 'LCD & W-LED';
+ return 'Other';
+}
+
+function ccssOptionLabel(entry,labelCounts){
+ const base=ccssFormatUniqueDropdownLabel(entry,labelCounts);
+ const isCcmx=meterCorrectionProfileFormat(entry)==='ccmx';
+ return (isCcmx?'[CCMX] ':'')+base+(entry&&entry.source==='custom'?' (custom)':'');
+}
+
+function ccssAppendGroupedOptions(select,entries,buildOption){
+ const buckets=new Map();
+ entries.forEach(entry=>{
+  const group=ccssDisplayTypeGroup(entry);
+  if(!buckets.has(group)) buckets.set(group,[]);
+  buckets.get(group).push(entry);
+ });
+ for(const groupName of CCSS_DISPLAY_GROUP_ORDER){
+  const items=buckets.get(groupName);
+  if(!items||!items.length) continue;
+  const optgroup=document.createElement('optgroup');
+  optgroup.label=groupName;
+  for(const entry of items){
+   const opt=buildOption(entry);
+   if(opt) optgroup.appendChild(opt);
+  }
+  if(optgroup.children.length) select.appendChild(optgroup);
+ }
 }
 
 function ccssPreviewValue(entry){
@@ -20250,6 +20305,7 @@ function ccssPreviewMatchesFilter(entry,terms){
  if(!terms.length) return true;
  const hay=[
   ccssFormatDropdownLabel(entry),
+  ccssDisplayTypeGroup(entry),
   entry&&entry.display,
   entry&&entry.technology,
   entry&&entry.reference,
@@ -20274,22 +20330,15 @@ function ccssPreviewPopulateOptions(files,fromFilter){
   ? ('Matching meter profiles ('+matched.length+' of '+list.length+')\u2026')
   : ('Choose installed meter profile ('+list.length+')\u2026');
  select.innerHTML='<option value="">'+ccssPreviewEscapeHtml(placeholder)+'</option>';
- const customGroup=document.createElement('optgroup');
- customGroup.label='Custom';
- const systemGroup=document.createElement('optgroup');
- systemGroup.label='Installed';
- matched
+ const sorted=matched
   .slice()
-  .sort((a,b)=>ccssFormatUniqueDropdownLabel(a,labelCounts).localeCompare(ccssFormatUniqueDropdownLabel(b,labelCounts),undefined,{sensitivity:'base',numeric:true}))
-  .forEach(entry=>{
-   const option=document.createElement('option');
-   option.value=ccssPreviewValue(entry);
-   option.textContent='['+meterCorrectionProfileFormat(entry).toUpperCase()+'] '+ccssFormatUniqueDropdownLabel(entry,labelCounts)+(entry.source==='custom'?' (custom)':'');
-   if(entry.source==='custom') customGroup.appendChild(option);
-   else systemGroup.appendChild(option);
-  });
- if(customGroup.children.length) select.appendChild(customGroup);
- if(systemGroup.children.length) select.appendChild(systemGroup);
+  .sort((a,b)=>ccssFormatUniqueDropdownLabel(a,labelCounts).localeCompare(ccssFormatUniqueDropdownLabel(b,labelCounts),undefined,{sensitivity:'base',numeric:true}));
+ ccssAppendGroupedOptions(select,sorted,entry=>{
+  const option=document.createElement('option');
+  option.value=ccssPreviewValue(entry);
+  option.textContent=ccssOptionLabel(entry,labelCounts);
+  return option;
+ });
  select.value=previous;
  if(select.value!==previous) select.value='';
  if(fromFilter) return;
@@ -20684,16 +20733,20 @@ function populateMeterCcssProfileSelect(wizardId){
   noneOpt.disabled=spyderX;
   if(spyderX) noneOpt.title='Use a SpyderX native display mode or a matching CCMX.';
   sel.appendChild(noneOpt);
-  for(const entry of library){
-   if(!entry||!entry.name) continue;
+  const eligible=library.filter(entry=>{
+   if(!entry||!entry.name) return false;
    const name=String(entry.name);
-   if(!/\.(?:ccss|ccmx)$/i.test(name)) continue;
+   if(!/\.(?:ccss|ccmx)$/i.test(name)) return false;
    const value=(entry.source==='custom'?'custom_':'ccss_')+name;
-   if(seen.has(value+':'+id)) continue;
+   if(seen.has(value+':'+id)) return false;
    seen.add(value+':'+id);
+   return true;
+  });
+  ccssAppendGroupedOptions(sel,eligible,entry=>{
+   const name=String(entry.name);
    const opt=document.createElement('option');
-   opt.value=value;
-   opt.textContent='['+meterCorrectionProfileFormat(entry).toUpperCase()+'] '+ccssFormatUniqueDropdownLabel(entry,labelCounts)+(entry.source==='custom'?' (custom)':'');
+   opt.value=(entry.source==='custom'?'custom_':'ccss_')+name;
+   opt.textContent=ccssOptionLabel(entry,labelCounts);
    const compatible=meterCorrectionProfileCompatible(entry);
    opt.disabled=!compatible;
    if(!compatible){
@@ -20704,8 +20757,8 @@ function populateMeterCcssProfileSelect(wizardId){
       ? 'This CCMX was created for a different meter.'
       : 'This correction profile is not supported by the selected meter.';
    }
-   sel.appendChild(opt);
-  }
+   return opt;
+  });
   if(prev==='custom_editor') prev='';
   sel.value=prev;
   if(sel.selectedIndex>=0&&sel.options[sel.selectedIndex].disabled){
