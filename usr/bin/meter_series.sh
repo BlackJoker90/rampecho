@@ -1652,15 +1652,15 @@ EOJSON
    [[ "$REFRESH_RATE" == "non_refresh" ]] && DISPLAY_TYPE="l"
    SR_CMD="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -X '$CCSS_FILE' -c $PORT_NUM -Q $OBSERVER -x"
   fi
-  # Override refresh rate if specified. Passing -Y R:rate makes spotread skip
-  # its mandatory 80% white refresh-calibration read (unreliable on a
-  # sample-and-hold OLED), so always honour an explicit rate. "non_refresh"
-  # forces fast non-refresh mode (-y l -Y n) for sample-and-hold displays.
-  if [[ "$REFRESH_RATE" == "non_refresh" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
-   SR_CMD="$SR_CMD -Y n"
-  elif [[ -n "$REFRESH_RATE" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
-   SR_CMD="$SR_CMD -Y R:$REFRESH_RATE"
-  fi
+ # Override refresh rate if specified. Passing -Y R:rate makes spotread skip
+ # its mandatory 80% white refresh-calibration read (unreliable on a
+ # sample-and-hold OLED), so always honour an explicit rate. "non_refresh"
+ # forces fast non-refresh mode (-y l -Y n) for sample-and-hold displays.
+ if [[ "$REFRESH_RATE" == "non_refresh" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
+  SR_CMD="$SR_CMD -Y n"
+ elif [[ -n "$REFRESH_RATE" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
+  SR_CMD="$SR_CMD -Y R:$REFRESH_RATE"
+ fi
  # Disable AIO mode for i1D3 meters if requested
  if [[ "$DISABLE_AIO" == "1" ]]; then
   export I1D3_DISABLE_AIO=1

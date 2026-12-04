@@ -684,8 +684,8 @@ __PG_LOGO_DARK__
 	    <div class="meter-inline-value">
 	     <input id="meterDelay" type="text" value="1.0" inputmode="decimal" pattern="[0-9]*\.?[0-9]*" autocomplete="off" spellcheck="false" title="Applied before each meter reading" aria-label="Meter Delay in seconds" oninput="meterDelaySyncInput(this)" onblur="this.value=meterDelayFormatSeconds(meterDelayParseSeconds(this.value,1.0))">
 	     <span class="meter-inline-unit">sec</span>
-	     <button id="meterAutoDelayBtn" type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px;font-size:11px;margin-left:4px" title="Measure real display settling time (rise, deep shadow, small step)" onclick="meterRunAutoDelay()">Auto</button>
-	     <input type="checkbox" id="meterAdaptiveDelay" style="margin-left:6px" checked onchange="saveMeterSettings()" title="Scale settle delay down for small adjacent cube steps while keeping full delay on large jumps, deep shadows, and pattern insertions">
+	     <button id="meterAutoDelayBtn" type="button" class="btn btn-sm btn-secondary" style="padding:4px 8px;font-size:11px;margin-left:4px" title="Measure real display settling time (rise, deep shadow, small step)" onclick="meterRunAutoDelay()">Auto</button>
+	     <input type="checkbox" id="meterAdaptiveDelay" style="margin-left:8px" checked onchange="saveMeterSettings()" title="Scale settle delay down for small adjacent cube steps while keeping full delay on large jumps, deep shadows, and pattern insertions">
 	     <label for="meterAdaptiveDelay" class="meter-toggle-label" title="Scale settle delay down for small adjacent cube steps while keeping full delay on large jumps, deep shadows, and pattern insertions">Adaptive</label>
 	    </div>
 	   </div>

@@ -21103,7 +21103,7 @@ async function meterRunAutoDelay(){
    toast((start&&start.message)||'Could not start Auto-Delay',true);
    return;
   }
-  toast('Measuring display settling time...');
+  toast('Measuring display settling time\u2026');
   const deadline=Date.now()+180000;
   while(Date.now()<deadline){
    await new Promise(res=>setTimeout(res,400));
