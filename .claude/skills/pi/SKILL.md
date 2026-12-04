@@ -105,7 +105,8 @@ open. Handing over mid-test (the user looks at the TV): say so and stop again.
   `/root/pgen-backups/pre-LABEL-<time>/` with a `restore.sh`, install with md5
   checks, daemon restart, rollback if an install fails. A second run only
   reports. Kernel modules load on the next reboot.
-- Renderer sources and the rebuilt binaries go together (CLAUDE.md); a WebUI
+- Renderer sources and the rebuilt binaries go together (the release gate's
+  renderer freshness check refuses them apart); a WebUI
   file needs the daemon restart the deploy does anyway.
 
 Deploying is not verification: check the result at the HDMI output (/verify).

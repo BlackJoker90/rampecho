@@ -78,5 +78,6 @@ Uploads and release edits need the maintainer's OK (CLAUDE.md).
   initramfs line and that `/boot/loader/boot_dir` (the WebUI's copy of the
   boot files) equals the boot partition. An image of an older tag keeps
   the initramfs.
-- An image serves its MAJOR.MINOR family: the updater only offers updates
-  within it (`same_ota_family`), so a device of another family re-flashes.
+- An image serves its MAJOR.MINOR family: the updater offers updates
+  within it and across the bridges in `OTA_BRIDGES` (`ota_update_allowed`
+  in `usr/sbin/pgenerator-update`); a device outside both re-flashes.

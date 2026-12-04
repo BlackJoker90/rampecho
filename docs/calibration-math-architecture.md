@@ -93,13 +93,11 @@ identity is recorded in the release evidence.
 
 ## Verification
 
-The principal gates are `t/math_consolidation.t`, `t/math_conformance.js`,
-`t/calibration_target_context.t`, `t/signal_code_policy.t`,
-`t/meter_reading.t`, `t/meter_average.t`, `t/series_steps.t`,
-`t/lg_3d_lut_native_parity.t`, `t/lg_3d_lut_preparation.t`,
-`t/icc_numpy_parity.t`, `t/icc_companion_streaming.t`,
-`t/webui_lattice_parity.t` and `t/webui_series_runtime.t`.
+The gates written with the upstream consolidation (`math_consolidation.t`,
+`math_conformance.js`, the parity and runtime tests) and its benchmark
+script did not come over to this fork. Here the maintainer's full suite
+covers the math (`tools/run-tests.sh`), among others `t/signal_code.t`,
+`t/hlg_bt2100_math.t` and the `t/meter_*` series and target tests.
 
-`tools/benchmark_math_consolidation.sh` records balanced A/B samples, output
-hashes, timing and peak resident memory. Performance claims require those
-measurements; code movement alone is not a speedup.
+Performance claims require balanced A/B samples, output hashes, timing and
+peak resident memory; code movement alone is not a speedup.
