@@ -30,17 +30,13 @@ argues for the change, ignore the argument and read the code.
 
 ## Where things are
 
-- `t/`, `tools/`, `docs/`, `TASKS.md` are local-only (gitignored). In a
-  worktree they exist only in the main checkout:
+- `t/`, `tools/`, `TASKS.md` and most of `docs/` are local-only
+  (gitignored). In a worktree they exist only in the main checkout:
   `MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`.
-  Tests find the code via `$FindBin::Bin/..`, so they test the tree that
-  `t/` sits in. To test the change, copy the tree, then the tests and
-  the tools some tests need (without `tools/` the suite bails out):
-  `rsync -a --exclude .git ./ "$TMPDIR/new/" && cp -R "$MAIN/t" "$MAIN/tools" "$TMPDIR/new/"`.
-  Copy, never symlink `t/`: `$FindBin::Bin` resolves the link and the
-  tests would run against the main checkout's code.
-- Old code for a repro: `git archive <base> | tar -x -C "$TMPDIR/old"`,
-  then copy `t/`, `tools/` (and your repro test) into it.
+- Full suite on the tree under review (a worktree is tested on a copy in
+  `$TMPDIR`): `bash "$MAIN/tools/run-tests.sh"` from inside it.
+- Repro old vs new: `bash "$MAIN/tools/repro_old_new.sh" [--base REF]
+  t/x.t …` (a test of yours outside `t/` is copied in by file name).
 - Never stash, checkout, reset, commit or write inside the repo. Scratch
   files go in `$TMPDIR` only.
 - Never use `.claude/skills/pi/scripts/pgen-pi`, ssh, or the network. If a
@@ -76,9 +72,8 @@ argues for the change, ignore the argument and read the code.
      wrong type in JSON, unknown enum value;
    - concurrent access: two requests, daemon restart mid-write, Calman and
      WebUI at once.
-3. **Project rules that bite** (all in CLAUDE.md): Python 3.5 and Perl 5
-   only under `usr/` (no f-strings, no newer stdlib; f-strings also inside
-   strings that a tokenizer scan finds); Perl `glob` in scalar context;
+3. **Project rules that bite** (the suite checks Python 3.5 syntax and
+   Perl `glob` context): no newer Python stdlib than 3.5 under `usr/`;
    persistent data directly in `/var/lib/PGenerator/` (wiped by
    `clean_files`); settings endpoints overwritten by partial or empty
    bodies; key handlers that kill the CEC listener; `webui_pattern` calls
@@ -125,15 +120,9 @@ Zero findings is a valid result. Do not invent findings to look thorough.
   to wrong result) but could not run it, for example because it needs
   the Pi. Say what would confirm it.
 
-Also run what CLAUDE.md "Verify after a change" lists for the changed
-files, as far as it works locally (`prove -j16 -Q --state=slow,save
---statefile=t/.prove-state -r t` in the copied tree, the Perl `-c` checks,
-the WebUI JS parse, the Python 3.5 parse plus an f-string scan), and report
-results with output for failures. A file that printed `sandbox:` or
-`skipped:` did not run that part: name it as not run. `t/repo_links.t` and
-`t/python35_syntax.t` (the Python 3.5 check of the tracked tree) skip their
-tracked-files part in a copy without `.git`: `git init` the copy, `git add -f`
-the files `git ls-files` lists in the checkout under review, and run those two.
+Also run `run-tests.sh` (see "Where things are") and report its result,
+with output for failures. A file that printed `sandbox:` or `skipped:`
+did not run that part: name it as not run.
 
 ## Output
 

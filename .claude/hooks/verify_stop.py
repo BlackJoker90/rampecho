@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Stop hook: the fast checks of CLAUDE.md "Verify after a change" on the
-files changed in this session, before a turn ends.
+"""Stop hook: the fast part of what tools/run-tests.sh checks (CLAUDE.md
+"Verify after a change") on the files changed in this session, before a
+turn ends.
 
 1. Syntax: a file changed in this session does not parse. Only checks that
    run nothing from the tree: WebUI JavaScript (compiled by vm.Script, not
@@ -10,8 +11,8 @@ files changed in this session, before a turn ends.
    blocks and `use`), no git (the repo config can name commands:
    core.fsmonitor, filters), no symlinked files. Perl is left to 2.
 2. Tests: a code file under usr/, src/, etc/ or the project's hook and pi
-   scripts was changed in this turn after the last test run (a `prove` or a
-   tools/repro_old_new.sh command in a Bash or Monitor call of this
+   scripts was changed in this turn after the last test run (a `prove`, a
+   tools/run-tests.sh or a tools/repro_old_new.sh command in a Bash or Monitor call of this
    session, also behind wrappers such as timeout or /usr/bin/time and in
    `bash -c '...'`; other text in quotes or a heredoc does not count);
    changed Perl files are named with
@@ -58,6 +59,9 @@ PI_PYTHON = (".claude/skills/pi/scripts/pi_state.py",)  # pgen-pi runs it on the
 NO_TEST_SUFFIXES = (".css", ".html", ".htm", ".md", ".png", ".svg", ".jpg", ".jpeg", ".gif", ".ico",
                     ".woff", ".woff2")
 SKIP_DIRS = {".git", "__pycache__", "node_modules"}
+# Scripts in the main checkout's tools/ that run tests: the full suite as the
+# release gate runs it (a worktree on a copy) and the old-vs-new repro.
+TEST_SCRIPTS = ("run-tests.sh", "repro_old_new.sh")
 TIMEOUT = 20
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|&\n()`]|\$\(")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -106,9 +110,10 @@ def strip_heredocs(command):
 def strip_text(command):
     """The command without heredoc bodies and quoted strings: `prove` in a
     commit message, an echo or a script fed to python is no test run."""
-    # A quoted single word stays a word ('prove' -r t runs prove); quoted
-    # text with spaces (a message, an echo) is text.
-    return QUOTED.sub(lambda q: q.group(0)[1:-1] if re.match(r"^['\"][\w./-]+['\"]$", q.group(0)) else "''",
+    # A quoted single word stays a word ('prove' -r t runs prove, so does
+    # bash "$MAIN/tools/run-tests.sh"); quoted text with spaces (a message,
+    # an echo) is text.
+    return QUOTED.sub(lambda q: q.group(0)[1:-1] if re.match(r"^['\"][\w./${}-]+['\"]$", q.group(0)) else "''",
                       strip_heredocs(command))
 
 
@@ -176,7 +181,7 @@ def shell_c_scripts(text):
 
 
 def runs_tests(command, depth=0):
-    """True if a segment of a shell command starts `prove` or the repro script."""
+    """True if a segment of a shell command starts `prove`, the full-suite script or the repro script."""
     if depth < 5 and any(runs_tests(s, depth + 1) for s in shell_c_scripts(strip_heredocs(command or ""))):
         return True
     for seg in SEGMENT_SPLIT.split(strip_text(command or "")):
@@ -184,9 +189,9 @@ def runs_tests(command, depth=0):
         if not words:
             continue
         first = os.path.basename(words[0])
-        if first == "prove" or first == "repro_old_new.sh":
+        if first == "prove" or first in TEST_SCRIPTS:
             return True
-        if first in ("bash", "sh") and len(words) > 1 and os.path.basename(words[1]) == "repro_old_new.sh":
+        if first in ("bash", "sh") and len(words) > 1 and os.path.basename(words[1]) in TEST_SCRIPTS:
             return True
     return False
 
@@ -580,15 +585,15 @@ def main():
     if stale:
         # Also next to a parse error: the fix is one more change to test.
         perl = [f for f in stale if kind_of(f, os.path.join(root, f)) == "perl"]
-        repro = os.path.join(main_checkout(root), "tools", "repro_old_new.sh")
+        tools = os.path.join(main_checkout(root), "tools")
+        repro = os.path.join(tools, "repro_old_new.sh")
         reasons.append(
             "code changed in this turn after the last test run: %s. "
-            "Run `prove -j16 -Q --state=slow,save --statefile=t/.prove-state -r t` on a fresh copy (in a worktree: "
-            "the tree plus the main checkout's t/ and tools/, see .claude/agents/pgen-reviewer.md); in the Bash "
-            "sandbox, rerun unsandboxed every red file and every file that printed `sandbox:`. For a fix "
+            "Run `bash %s` outside the Bash sandbox (the full suite as the release gate runs it; "
+            "in a worktree on a copy with the main checkout's t/ and tools/). For a fix "
             "`bash %s t/<test>.t` (fails on the old code, passes on the new).%s "
             "If tests just ran or do not apply, say so in the reply and stop again."
-            % (listed(stale), repro,
+            % (listed(stale), os.path.join(tools, "run-tests.sh"), repro,
                (" Perl, not parsed by this hook: `perl -I usr/share/PGenerator -c` for scripts, "
                 "pgen_release_check_runtime_syntax for modules: %s." % listed(perl)) if perl else ""))
     if reasons and not active:

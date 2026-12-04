@@ -7,10 +7,9 @@ normal editor and diff boundaries while the server continues to emit one
 HTML response.
 
 Do not run Prettier, ESLint `--fix`, a formatter-on-save rule, or a tabs-to-
-spaces conversion over these files. Their bytes are covered by
-`t/webui_html_golden.t`; changing whitespace, line endings, or placeholder
-lines changes the rendered response. `icc_profile.html` is spliced into the
-same hashed page, so it is exactly as byte-sensitive as the ten fragments;
+spaces conversion over these files: changing whitespace, line endings, or
+placeholder lines changes the rendered response. `icc_profile.html` is
+spliced into the same page, so it is exactly as byte-sensitive as the ten fragments;
 `icc_profile.css`, `icc_profile.js`, and `hcfr_chc.js` are served verbatim
 from `/assets/` and must not be reformatted either.
 
@@ -20,53 +19,31 @@ so the directive governs all three fragments. Any new code in those files
 must be strict-mode clean: no undeclared assignments, no `with`, no
 block-scoped function declarations relied on across blocks.
 
-The checked-in `t/slice_webui.pl` script was the one-shot extraction
-mechanism for the initial split. It asserts against the pre-split heredoc
-layout, so it can only run against a tree from before the refactor; on the
-current tree it dies by design. The golden hash below is the standing
-guarantee.
+`webui-layout.css` ends with two sections, each a layer over
+`webui-theme.css`, `icc_profile.css` and the rest of `webui-layout.css`, so
+new layout rules go above them. "Mesopic look" is the base: Dark and Light
+take its colour tokens; the colour themes (`data-palette`) keep their own
+and take the type and structure. "Glow look" follows it and is the look of
+every theme: the page carries `data-skin="glow"` on `<html>` whatever the
+theme (`webui.html`'s inline script, `webui-app.js`), and the section draws
+the theme's own colours in Glow's faces and shapes.
 
-After an intentional front-end change, refresh the golden hash and commit it
-together with the fragment change:
-
-```bash
-prove -v t/webui_html_golden.t
-```
-
-The failing comparison prints `got: '<new hash>'` next to the expected value.
-Confirm the diff you are landing is the only change, then write the new hash
-into `t/webui_html_golden.sha256` (single line, no trailing spaces) and re-run
-the test to see it pass.
-
-`webui-layout.css` ends with two sections. "Mesopic look" is the look every
-theme but Glow has, drawn as a layer over `webui-theme.css`,
-`icc_profile.css` and the rest of `webui-layout.css`. It relies on coming
-after all of them, so new layout rules go above it. "Glow look" follows it
-and is described below. Dark and Light take its colour tokens; the colour themes
-(`data-palette`) keep their own and take the type and structure. High
-Contrast has one tone for every surface and therefore keeps drawn lines
-(the last rules of the section).
-
-The Glow theme is the default and has a layout of its own. It is a skin, not
-a palette: the page carries `data-skin="glow"` on `<html>`, `data-theme="dark"`
-and no `data-palette`, so it stands on the Dark theme's Mesopic rules. The
-theme ids, the skins and the default are listed twice, in the inline script
-of `webui.html` (which runs before the stylesheet, against a flash) and in
-`PG_THEMES`, `PG_THEME_SKINS` and `PG_THEME_DEFAULT` in `webui-app.js`;
-`t/webui_glow_theme.t` holds the two together with the buttons in Settings.
-Its rules are the section "Glow look" at the end of `webui-layout.css`, each
-starting with `:root[data-skin="glow"][data-theme="dark"]`. What it draws
+The Glow theme (`glow`) is the default: `data-theme="dark"`, no
+`data-palette`, with the values the look was drawn with. The theme ids and
+the default are listed twice, in the inline script of `webui.html` (which
+runs before the stylesheet, against a flash) and in `PG_THEMES` and
+`PG_THEME_DEFAULT` in `webui-app.js`; `t/webui_glow_theme.t` holds the two
+together with the buttons in Settings. What the Glow look draws
 beyond the page's markup (the ST 2084 curve in HDR Metadata, the Self-Test
 ring, the playlists as cards, the port in use as a line of text) is built by
 the script at the end of `webui-workspace.js`, from what the page already
-holds; every other theme hides those pieces and the script puts the Calman
-settings back where the markup has them. A piece added there must show real
-state or start a real action: no sample controls.
+holds. A piece added there must show real state or start a real action: no
+sample controls.
 
-The typefaces live in `fonts/`: `meso.woff2` (Gabarito, licence
-`meso-OFL.txt`) for every theme but Glow, and for Glow `glow.woff2` (Plus
-Jakarta Sans, `glow-OFL.txt`) and `glow-display.woff2` (Sora,
-`glow-display-OFL.txt`). They are served by `webui.pm` at `/assets/fonts/<name>`, the
+The typefaces live in `fonts/`: `glow.woff2` (Plus Jakarta Sans,
+`glow-OFL.txt`) and `glow-display.woff2` (Sora, `glow-display-OFL.txt`) for
+the Glow look, and `meso.woff2` (Gabarito, `meso-OFL.txt`), the Mesopic
+layer's face, which the Glow look replaces in every theme (`--meso`). They are served by `webui.pm` at `/assets/fonts/<name>`, the
 address the stylesheet's relative `url("fonts/meso.woff2")` resolves to,
 because the stylesheet itself is served from `/assets/`. The names in
 `%_webui_font_assets` are the whole allowlist. A font is cached by the
@@ -80,11 +57,11 @@ The loader reads every fragment with Perl's `<:raw>` layer. Keep UTF-8 source
 bytes and LF endings intact, and do not add banner comments inside fragments.
 Migration notes and explanations belong here instead.
 
-Before publishing an OTA archive, verify that the cumulative overlay contains
-all ten exact fragment paths with content, plus the four page assets the
-served UI also reads from disk (`icc_profile.html`, `icc_profile.css`,
-`icc_profile.js`, `hcfr_chc.js`):
+Every OTA build checks that the cumulative overlay contains all ten exact
+fragment paths with content, plus the four page assets the served UI also
+reads from disk (`icc_profile.html`, `icc_profile.css`, `icc_profile.js`,
+`hcfr_chc.js`), with `tools/check_webui_package.pl` (maintainer's checkout):
 
 ```bash
-perl t/check_webui_package.pl <release>.tar.gz
+perl tools/check_webui_package.pl <release>.tar.gz
 ```

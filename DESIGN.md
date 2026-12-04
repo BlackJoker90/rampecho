@@ -239,7 +239,7 @@ A near-black neutral ladder with one pale aqua voice, and three state hues that 
 - **Bit-depth chips** (8 #3aa99f, 10 #4f8ff0, 12 #d062b8): the link depth, a data colour, not decoration.
 
 ### Named Rules
-**The One Voice Rule.** Aqua is the only accent. It marks current, chosen or pending, never decoration.
+**The One Voice Rule.** Aqua is the only accent. It marks current, chosen or pending, never decoration. (Mesopic layer: the Glow look, which every theme has, replaces it with The Signal Orange Rule under "Glow look".)
 
 **The Data Colour Rule.** A calibration colour (swatch, preview, chart patch) is shown exactly: no tint, filter, blend, opacity, gradient or translucent layer over it.
 
@@ -376,7 +376,7 @@ out of it: the ground lies behind opaque cards, as in every theme.
 
 ### Do:
 - **Do** build boundaries from the four tone steps (well, key, lit key, panel) before reaching for a line.
-- **Do** keep aqua for current, chosen and pending; use amber only for a cable difference or a destructive hover.
+- **Do** keep the accent for what The Signal Orange Rule names (aqua for current, chosen and pending in the Mesopic layer); use amber only for a cable difference or a destructive hover.
 - **Do** pair every state hue with a word or a mark, and keep forced-colours rules for new marks.
 - **Do** start new lines on the 24 px edge and keep text at 12 px or more.
 - **Do** put long explanations behind a help mark, and show what the cable carries in the field it concerns.
