@@ -2358,15 +2358,15 @@ async function loadInfo(quiet){
    __PG_LG_LOAD_INFO__
 }
 
-const uiBlockingOverlayIds=[
- 'meterGreyProfileModal','meterCustomSeriesModal','meterCustomSeriesManagerModal',
- 'meterImportWizardModal','meterLutToolsModal','lutSolveProgressModal',
- 'meterIccProfileModal','meterIccValidationModal','meterIccCubeModal','meterIccFineTuneModal',
- 'meterBuild3dLutMeasureModal','lutSolveDoneModal','meterLg3dStartModal',
- 'meterLg3dSelectSeriesModal','meterLatticeGenModal','meterCcssCreateModal',
- 'customCcssEditorModal','meterSpectroSetupModal','meterReportOverlay',
- 'lgDisplayControlModal','lgApplyAllInputsModal'
-];
+ const uiBlockingOverlayIds=[
+  'meterGreyProfileModal','meterCustomSeriesModal','meterCustomSeriesManagerModal',
+  'meterImportWizardModal','meterLutToolsModal','lutSolveProgressModal',
+  'meterIccProfileModal','meterIccValidationModal','meterIccCubeModal','meterIccFineTuneModal',
+  'meterBuild3dLutMeasureModal','lutSolveDoneModal','meterLg3dStartModal',
+  'meterLg3dSelectSeriesModal','meterLatticeGenModal','meterCcssCreateModal',
+  'customCcssEditorModal','meterSpectroSetupModal','meterReportOverlay',
+  'lgDisplayControlModal','lgApplyAllInputsModal','diagBulkModal'
+ ];
 let uiLockedScrollTop=0;
 
 function uiAnyBlockingOverlayVisible(){
@@ -3208,10 +3208,23 @@ const DIAG_DESCRIPTIONS={
 };
 const DIAG_UPLOAD_SENTINEL='__upload__';
 const DIAG_UPLOAD_CHUNK_BYTES=192*1024;
+const DIAG_BINARY_CHUNK_BYTES=2*1024*1024;
+const DIAG_VIDEO_EXTS=new Set(['.mp4','.m4v','.mov','.webm','.mkv','.avi','.hevc','.h265','.h264','.ts','.m2ts']);
+const DIAG_IMAGE_EXTS=new Set(['.png','.jpg','.jpeg','.bmp','.ppm','.gif']);
 const DIAG_VIDEO_SEQUENCE_FPS=8;
 const DIAG_VIDEO_SEQUENCE_MAX_FRAMES=24;
 const DIAG_VIDEO_SEQUENCE_MAX_SECONDS=3;
 let diagCustomAssets={video:[],image:[]};
+let diagCustomAssetMeta={video:[],image:[],dirs:{video:'/var/lib/PGenerator/video',image:'/var/lib/PGenerator/images'},diskFreeBytes:null};
+let diagBulkQueue=[];
+let diagBulkQueueSeq=0;
+let diagBulkRunning=false;
+let diagBulkCancelled=false;
+let diagBulkActiveAbort=null;
+let diagBulkActiveUpload=null;
+let diagBulkActiveTab='upload';
+let diagManageFilter='all';
+let diagManageSelected=new Set();
 let activePattern=null;
 function clearActive(){document.querySelectorAll('.pat-btn').forEach(b=>b.classList.remove('active'));if(document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('pat-btn'))document.activeElement.blur();activePattern=null;pgSetHeaderPattern('');}
 // The EDID check the Range Check draws (/api/pattern range_check,
@@ -3236,7 +3249,7 @@ function diagAssetDisplayLabel(filename){return diagAssetBaseLabel(filename).rep
 function diagAssetPatternToken(kind,filename){return (kind==='video'?'uploaded_diag_video:':'uploaded_diag_image:')+String(filename||'');}
 function diagBlurElement(el){if(el&&typeof el.blur==='function')el.blur();}
 function diagAssetInfoHtml(kind,filename){
- const label=diagAssetDisplayLabel(filename);
+ const label=pgHtmlEsc(diagAssetDisplayLabel(filename));
  if(kind==='video') return '<b>Custom Diagnostic Video</b> &mdash; '+label+'. Browser-prepared preview, or Pi player (8-bit SDR picture; no HDR playback). See Pi video player limits below the file selector.';
  return '<b>Custom Diagnostic Image</b> &mdash; '+label+'.';
 }
@@ -3252,18 +3265,34 @@ function diagRenderAssetSelect(kind,selectedValue){
  const sel=document.getElementById(diagAssetSelectId(kind));
  if(!sel) return;
  const files=Array.isArray(diagCustomAssets[kind])?diagCustomAssets[kind]:[];
- const placeholder=kind==='video'?'Custom Diagnostic Video…':'Custom Diagnostic Image…';
+ const placeholder=kind==='video'?'Custom Diagnostic Video\u2026':'Custom Diagnostic Image\u2026';
  let html='<option value="">'+placeholder+'</option>';
  files.forEach(filename=>{
-  html+='<option value="'+filename+'">'+diagAssetDisplayLabel(filename)+'</option>';
+  html+='<option value="'+pgHtmlEsc(filename)+'">'+pgHtmlEsc(diagAssetDisplayLabel(filename))+'</option>';
  });
- html+='<option value="'+DIAG_UPLOAD_SENTINEL+'">Upload '+kind+'…</option>';
+ html+='<option value="'+DIAG_UPLOAD_SENTINEL+'">Upload '+kind+'\u2026</option>';
  sel.innerHTML=html;
  if(selectedValue&&files.includes(selectedValue)) sel.value=selectedValue;
  else if(sel.dataset.lastSelected&&files.includes(sel.dataset.lastSelected)) sel.value=sel.dataset.lastSelected;
  else sel.value='';
  if(sel.value!==DIAG_UPLOAD_SENTINEL) sel.dataset.lastSelected=sel.value;
  diagUpdateDeleteButtonState(kind);
+ diagUpdateManageButtonLabel();
+}
+function diagFormatBytes(bytes){
+ const n=Number(bytes);
+ if(!isFinite(n)||n<0) return '';
+ if(n<1024) return n+' B';
+ if(n<1024*1024) return (n/1024).toFixed(1)+' KB';
+ if(n<1024*1024*1024) return (n/(1024*1024)).toFixed(1)+' MB';
+ return (n/(1024*1024*1024)).toFixed(2)+' GB';
+}
+function diagUpdateManageButtonLabel(){
+ const btn=document.getElementById('diagManageFilesBtn');
+ const tab=document.getElementById('diagBulkTabManage');
+ const total=(diagCustomAssets.video?diagCustomAssets.video.length:0)+(diagCustomAssets.image?diagCustomAssets.image.length:0);
+ if(btn) btn.textContent=total>0?'Manage files ('+total+')':'Manage files';
+ if(tab) tab.textContent=total>0?'Manage ('+total+')':'Manage';
 }
 function diagUpdateDeleteButtonState(kind){
  const sel=document.getElementById(diagAssetSelectId(kind));
@@ -3305,11 +3334,23 @@ async function diagDeleteSelectedAsset(kind){
 async function diagLoadAssetCatalog(kind,preserveValue){
  const path=kind==='video'?'/api/diagnostic/videos':'/api/diagnostic/images';
  const r=await fetchJSON(path,{_quiet:true,_timeoutMs:10000});
- diagCustomAssets[kind]=r&&Array.isArray(r.files)?r.files:[];
+ const files=r&&Array.isArray(r.files)?r.files:[];
+ diagCustomAssets[kind]=files;
+ if(r&&Array.isArray(r.items)){
+  diagCustomAssetMeta[kind]=r.items;
+ } else {
+  diagCustomAssetMeta[kind]=files.map(fn=>({filename:fn,size:0,mtime:0,has_sequence:false,seq_frames:0,playable_pi:true}));
+ }
+ if(r&&typeof r.dir==='string'&&r.dir) diagCustomAssetMeta.dirs[kind]=r.dir;
+ if(r&&typeof r.disk_free_bytes==='number'&&isFinite(r.disk_free_bytes)) diagCustomAssetMeta.diskFreeBytes=r.disk_free_bytes;
  diagRenderAssetSelect(kind,preserveValue||'');
+ diagRenderBulkStorageMeta();
+ const modal=document.getElementById('diagBulkModal');
+ if(modal&&modal.style.display!=='none'&&diagBulkActiveTab==='manage') diagRenderManageList();
 }
 async function diagRefreshCustomAssets(){
  await Promise.all([diagLoadAssetCatalog('video'),diagLoadAssetCatalog('image')]);
+ if(typeof playlistRenderCatalog==='function') playlistRenderCatalog();
 }
 function diagBlobToBase64(blob){
  return new Promise((resolve,reject)=>{
@@ -3369,8 +3410,8 @@ function diagVideoMatchRateInit(){
  if(box) box.checked=diagVideoMatchRatePref();
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',diagVideoMatchRateInit); else diagVideoMatchRateInit();
-// Ask the user (only at upload time) which range to author the extracted
-// frames at. Remembers the last choice. Renders into the upload-status area.
+// Ask the user (only at single-file upload time) whether to prepare renderer
+// preview frames or skip straight to the Pi video player. Remembers the range.
 function diagPromptVideoRange(){
  return new Promise(resolve=>{
   const pref=diagVideoRangePref();
@@ -3396,7 +3437,14 @@ function diagPromptVideoRange(){
    host.innerHTML='';
    resolve(v);
   };
-  wrap.appendChild(label); wrap.appendChild(sel); wrap.appendChild(btn);
+  const skipBtn=document.createElement('button');
+  skipBtn.className='btn btn-sm btn-secondary';
+  skipBtn.textContent='Skip (Pi player)';
+  skipBtn.onclick=()=>{
+   host.innerHTML='';
+   resolve('skip');
+  };
+  wrap.appendChild(label); wrap.appendChild(sel); wrap.appendChild(btn); wrap.appendChild(skipBtn);
   host.appendChild(wrap);
  });
 }
@@ -3458,7 +3506,7 @@ function diagVideoSeek(video,time){
   try{video.currentTime=target;}catch(e){cleanup();reject(e);}
  });
 }
-async function diagUploadVideoSequence(videoFilename,file,range){
+async function diagUploadVideoSequence(videoFilename,file,range,onProgress,isCancelled){
  const uploadedName=String(videoFilename||file&&file.name||'');
  if(!uploadedName||!file) throw new Error('Video file is unavailable for renderer preparation');
  const useLimited=range!=='full';
@@ -3477,20 +3525,23 @@ async function diagUploadVideoSequence(videoFilename,file,range){
   if(!ctx) throw new Error('Canvas is unavailable for video decoding');
   const uploadId='diagseq_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
   for(let i=0;i<frameCount;i++){
+   if(typeof isCancelled==='function'&&isCancelled()) throw new Error('Cancelled');
    const time=(frameCount<=1||sequenceSeconds<=0)?0:(sequenceSeconds*(i/(frameCount-1)));
    if(i>0 || video.readyState<2) await diagVideoSeek(video,time);
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(video,0,0,canvas.width,canvas.height);
-    if(useLimited) diagCanvasApplyLimitedRange(ctx,canvas.width,canvas.height);
-    const blob=await diagCanvasToBlob(canvas,'image/png');
+   ctx.clearRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   if(useLimited) diagCanvasApplyLimitedRange(ctx,canvas.width,canvas.height);
+   const blob=await diagCanvasToBlob(canvas,'image/png');
    const b64=await diagBlobToBase64(blob);
    const percent=Math.min(100,Math.round(((i+1)/frameCount)*100));
-   diagUpdateUploadStatus('Preparing video frames… '+percent+'%');
+   if(typeof onProgress==='function') onProgress(percent,i+1,frameCount);
+   else diagUpdateUploadStatus('Preparing video frames\u2026 '+percent+'%');
    const r=await fetchJSON('/api/diagnostic/video-sequence',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({upload_id:uploadId,video_filename:uploadedName,frame_index:i,frame_total:frameCount,content:b64}),
-    _timeoutMs:20000
+    _timeoutMs:20000,
+    _quiet:typeof onProgress==='function'
    });
    if(!r||r.status!=='ok') throw new Error(r&&r.message?r.message:'Failed to upload video frames');
   }
@@ -3501,26 +3552,104 @@ async function diagUploadVideoSequence(videoFilename,file,range){
   URL.revokeObjectURL(url);
  }
 }
-async function diagUploadAsset(kind,file){
- if(!file||!file.size) throw new Error('Choose a file to upload');
- const uploadId=kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
- diagUpdateUploadStatus('Uploading '+file.name+'…');
- for(let offset=0; offset<file.size; offset+=DIAG_UPLOAD_CHUNK_BYTES){
-  const chunk=file.slice(offset,offset+DIAG_UPLOAD_CHUNK_BYTES);
-  const b64=await diagBlobToBase64(chunk);
-  const isFinal=(offset+chunk.size)>=file.size;
-  const percent=Math.min(100,Math.round(((offset+chunk.size)/file.size)*100));
-  const r=await fetchJSON('/api/diagnostic/upload',{
+async function diagAbortPartialUpload(kind,uploadId){
+ if(!uploadId) return;
+ try{
+  await fetchJSON('/api/diagnostic/upload-abort',{
    method:'POST',
    headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({kind:kind,upload_id:uploadId,filename:file.name,offset:offset,total_size:file.size,is_final:isFinal,content:b64}),
-   _timeoutMs:20000
+   body:JSON.stringify({kind:kind||'auto',upload_id:uploadId}),
+   _timeoutMs:5000,
+   _quiet:true
   });
-  if(!r||r.status!=='ok') throw new Error(r&&r.message?r.message:'Upload failed');
-  diagUpdateUploadStatus('Uploading '+file.name+'… '+percent+'%');
-  if(isFinal) return r;
+ }catch(_e){}
+}
+async function diagUploadAssetBinary(kind,file,opts){
+ const o=opts||{};
+ if(!file||!file.size) throw new Error('Choose a file to upload');
+ const uploadId=(kind||'auto')+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
+ const conflict=o.conflict||'overwrite';
+ const targetKind=o.targetKind||'auto';
+ const onProgress=typeof o.onProgress==='function'?o.onProgress:null;
+ const isCancelled=typeof o.isCancelled==='function'?o.isCancelled:null;
+ const onActive=typeof o.onActive==='function'?o.onActive:null;
+ if(onActive) onActive({kind:kind,uploadId:uploadId,abort:null});
+ for(let offset=0; offset<file.size; offset+=DIAG_BINARY_CHUNK_BYTES){
+  if(isCancelled&&isCancelled()){
+   await diagAbortPartialUpload(kind,uploadId);
+   const err=new Error('Cancelled');
+   err.cancelled=true;
+   throw err;
+  }
+  const chunk=file.slice(offset,offset+DIAG_BINARY_CHUNK_BYTES);
+  const isFinal=(offset+chunk.size)>=file.size;
+  const qs=new URLSearchParams({
+   kind:kind,
+   upload_id:uploadId,
+   filename:file.name,
+   offset:String(offset),
+   total_size:String(file.size),
+   is_final:isFinal?'1':'0',
+   conflict:conflict
+  });
+  if(kind==='zip') qs.set('target_kind',targetKind);
+  const ctrl=new AbortController();
+  const chunkTimeout=(kind==='zip'&&isFinal)?180000:60000;
+  const timer=setTimeout(()=>ctrl.abort(),chunkTimeout);
+  if(onActive) onActive({kind:kind,uploadId:uploadId,abort:()=>ctrl.abort()});
+  if(kind==='zip'&&isFinal&&onProgress){
+   onProgress(offset,file.size,Math.min(99,Math.round((offset/file.size)*100)),true);
+  }
+  let r=null;
+  try{
+   r=await fetchJSON('/api/diagnostic/upload-chunk?'+qs.toString(),{
+    method:'POST',
+    headers:{'Content-Type':'application/octet-stream'},
+    body:chunk,
+    signal:ctrl.signal,
+    _quiet:true
+   });
+  }catch(e){
+   clearTimeout(timer);
+   await diagAbortPartialUpload(kind,uploadId);
+   if(isCancelled&&isCancelled()){
+    const ce=new Error('Cancelled');
+    ce.cancelled=true;
+    throw ce;
+   }
+   throw e;
+  }
+  clearTimeout(timer);
+  if(!r||r.status!=='ok'){
+   if(isCancelled&&isCancelled()){
+    await diagAbortPartialUpload(kind,uploadId);
+    const ce=new Error('Cancelled');
+    ce.cancelled=true;
+    throw ce;
+   }
+   await diagAbortPartialUpload(kind,uploadId);
+   throw new Error(r&&r.message?r.message:'Upload failed');
+  }
+  const sent=Math.min(file.size,offset+chunk.size);
+  const pct=Math.min(100,Math.round((sent/file.size)*100));
+  if(onProgress) onProgress(sent,file.size,pct,isFinal&&kind==='zip');
+  if(r.skipped||isFinal){
+   if(onActive) onActive(null);
+   return r;
+  }
  }
+ if(onActive) onActive(null);
  throw new Error('Upload failed');
+}
+async function diagUploadAsset(kind,file){
+ if(!file||!file.size) throw new Error('Choose a file to upload');
+ diagUpdateUploadStatus('Uploading '+file.name+'\u2026');
+ return diagUploadAssetBinary(kind,file,{
+  conflict:'overwrite',
+  onProgress:(_sent,_total,pct)=>{
+   diagUpdateUploadStatus('Uploading '+file.name+'\u2026 '+pct+'%');
+  }
+ });
 }
 async function diagShowUploadedAsset(kind,filename,forcePlay){
  const token=diagAssetPatternToken(kind,filename);
@@ -3562,31 +3691,33 @@ async function diagHandleAssetSelect(kind){
 }
 async function diagHandleAssetUpload(kind,evt){
  const input=evt&&evt.target?evt.target:null;
- const file=input&&input.files&&input.files[0]?input.files[0]:null;
- if(!file) return;
+ const files=input&&input.files?Array.from(input.files):[];
+ if(!files.length) return;
+ if(files.length>1){
+  diagOpenBulkModal('upload');
+  diagAddFilesToBulkQueue(files,kind);
+  if(input) input.value='';
+  return;
+ }
+ const file=files[0];
  try{
   const r=await diagUploadAsset(kind,file);
   let statusMessage=r&&r.message?r.message:'Upload complete';
-   if(kind==='video'){
+  if(kind==='video'){
+   const range=await diagPromptVideoRange();
+   if(range==='skip'){
+    statusMessage='Uploaded diagnostic video; Pi player ready (8-bit SDR picture)';
+   } else {
     try{
-     const range=await diagPromptVideoRange();
      const seq=await diagUploadVideoSequence(r&&r.filename?r.filename:file.name,file,range);
      statusMessage='Uploaded diagnostic video and '+seq.frameCount+' renderer frames ('+(range==='full'?'full':'limited')+' range)';
-   }catch(seqErr){
-    const seqMessage='Uploaded diagnostic video; Pi player available (8-bit SDR picture, no HDR playback)';
-    await diagLoadAssetCatalog(kind,r.filename||file.name);
-    const sel=document.getElementById(diagAssetSelectId(kind));
-    if(sel && r && r.filename){
-     sel.value=r.filename;
-     sel.dataset.lastSelected=r.filename;
+    }catch(_seqErr){
+     statusMessage='Uploaded diagnostic video; Pi player available (8-bit SDR picture, no HDR playback)';
     }
-    diagUpdateUploadStatus(seqMessage);
-    toast(seqMessage);
-    if(input) input.value='';
-    return;
    }
   }
   await diagLoadAssetCatalog(kind,r.filename||file.name);
+  if(kind==='image'&&typeof playlistRenderCatalog==='function') playlistRenderCatalog();
   const sel=document.getElementById(diagAssetSelectId(kind));
   if(sel && r && r.filename){
    sel.value=r.filename;
@@ -3601,6 +3732,687 @@ async function diagHandleAssetUpload(kind,evt){
   toast(message,true);
  }
  if(input) input.value='';
+}
+function diagDetectFileKind(name){
+ const s=String(name||'');
+ const dot=s.lastIndexOf('.');
+ if(dot<0) return '';
+ const ext=s.slice(dot).toLowerCase();
+ if(ext==='.zip') return 'zip';
+ if(DIAG_VIDEO_EXTS.has(ext)) return 'video';
+ if(DIAG_IMAGE_EXTS.has(ext)) return 'image';
+ return '';
+}
+function diagIsIgnoredUploadPath(relPath){
+ const norm=String(relPath||'').replace(/\\/g,'/');
+ const parts=norm.split('/').filter(p=>p&&p!=='.');
+ if(!parts.length) return true;
+ if(parts.includes('__MACOSX')) return true;
+ for(const p of parts){
+  if(p.startsWith('.')) return true;
+ }
+ const leaf=parts[parts.length-1].toLowerCase();
+ return leaf==='thumbs.db'||leaf==='desktop.ini';
+}
+function diagBulkVideoModePref(){
+ try{
+  const v=localStorage.getItem('diagBulkVideoMode');
+  if(v==='pi_player'||v==='preview_limited'||v==='preview_full') return v;
+ }catch(_e){}
+ return 'pi_player';
+}
+function diagBulkVideoModeChanged(v){
+ const mode=(v==='preview_limited'||v==='preview_full')?v:'pi_player';
+ try{ localStorage.setItem('diagBulkVideoMode',mode); }catch(_e){}
+}
+function diagBulkConflictPref(){
+ try{
+  const v=localStorage.getItem('diagBulkConflict');
+  if(v==='overwrite'||v==='skip'||v==='rename') return v;
+ }catch(_e){}
+ return 'overwrite';
+}
+function diagBulkConflictChanged(v){
+ const policy=(v==='skip'||v==='rename')?v:'overwrite';
+ try{ localStorage.setItem('diagBulkConflict',policy); }catch(_e){}
+}
+function diagRenderBulkStorageMeta(){
+ const el=document.getElementById('diagBulkStorageMeta');
+ const vDir=document.getElementById('diagBulkVideoDirPath');
+ const iDir=document.getElementById('diagBulkImageDirPath');
+ if(vDir&&diagCustomAssetMeta.dirs.video) vDir.textContent=diagCustomAssetMeta.dirs.video;
+ if(iDir&&diagCustomAssetMeta.dirs.image) iDir.textContent=diagCustomAssetMeta.dirs.image;
+ if(!el) return;
+ const vc=diagCustomAssets.video?diagCustomAssets.video.length:0;
+ const ic=diagCustomAssets.image?diagCustomAssets.image.length:0;
+ const parts=[vc+' video'+(vc===1?'':'s'),ic+' image'+(ic===1?'':'s')];
+ if(typeof diagCustomAssetMeta.diskFreeBytes==='number'&&diagCustomAssetMeta.diskFreeBytes>=0){
+  parts.push('Free space: '+diagFormatBytes(diagCustomAssetMeta.diskFreeBytes));
+ }
+ el.textContent=parts.join(' \u00b7 ');
+}
+function diagOpenBulkModal(tab){
+ const modal=meterEnsureModalOnBody(document.getElementById('diagBulkModal'));
+ if(!modal) return;
+ const modeSel=document.getElementById('diagBulkVideoMode');
+ const confSel=document.getElementById('diagBulkConflict');
+ if(modeSel) modeSel.value=diagBulkVideoModePref();
+ if(confSel) confSel.value=diagBulkConflictPref();
+ modal.style.display='flex';
+ uiSyncBodyScrollLock();
+ diagSwitchBulkTab(tab==='manage'?'manage':'upload');
+ diagRenderBulkStorageMeta();
+ diagRenderBulkQueue();
+ diagRefreshCustomAssets().then(()=>{
+  diagRenderBulkStorageMeta();
+  if(diagBulkActiveTab==='manage') diagRenderManageList();
+ }).catch(()=>{});
+}
+function diagCloseBulkModal(){
+ if(diagBulkRunning){
+  toast('Cancel the active upload before closing',true);
+  return;
+ }
+ const modal=document.getElementById('diagBulkModal');
+ if(modal) modal.style.display='none';
+ uiSyncBodyScrollLock();
+}
+function diagSwitchBulkTab(tab){
+ diagBulkActiveTab=(tab==='manage')?'manage':'upload';
+ const upTab=document.getElementById('diagBulkTabUpload');
+ const mgTab=document.getElementById('diagBulkTabManage');
+ const upPane=document.getElementById('diagBulkUploadPane');
+ const mgPane=document.getElementById('diagBulkManagePane');
+ if(upTab){upTab.classList.toggle('active',diagBulkActiveTab==='upload');upTab.setAttribute('aria-selected',diagBulkActiveTab==='upload'?'true':'false');}
+ if(mgTab){mgTab.classList.toggle('active',diagBulkActiveTab==='manage');mgTab.setAttribute('aria-selected',diagBulkActiveTab==='manage'?'true':'false');}
+ if(upPane) upPane.hidden=diagBulkActiveTab!=='upload';
+ if(mgPane) mgPane.hidden=diagBulkActiveTab!=='manage';
+ if(diagBulkActiveTab==='manage') diagRenderManageList();
+ else diagRenderBulkQueue();
+}
+function diagTriggerBulkPick(mode){
+ if(diagBulkRunning) return;
+ const id=mode==='folder'?'diagBulkFolderInput':(mode==='zip'?'diagBulkZipInput':'diagBulkFilesInput');
+ const input=document.getElementById(id);
+ if(input){input.value='';input.click();}
+}
+function diagAddFilesToBulkQueue(fileList,forcedKind){
+ const arr=Array.isArray(fileList)?fileList:Array.from(fileList||[]);
+ if(!arr.length) return;
+ let added=0;
+ let ignored=0;
+ arr.forEach(entry=>{
+  const file=entry&&entry.file?entry.file:entry;
+  const relPath=entry&&entry.relPath?entry.relPath:(file&&file.webkitRelativePath?file.webkitRelativePath:(file?file.name:''));
+  if(!file||!file.name) return;
+  if(diagIsIgnoredUploadPath(relPath)) return;
+  let kind=diagDetectFileKind(file.name);
+  if(forcedKind&&forcedKind!=='auto'&&kind!==forcedKind){
+   ignored++;
+   return;
+  }
+  if(!kind){
+   ignored++;
+   diagBulkQueue.push({
+    id:'q_'+(++diagBulkQueueSeq),
+    file:file,
+    relPath:relPath||file.name,
+    kind:'unsupported',
+    size:file.size||0,
+    status:'skipped',
+    detail:'Unsupported file type'
+   });
+   return;
+  }
+  if(!file.size){
+   ignored++;
+   diagBulkQueue.push({
+    id:'q_'+(++diagBulkQueueSeq),
+    file:file,
+    relPath:relPath||file.name,
+    kind:kind,
+    size:0,
+    status:'skipped',
+    detail:'Empty file'
+   });
+   return;
+  }
+  diagBulkQueue.push({
+   id:'q_'+(++diagBulkQueueSeq),
+   file:file,
+   relPath:relPath||file.name,
+   kind:kind,
+   size:file.size,
+   status:'queued',
+   detail:'Ready'
+  });
+  added++;
+ });
+ diagRenderBulkQueue();
+ if(added===0&&ignored>0) toast('No supported pattern clips, images or ZIPs found',true);
+}
+function diagRemoveBulkQueueItem(id){
+ if(diagBulkRunning) return;
+ diagBulkQueue=diagBulkQueue.filter(it=>it.id!==id);
+ diagRenderBulkQueue();
+}
+function diagClearBulkQueue(){
+ if(diagBulkRunning) return;
+ diagBulkQueue=[];
+ const prog=document.getElementById('diagBulkProgressWrap');
+ if(prog) prog.hidden=true;
+ diagRenderBulkQueue();
+}
+function diagRenderBulkQueue(){
+ const sumEl=document.getElementById('diagBulkQueueSummary');
+ const listEl=document.getElementById('diagBulkQueueList');
+ const startBtn=document.getElementById('diagBulkStartBtn');
+ const clearBtn=document.getElementById('diagBulkClearBtn');
+ const cancelBtn=document.getElementById('diagBulkCancelBtn');
+ const closeBtn=document.getElementById('diagBulkCloseBtn');
+ const pickIds=['diagBulkPickFilesBtn','diagBulkPickFolderBtn','diagBulkPickZipBtn'];
+ pickIds.forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=diagBulkRunning; });
+ const modeSel=document.getElementById('diagBulkVideoMode');
+ const confSel=document.getElementById('diagBulkConflict');
+ if(modeSel) modeSel.disabled=diagBulkRunning;
+ if(confSel) confSel.disabled=diagBulkRunning;
+ if(cancelBtn) cancelBtn.hidden=!diagBulkRunning;
+ if(closeBtn) closeBtn.disabled=diagBulkRunning;
+
+ const queued=diagBulkQueue.filter(it=>it.status==='queued');
+ const totalBytes=queued.reduce((acc,it)=>acc+(it.size||0),0);
+ const vCount=diagBulkQueue.filter(it=>it.kind==='video').length;
+ const iCount=diagBulkQueue.filter(it=>it.kind==='image').length;
+ const zCount=diagBulkQueue.filter(it=>it.kind==='zip').length;
+ const skipCount=diagBulkQueue.filter(it=>it.status==='skipped').length;
+ const doneCount=diagBulkQueue.filter(it=>it.status==='done').length;
+ const errCount=diagBulkQueue.filter(it=>it.status==='error').length;
+
+ if(clearBtn) clearBtn.disabled=diagBulkRunning||diagBulkQueue.length===0;
+ if(startBtn){
+  startBtn.disabled=diagBulkRunning||queued.length===0;
+  startBtn.textContent=queued.length>0?('Upload '+queued.length+' file'+(queued.length===1?'':'s')):'Upload files';
+ }
+
+ if(!diagBulkQueue.length){
+  if(sumEl){sumEl.hidden=true;sumEl.textContent='';}
+  if(listEl){listEl.hidden=true;listEl.innerHTML='';}
+  return;
+ }
+
+ const parts=[];
+ if(vCount) parts.push(vCount+' video'+(vCount===1?'':'s'));
+ if(iCount) parts.push(iCount+' image'+(iCount===1?'':'s'));
+ if(zCount) parts.push(zCount+' ZIP'+(zCount===1?'':'s'));
+ if(totalBytes>0) parts.push(diagFormatBytes(totalBytes));
+ if(doneCount) parts.push(doneCount+' done');
+ if(skipCount) parts.push(skipCount+' skipped');
+ if(errCount) parts.push(errCount+' failed');
+ if(sumEl){
+  sumEl.hidden=false;
+  sumEl.textContent=diagBulkQueue.length+' item'+(diagBulkQueue.length===1?'':'s')+(parts.length?' ('+parts.join(' \u00b7 ')+')':'');
+ }
+ if(listEl){
+  listEl.hidden=false;
+  let html='';
+  diagBulkQueue.forEach(it=>{
+   const tagClass=it.kind==='video'?'is-video':(it.kind==='image'?'is-image':(it.kind==='zip'?'is-zip':''));
+   const tagLabel=it.kind==='video'?'Video':(it.kind==='image'?'Image':(it.kind==='zip'?'ZIP':'Ignored'));
+   const stClass=it.status==='done'?'is-done':(it.status==='error'?'is-err':(it.status==='skipped'||it.status==='cancelled'?'is-skip':(it.status==='uploading'?'is-active':'')));
+   html+='<div class="diag-bulk-row">';
+   html+='<div class="diag-bulk-row-main">';
+   html+='<div class="diag-bulk-row-name" title="'+pgHtmlEsc(it.relPath)+'">'+pgHtmlEsc(it.relPath)+'</div>';
+   html+='<div class="diag-bulk-row-sub"><span class="diag-bulk-tag '+tagClass+'">'+tagLabel+'</span>'+(it.size?'<span>'+diagFormatBytes(it.size)+'</span>':'')+'<span class="diag-bulk-state '+stClass+'">'+pgHtmlEsc(it.detail||it.status)+'</span></div>';
+   html+='</div>';
+   html+='<div class="diag-bulk-row-actions">';
+   if(!diagBulkRunning&&it.status!=='done'){
+    html+='<button class="btn btn-sm btn-secondary" type="button" onclick="diagRemoveBulkQueueItem(\''+pgHtmlEsc(it.id)+'\')" aria-label="Remove '+pgHtmlEsc(it.file?it.file.name:'item')+'">&times;</button>';
+   }
+   html+='</div></div>';
+  });
+  listEl.innerHTML=html;
+ }
+}
+function diagSetBulkProgress(label,pct){
+ const wrap=document.getElementById('diagBulkProgressWrap');
+ const lab=document.getElementById('diagBulkProgressLabel');
+ const pctEl=document.getElementById('diagBulkProgressPct');
+ const fill=document.getElementById('diagBulkProgressFill');
+ const bar=document.getElementById('diagBulkProgressBarWrap');
+ const clamped=Math.max(0,Math.min(100,Math.round(pct||0)));
+ if(wrap) wrap.hidden=false;
+ if(lab) lab.textContent=label||'';
+ if(pctEl) pctEl.textContent=clamped+'%';
+ if(fill) fill.style.width=clamped+'%';
+ if(bar) bar.setAttribute('aria-valuenow',String(clamped));
+}
+function diagCancelBulkUpload(){
+ if(!diagBulkRunning) return;
+ diagBulkCancelled=true;
+ if(diagBulkActiveAbort){
+  try{ diagBulkActiveAbort(); }catch(_e){}
+ }
+ if(diagBulkActiveUpload){
+  diagAbortPartialUpload(diagBulkActiveUpload.kind,diagBulkActiveUpload.uploadId);
+ }
+ diagSetBulkProgress('Cancelling\u2026',0);
+}
+async function diagStartBulkUpload(){
+ if(diagBulkRunning) return;
+ const targets=diagBulkQueue.filter(it=>it.status==='queued');
+ if(!targets.length) return;
+ const videoMode=diagBulkVideoModePref();
+ const conflict=diagBulkConflictPref();
+ diagBulkRunning=true;
+ diagBulkCancelled=false;
+ diagBulkActiveAbort=null;
+ diagBulkActiveUpload=null;
+ diagRenderBulkQueue();
+
+ const totalBytes=targets.reduce((acc,it)=>acc+Math.max(1,it.size||0),0);
+ let completedBytes=0;
+ let uploadedCount=0;
+ let importedFromZip=0;
+ let skippedCount=0;
+ let errorCount=0;
+
+ for(let idx=0; idx<targets.length; idx++){
+  const item=targets[idx];
+  if(diagBulkCancelled){
+   item.status='cancelled';
+   item.detail='Cancelled';
+   diagRenderBulkQueue();
+   continue;
+  }
+  item.status='uploading';
+  item.detail='Uploading 0%';
+  diagRenderBulkQueue();
+  diagSetBulkProgress('Uploading '+(idx+1)+' / '+targets.length+': '+item.file.name, (completedBytes/totalBytes)*100);
+  try{
+   const r=await diagUploadAssetBinary(item.kind,item.file,{
+    conflict:conflict,
+    targetKind:'auto',
+    isCancelled:()=>diagBulkCancelled,
+    onActive:info=>{
+     diagBulkActiveUpload=info;
+     diagBulkActiveAbort=info&&info.abort?info.abort:null;
+    },
+    onProgress:(sent,_fileTotal,pct,extractingZip)=>{
+     if(extractingZip){
+      item.detail='Extracting ZIP on Pi\u2026';
+      diagSetBulkProgress('Extracting '+(idx+1)+' / '+targets.length+': '+item.file.name, ((completedBytes+sent)/totalBytes)*100);
+     } else {
+      item.detail='Uploading '+pct+'%';
+      diagSetBulkProgress('Uploading '+(idx+1)+' / '+targets.length+': '+item.file.name, ((completedBytes+sent)/totalBytes)*100);
+     }
+     diagRenderBulkQueue();
+    }
+   });
+   if(item.kind==='zip'){
+    const c=r&&r.counts?r.counts:{videos:0,images:0,total:0,skipped:0,errors:0};
+    const parts=[];
+    if(c.videos) parts.push(c.videos+' video'+(c.videos===1?'':'s'));
+    if(c.images) parts.push(c.images+' image'+(c.images===1?'':'s'));
+    if(c.skipped) parts.push(c.skipped+' skipped');
+    if(c.errors) parts.push(c.errors+' failed');
+    importedFromZip+=(c.total||0);
+    skippedCount+=(c.skipped||0);
+    errorCount+=(c.errors||0);
+    item.status=(c.total>0||c.errors===0)?'done':'error';
+    item.detail=parts.length?('Imported '+parts.join(', ')):'No supported files in ZIP';
+   } else if(r&&r.skipped){
+    item.status='skipped';
+    item.detail='Already exists, skipped';
+    skippedCount++;
+   } else {
+    const savedName=(r&&r.filename)||item.file.name;
+    let detail='Uploaded';
+    if(item.kind==='video'&&(videoMode==='preview_limited'||videoMode==='preview_full')){
+     const range=videoMode==='preview_full'?'full':'limited';
+     item.detail='Preparing renderer frames\u2026';
+     diagRenderBulkQueue();
+     try{
+      const seq=await diagUploadVideoSequence(savedName,item.file,range,pct=>{
+       item.detail='Preparing frames '+pct+'%';
+       diagRenderBulkQueue();
+      },()=>diagBulkCancelled);
+      detail='Uploaded + '+seq.frameCount+' preview frames';
+     }catch(seqErr){
+      if(diagBulkCancelled){
+       item.status='cancelled';
+       item.detail='Uploaded (preview cancelled)';
+       uploadedCount++;
+       completedBytes+=Math.max(1,item.size||0);
+       diagRenderBulkQueue();
+       continue;
+      }
+      detail='Uploaded (Pi player)';
+     }
+    } else if(item.kind==='video'){
+     detail='Uploaded (Pi player)';
+    }
+    item.status='done';
+    item.detail=detail;
+    uploadedCount++;
+   }
+  }catch(e){
+   if((e&&e.cancelled)||diagBulkCancelled){
+    item.status='cancelled';
+    item.detail='Cancelled';
+   } else {
+    item.status='error';
+    item.detail=(e&&e.message)?e.message:'Upload failed';
+    errorCount++;
+   }
+  }
+  completedBytes+=Math.max(1,item.size||0);
+  diagRenderBulkQueue();
+ }
+
+ diagBulkRunning=false;
+ diagBulkActiveAbort=null;
+ diagBulkActiveUpload=null;
+ const totalAdded=uploadedCount+importedFromZip;
+ const summaryParts=[];
+ if(totalAdded) summaryParts.push(totalAdded+' uploaded');
+ if(skippedCount) summaryParts.push(skippedCount+' skipped');
+ if(errorCount) summaryParts.push(errorCount+' failed');
+ if(diagBulkCancelled) summaryParts.push('cancelled');
+ const doneLabel=summaryParts.length?('Finished: '+summaryParts.join(', ')):'Upload finished';
+ diagSetBulkProgress(doneLabel,diagBulkCancelled?(completedBytes/totalBytes)*100:100);
+ await diagRefreshCustomAssets();
+ diagRenderBulkQueue();
+ toast(doneLabel,errorCount>0&&totalAdded===0);
+}
+function diagCollectDroppedEntryFiles(entry,prefix){
+ return new Promise(resolve=>{
+  if(!entry){ resolve([]); return; }
+  if(entry.isFile){
+   entry.file(f=>{
+    resolve([{file:f,relPath:(prefix?prefix+'/':'')+f.name}]);
+   },()=>resolve([]));
+   return;
+  }
+  if(entry.isDirectory){
+   const reader=entry.createReader();
+   const all=[];
+   function readBatch(){
+    reader.readEntries(async entries=>{
+     if(!entries||!entries.length){ resolve(all); return; }
+     for(const child of entries){
+      const sub=await diagCollectDroppedEntryFiles(child,(prefix?prefix+'/':'')+entry.name);
+      for(const s of sub) all.push(s);
+     }
+     readBatch();
+    },()=>resolve(all));
+   }
+   readBatch();
+   return;
+  }
+  resolve([]);
+ });
+}
+async function diagExtractDataTransferFiles(dt){
+ if(!dt) return [];
+ if(dt.items&&dt.items.length){
+  const entries=[];
+  for(const item of Array.from(dt.items)){
+   if(typeof item.webkitGetAsEntry==='function'){
+    const ent=item.webkitGetAsEntry();
+    if(ent){ entries.push(ent); continue; }
+   }
+   if(item.kind==='file'){
+    const f=item.getAsFile();
+    if(f) entries.push({__plainFile:f});
+   }
+  }
+  if(entries.length){
+   const out=[];
+   for(const ent of entries){
+    if(ent.__plainFile){
+     out.push({file:ent.__plainFile,relPath:ent.__plainFile.name});
+    } else {
+     const sub=await diagCollectDroppedEntryFiles(ent,'');
+     for(const s of sub) out.push(s);
+    }
+   }
+   return out;
+  }
+ }
+ return Array.from(dt.files||[]).map(f=>({file:f,relPath:f.webkitRelativePath||f.name}));
+}
+function diagBindDropTarget(el,openModalOnDrop){
+ if(!el) return;
+ let dragDepth=0;
+ el.addEventListener('dragenter',e=>{
+  if(!e.dataTransfer||!Array.from(e.dataTransfer.types||[]).includes('Files')) return;
+  e.preventDefault();
+  dragDepth++;
+  el.classList.add('is-drag-over');
+ });
+ el.addEventListener('dragover',e=>{
+  if(!e.dataTransfer||!Array.from(e.dataTransfer.types||[]).includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect='copy';
+  el.classList.add('is-drag-over');
+ });
+ el.addEventListener('dragleave',()=>{
+  dragDepth=Math.max(0,dragDepth-1);
+  if(dragDepth===0) el.classList.remove('is-drag-over');
+ });
+ el.addEventListener('drop',async e=>{
+  e.preventDefault();
+  dragDepth=0;
+  el.classList.remove('is-drag-over');
+  if(diagBulkRunning) return;
+  const items=await diagExtractDataTransferFiles(e.dataTransfer);
+  if(!items.length) return;
+  if(openModalOnDrop) diagOpenBulkModal('upload');
+  diagAddFilesToBulkQueue(items,'auto');
+ });
+}
+function diagSetManageFilter(filter){
+ diagManageFilter=(filter==='video'||filter==='image')?filter:'all';
+ ['all','video','image'].forEach(k=>{
+  const id='diagManageFilter'+k.charAt(0).toUpperCase()+k.slice(1);
+  const b=document.getElementById(id);
+  if(b) b.classList.toggle('active',diagManageFilter===k);
+ });
+ diagRenderManageList();
+}
+function diagManageFilteredItems(){
+ const searchEl=document.getElementById('diagManageSearch');
+ const q=(searchEl?searchEl.value:'').trim().toLowerCase();
+ const rows=[];
+ if(diagManageFilter==='all'||diagManageFilter==='video'){
+  (diagCustomAssetMeta.video||[]).forEach(it=>rows.push(Object.assign({kind:'video'},it)));
+ }
+ if(diagManageFilter==='all'||diagManageFilter==='image'){
+  (diagCustomAssetMeta.image||[]).forEach(it=>rows.push(Object.assign({kind:'image'},it)));
+ }
+ rows.sort((a,b)=>String(a.filename||'').toLowerCase().localeCompare(String(b.filename||'').toLowerCase()));
+ if(!q) return rows;
+ return rows.filter(r=>{
+  const fn=String(r.filename||'').toLowerCase();
+  const disp=diagAssetDisplayLabel(r.filename||'').toLowerCase();
+  return fn.includes(q)||disp.includes(q);
+ });
+}
+function diagManageItemKey(kind,filename){return kind+':'+filename;}
+function diagToggleManageItem(kind,filename,checked){
+ const key=diagManageItemKey(kind,filename);
+ if(checked) diagManageSelected.add(key);
+ else diagManageSelected.delete(key);
+ diagSyncManageSelectionUi();
+}
+function diagToggleManageSelectAll(checked){
+ const rows=diagManageFilteredItems();
+ rows.forEach(r=>{
+  const key=diagManageItemKey(r.kind,r.filename);
+  if(checked) diagManageSelected.add(key);
+  else diagManageSelected.delete(key);
+ });
+ diagRenderManageList();
+}
+function diagSyncManageSelectionUi(){
+ const rows=diagManageFilteredItems();
+ const allSelected=rows.length>0&&rows.every(r=>diagManageSelected.has(diagManageItemKey(r.kind,r.filename)));
+ const selectAll=document.getElementById('diagManageSelectAll');
+ const delBtn=document.getElementById('diagManageDeleteSelectedBtn');
+ if(selectAll){
+  selectAll.checked=allSelected;
+  selectAll.disabled=rows.length===0;
+ }
+ const count=diagManageSelected.size;
+ if(delBtn){
+  delBtn.disabled=count===0;
+  delBtn.textContent=count>0?('Delete selected ('+count+')'):'Delete selected';
+ }
+}
+function diagRenderManageList(){
+ const listEl=document.getElementById('diagManageList');
+ const footEl=document.getElementById('diagManageFooterMeta');
+ if(!listEl) return;
+ // Prune selections for files that no longer exist.
+ const validKeys=new Set();
+ (diagCustomAssetMeta.video||[]).forEach(it=>validKeys.add(diagManageItemKey('video',it.filename)));
+ (diagCustomAssetMeta.image||[]).forEach(it=>validKeys.add(diagManageItemKey('image',it.filename)));
+ for(const k of Array.from(diagManageSelected)){
+  if(!validKeys.has(k)) diagManageSelected.delete(k);
+ }
+
+ const vc=(diagCustomAssetMeta.video||[]).length;
+ const ic=(diagCustomAssetMeta.image||[]).length;
+ const fAll=document.getElementById('diagManageFilterAll');
+ const fVid=document.getElementById('diagManageFilterVideo');
+ const fImg=document.getElementById('diagManageFilterImage');
+ if(fAll) fAll.textContent='All ('+(vc+ic)+')';
+ if(fVid) fVid.textContent='Videos ('+vc+')';
+ if(fImg) fImg.textContent='Images ('+ic+')';
+
+ const rows=diagManageFilteredItems();
+ if(!rows.length){
+  listEl.innerHTML='<div class="diag-manage-empty">'+(vc+ic===0?'No custom videos or images on the Pi yet. Use Upload or copy files over SCP/SFTP.':'No files match this filter.')+'</div>';
+ } else {
+  let html='';
+  rows.forEach((r,idx)=>{
+   const key=diagManageItemKey(r.kind,r.filename);
+   const checked=diagManageSelected.has(key);
+   const tagClass=r.kind==='video'?'is-video':'is-image';
+   const tagLabel=r.kind==='video'?'Video':'Image';
+   let modeBadge='';
+   if(r.kind==='video'){
+    if(r.has_sequence) modeBadge='<span class="diag-bulk-tag">Preview \u00b7 '+(r.seq_frames||0)+'f</span>';
+    else if(r.playable_pi===false) modeBadge='<span class="diag-bulk-tag is-warn" title="Filename has characters the Pi video player refuses; rename to letters, numbers, spaces, - _ . ()">Rename for Pi player</span>';
+    else modeBadge='<span class="diag-bulk-tag">Pi player</span>';
+   }
+   html+='<div class="diag-bulk-row diag-manage-row" data-manage-idx="'+idx+'">';
+   html+='<input type="checkbox" '+(checked?'checked':'')+' aria-label="Select '+pgHtmlEsc(r.filename)+'" data-manage-check="'+idx+'">';
+   html+='<div class="diag-bulk-row-main">';
+   html+='<div class="diag-bulk-row-name" title="'+pgHtmlEsc(r.filename)+'">'+pgHtmlEsc(diagAssetDisplayLabel(r.filename))+'</div>';
+   html+='<div class="diag-bulk-row-sub"><span class="diag-bulk-tag '+tagClass+'">'+tagLabel+'</span>'+modeBadge+(r.size?'<span>'+diagFormatBytes(r.size)+'</span>':'')+'</div>';
+   html+='</div>';
+   html+='<div class="diag-bulk-row-actions">';
+   html+='<button class="btn btn-sm btn-secondary" type="button" data-manage-play="'+idx+'">Play</button>';
+   html+='<button class="btn btn-sm btn-secondary diag-asset-delete" type="button" data-manage-del="'+idx+'" title="Delete '+pgHtmlEsc(r.filename)+'" aria-label="Delete '+pgHtmlEsc(r.filename)+'">&times;</button>';
+   html+='</div></div>';
+  });
+  listEl.innerHTML=html;
+  listEl.querySelectorAll('[data-manage-check]').forEach(cb=>{
+   cb.addEventListener('change',()=>{
+    const r=rows[Number(cb.dataset.manageCheck)];
+    if(r) diagToggleManageItem(r.kind,r.filename,cb.checked);
+   });
+  });
+  listEl.querySelectorAll('[data-manage-play]').forEach(btn=>{
+   btn.addEventListener('click',()=>{
+    const r=rows[Number(btn.dataset.managePlay)];
+    if(r) diagManagePlayItem(r.kind,r.filename);
+   });
+  });
+  listEl.querySelectorAll('[data-manage-del]').forEach(btn=>{
+   btn.addEventListener('click',()=>{
+    const r=rows[Number(btn.dataset.manageDel)];
+    if(r) diagManageDeleteOne(r.kind,r.filename);
+   });
+  });
+ }
+ if(footEl){
+  const vBytes=(diagCustomAssetMeta.video||[]).reduce((a,x)=>a+(x.size||0),0);
+  const iBytes=(diagCustomAssetMeta.image||[]).reduce((a,x)=>a+(x.size||0),0);
+  const parts=['Videos: '+diagFormatBytes(vBytes),'Images: '+diagFormatBytes(iBytes)];
+  if(typeof diagCustomAssetMeta.diskFreeBytes==='number'&&diagCustomAssetMeta.diskFreeBytes>=0){
+   parts.push('Free on Pi: '+diagFormatBytes(diagCustomAssetMeta.diskFreeBytes));
+  }
+  footEl.textContent=parts.join(' \u00b7 ');
+ }
+ diagSyncManageSelectionUi();
+}
+async function diagRefreshManageCatalog(){
+ await diagRefreshCustomAssets();
+ diagRenderManageList();
+ toast('Refreshed custom files');
+}
+async function diagManagePlayItem(kind,filename){
+ const sel=document.getElementById(diagAssetSelectId(kind));
+ if(sel){
+  sel.value=filename;
+  sel.dataset.lastSelected=filename;
+  diagUpdateDeleteButtonState(kind);
+ }
+ await diagShowUploadedAsset(kind,filename,true);
+}
+async function diagManageDeleteOne(kind,filename){
+ if(!await pgConfirm({title:'Delete custom diagnostic '+kind+'?',body:'"'+diagAssetDisplayLabel(filename)+'" is removed from the generator.',acceptLabel:'Delete '+kind,destructive:true})) return;
+ try{
+  if(activePattern===diagAssetPatternToken(kind,filename)) await stopPattern();
+  const r=await fetchJSON('/api/diagnostic/delete',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({kind:kind,filename:filename}),
+   _timeoutMs:8000
+  });
+  if(!r||r.status!=='ok') throw new Error(r&&r.message?r.message:'Delete failed');
+  diagManageSelected.delete(diagManageItemKey(kind,filename));
+  await diagRefreshCustomAssets();
+  diagRenderManageList();
+  toast('Deleted '+diagAssetDisplayLabel(filename));
+ }catch(e){
+  toast(e&&e.message?e.message:'Delete failed',true);
+ }
+}
+async function diagDeleteSelectedManageItems(){
+ const items=[];
+ for(const key of diagManageSelected){
+  const sep=key.indexOf(':');
+  if(sep<=0) continue;
+  items.push({kind:key.slice(0,sep),filename:key.slice(sep+1)});
+ }
+ if(!items.length) return;
+ if(!await pgConfirm({title:'Delete '+items.length+' custom file'+(items.length===1?'':'s')+'?',body:'The selected custom videos and images are removed from the generator.',acceptLabel:'Delete '+items.length+' file'+(items.length===1?'':'s'),destructive:true})) return;
+ const btn=document.getElementById('diagManageDeleteSelectedBtn');
+ if(btn) btn.disabled=true;
+ try{
+  if(activePattern&&items.some(it=>activePattern===diagAssetPatternToken(it.kind,it.filename))){
+   await stopPattern();
+  }
+  const r=await fetchJSON('/api/diagnostic/delete-bulk',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({items:items}),
+   _timeoutMs:20000
+  });
+  if(!r||r.status!=='ok') throw new Error(r&&r.message?r.message:'Bulk delete failed');
+  diagManageSelected.clear();
+  await diagRefreshCustomAssets();
+  diagRenderManageList();
+  const msg='Deleted '+(r.deleted_count||0)+' file'+((r.deleted_count||0)===1?'':'s')+(r.failed_count?' ('+r.failed_count+' failed)':'');
+  toast(msg,r.failed_count>0&&(r.deleted_count||0)===0);
+ }catch(e){
+  toast(e&&e.message?e.message:'Bulk delete failed',true);
+ } finally {
+  diagSyncManageSelectionUi();
+ }
 }
 function updateDiagInfo(name){
  if(DIAG_DESCRIPTIONS[name]) diagSetInfoHtml(DIAG_DESCRIPTIONS[name]);
@@ -3690,6 +4502,35 @@ async function stopPattern(){
 }
 document.getElementById('diagCustomVideoInput').addEventListener('change',evt=>diagHandleAssetUpload('video',evt));
 document.getElementById('diagCustomImageInput').addEventListener('change',evt=>diagHandleAssetUpload('image',evt));
+(function initDiagBulkUi(){
+ const fIn=document.getElementById('diagBulkFilesInput');
+ const dIn=document.getElementById('diagBulkFolderInput');
+ const zIn=document.getElementById('diagBulkZipInput');
+ if(fIn) fIn.addEventListener('change',evt=>{ diagAddFilesToBulkQueue(evt.target.files,'auto'); evt.target.value=''; });
+ if(dIn) dIn.addEventListener('change',evt=>{ diagAddFilesToBulkQueue(evt.target.files,'auto'); evt.target.value=''; });
+ if(zIn) zIn.addEventListener('change',evt=>{ diagAddFilesToBulkQueue(evt.target.files,'zip'); evt.target.value=''; });
+ diagBindDropTarget(document.getElementById('diagCustomAssetsCol'),true);
+ const dz=document.getElementById('diagBulkDropzone');
+ diagBindDropTarget(dz,false);
+ if(dz){
+  dz.addEventListener('keydown',e=>{
+   if(e.target===dz&&(e.key==='Enter'||e.key===' ')){
+    e.preventDefault();
+    diagTriggerBulkPick('files');
+   }
+  });
+ }
+ const modal=document.getElementById('diagBulkModal');
+ if(modal){
+  modal.addEventListener('click',e=>{ if(e.target===modal) diagCloseBulkModal(); });
+ }
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+   const m=document.getElementById('diagBulkModal');
+   if(m&&m.style.display!=='none') diagCloseBulkModal();
+  }
+ });
+})();
 function buildCalPatterns(){
  // Greyscale, Color Checker and Saturation Sweep grids were removed from the
  // Test Patterns card — those series are now driven exclusively by the Meter

@@ -431,7 +431,7 @@ __PG_LOGO_DARK__
         <button class="pat-btn" onclick="showPattern('hdr_metadata_cycle',event)"><span class="pat-thumb" data-thumb="hdr_metadata_cycle" aria-hidden="true"></span><span class="pat-label">HDR Metadata Cycle</span></button>
       </div>
      </div>
-     <div class="diag-pattern-column">
+     <div class="diag-pattern-column" id="diagCustomAssetsCol">
       <div class="diag-pattern-title">Your files</div>
       <div class="diag-custom-assets">
        <div class="diag-custom-asset">
@@ -459,12 +459,22 @@ __PG_LOGO_DARK__
         </div>
         <div class="diag-custom-hint">Uploaded images render through the IMAGE pattern path.</div>
        </div>
+       <div class="diag-bulk-actions">
+        <div class="diag-bulk-btn-row">
+         <button id="diagBulkUploadBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagOpenBulkModal('upload')">Bulk upload&hellip;</button>
+         <button id="diagManageFilesBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagOpenBulkModal('manage')">Manage files</button>
+        </div>
+        <div class="diag-custom-hint">Drop clips, images, folders or a ZIP here.</div>
+       </div>
       </div>
      </div>
     </div>
     <div>
-     <input type="file" id="diagCustomVideoInput" accept="video/mp4,.mp4,.m4v,.mov,.webm,.mkv,.avi,.hevc,.h265,.h264,.ts,.m2ts" style="display:none">
-     <input type="file" id="diagCustomImageInput" accept="image/png,.png,image/jpeg,.jpg,.jpeg,image/bmp,.bmp,.ppm,image/gif,.gif" style="display:none">
+     <input type="file" id="diagCustomVideoInput" accept="video/mp4,.mp4,.m4v,.mov,.webm,.mkv,.avi,.hevc,.h265,.h264,.ts,.m2ts" multiple style="display:none">
+     <input type="file" id="diagCustomImageInput" accept="image/png,.png,image/jpeg,.jpg,.jpeg,image/bmp,.bmp,.ppm,image/gif,.gif" multiple style="display:none">
+     <input type="file" id="diagBulkFilesInput" accept="video/mp4,.mp4,.m4v,.mov,.webm,.mkv,.avi,.hevc,.h265,.h264,.ts,.m2ts,image/png,.png,image/jpeg,.jpg,.jpeg,image/bmp,.bmp,.ppm,image/gif,.gif,.zip,application/zip" multiple style="display:none">
+     <input type="file" id="diagBulkFolderInput" webkitdirectory directory multiple style="display:none">
+     <input type="file" id="diagBulkZipInput" accept=".zip,application/zip" style="display:none">
      <div id="diagUploadStatus" style="display:none;font-size:var(--fs-2xs);color:var(--text2);margin-top:8px"></div>
     </div>
     <div id="diagInfo" style="font-size:var(--fs-2xs);color:var(--text2);margin-top:8px;padding:8px 12px;background:var(--surface-inset);border-radius:6px;line-height:1.5;display:none"></div>
@@ -2511,6 +2521,112 @@ __PG_LOGO_DARK__
   <div id="meterStopCancelRow" style="display:none;margin-top:16px;text-align:center">
    <!-- .btn is a flex box: text-align does not centre it, the margins do. -->
    <button class="btn btn-sm btn-danger" id="meterStopCancelBtn" type="button" style="margin:0 auto">Cancel</button>
+  </div>
+ </div>
+</div>
+
+<div id="diagBulkModal" class="pg-modal-in diag-bulk-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10002;align-items:center;justify-content:center;padding:16px;box-sizing:border-box" role="dialog" aria-modal="true" aria-labelledby="diagBulkModalTitle">
+ <div class="diag-bulk-dialog">
+  <div class="diag-bulk-header">
+   <div class="diag-bulk-title-wrap">
+    <div id="diagBulkModalTitle" class="diag-bulk-title">Custom Patterns &amp; Clips</div>
+    <div id="diagBulkStorageMeta" class="diag-bulk-meta"></div>
+   </div>
+   <div class="diag-bulk-header-right">
+    <div class="diag-bulk-tabs" role="tablist" aria-label="Custom files view">
+     <button id="diagBulkTabUpload" class="diag-bulk-tab active" type="button" role="tab" aria-selected="true" aria-controls="diagBulkUploadPane" onclick="diagSwitchBulkTab('upload')">Upload</button>
+     <button id="diagBulkTabManage" class="diag-bulk-tab" type="button" role="tab" aria-selected="false" aria-controls="diagBulkManagePane" onclick="diagSwitchBulkTab('manage')">Manage</button>
+    </div>
+    <button id="diagBulkCloseBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagCloseBulkModal()">Close</button>
+   </div>
+  </div>
+
+  <div id="diagBulkUploadPane" class="diag-bulk-pane" role="tabpanel" aria-labelledby="diagBulkTabUpload">
+   <div id="diagBulkDropzone" class="diag-bulk-dropzone" tabindex="0" role="region" aria-label="Drop pattern files, folders or a ZIP archive">
+    <div class="diag-bulk-drop-heading">Drop test pattern clips, images, folders or a ZIP archive</div>
+    <div class="diag-bulk-drop-sub">Videos (.mp4, .mkv, .mov, .m4v, .ts, .m2ts, .webm, .avi, .hevc, .h265, .h264), images (.png, .jpg, .bmp, .ppm, .gif) and .zip packs are routed automatically.</div>
+    <div class="diag-bulk-pick-row">
+     <button id="diagBulkPickFilesBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagTriggerBulkPick('files')">Choose files&hellip;</button>
+     <button id="diagBulkPickFolderBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagTriggerBulkPick('folder')">Choose folder&hellip;</button>
+     <button id="diagBulkPickZipBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagTriggerBulkPick('zip')">Import ZIP&hellip;</button>
+    </div>
+   </div>
+
+   <div class="diag-bulk-options">
+    <div class="diag-bulk-option">
+     <label class="label" for="diagBulkVideoMode">Video playback mode</label>
+     <select id="diagBulkVideoMode" class="inline-select" onchange="diagBulkVideoModeChanged(this.value)">
+      <option value="pi_player">Pi video player (direct, fast)</option>
+      <option value="preview_limited">Renderer preview frames &mdash; Limited (16&ndash;235)</option>
+      <option value="preview_full">Renderer preview frames &mdash; Full (0&ndash;255)</option>
+     </select>
+    </div>
+    <div class="diag-bulk-option">
+     <label class="label" for="diagBulkConflict">Existing filenames</label>
+     <select id="diagBulkConflict" class="inline-select" onchange="diagBulkConflictChanged(this.value)">
+      <option value="overwrite">Overwrite existing</option>
+      <option value="skip">Skip existing</option>
+      <option value="rename">Keep both (rename)</option>
+     </select>
+    </div>
+   </div>
+
+   <div id="diagBulkProgressWrap" class="diag-bulk-progress-wrap" hidden>
+    <div class="diag-bulk-progress-head">
+     <span id="diagBulkProgressLabel">Uploading&hellip;</span>
+     <span id="diagBulkProgressPct" class="diag-bulk-num">0%</span>
+    </div>
+    <div class="diag-bulk-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="diagBulkProgressBarWrap">
+     <div id="diagBulkProgressFill" class="diag-bulk-progress-fill"></div>
+    </div>
+   </div>
+
+   <div id="diagBulkQueueSummary" class="diag-bulk-summary" hidden></div>
+   <div id="diagBulkQueueList" class="diag-bulk-list" hidden></div>
+
+   <div class="diag-bulk-footer">
+    <button id="diagBulkClearBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagClearBulkQueue()" disabled>Clear queue</button>
+    <div class="diag-bulk-footer-right">
+     <button id="diagBulkCancelBtn" class="btn btn-sm btn-danger" type="button" onclick="diagCancelBulkUpload()" hidden>Cancel</button>
+     <button id="diagBulkStartBtn" class="btn btn-sm btn-primary" type="button" onclick="diagStartBulkUpload()" disabled>Upload files</button>
+    </div>
+   </div>
+
+   <details class="diag-bulk-scp-tip">
+    <summary>Copy directly over SSH / SCP / SFTP</summary>
+    <div class="diag-bulk-scp-body">
+     <p>You can also copy clips and images directly onto the Pi (user <b>root</b>). Files with spaces and parentheses work without renaming; open the <b>Manage</b> tab and click <b>Refresh</b> to see newly copied files.</p>
+     <div class="diag-bulk-scp-paths">
+      <div><span>Videos:</span> <code id="diagBulkVideoDirPath">/var/lib/PGenerator/video</code></div>
+      <div><span>Images:</span> <code id="diagBulkImageDirPath">/var/lib/PGenerator/images</code></div>
+     </div>
+    </div>
+   </details>
+  </div>
+
+  <div id="diagBulkManagePane" class="diag-bulk-pane" role="tabpanel" aria-labelledby="diagBulkTabManage" hidden>
+   <div class="diag-manage-toolbar">
+    <div class="diag-manage-filters" role="group" aria-label="Filter file type">
+     <button id="diagManageFilterAll" class="diag-bulk-pill active" type="button" onclick="diagSetManageFilter('all')">All</button>
+     <button id="diagManageFilterVideo" class="diag-bulk-pill" type="button" onclick="diagSetManageFilter('video')">Videos</button>
+     <button id="diagManageFilterImage" class="diag-bulk-pill" type="button" onclick="diagSetManageFilter('image')">Images</button>
+    </div>
+    <div class="diag-manage-search-wrap">
+     <input id="diagManageSearch" class="diag-manage-search" type="search" placeholder="Filter by name&hellip;" aria-label="Filter files by name" oninput="diagRenderManageList()">
+     <button id="diagManageRefreshBtn" class="btn btn-sm btn-secondary" type="button" onclick="diagRefreshManageCatalog()">Refresh</button>
+    </div>
+   </div>
+
+   <div class="diag-manage-selectbar">
+    <label class="meter-toggle diag-manage-selectall">
+     <input type="checkbox" id="diagManageSelectAll" onchange="diagToggleManageSelectAll(this.checked)">
+     <span id="diagManageSelectAllLabel">Select all shown</span>
+    </label>
+    <button id="diagManageDeleteSelectedBtn" class="btn btn-sm btn-danger" type="button" onclick="diagDeleteSelectedManageItems()" disabled>Delete selected</button>
+   </div>
+
+   <div id="diagManageList" class="diag-bulk-list diag-manage-list"></div>
+   <div id="diagManageFooterMeta" class="diag-bulk-summary"></div>
   </div>
  </div>
 </div>
