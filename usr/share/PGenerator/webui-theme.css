@@ -454,14 +454,22 @@ body.layout-tablet #meterCard.meter-config-collapsed > *:not(h2){display:none!im
    columns from 400+264+304+216+3x16 = 1232 px; two from 400+264+16 = 680 (the
    first column then holds Meter, Meter Profile, Target Colorspace, Observer,
    Pattern Delay; the second the rest); else one. Asked of the card, not the
-   window, so the sidebar counts. The columns share the row in those
-   proportions and may shrink (cut names rather than a row wider than the
-   card): with Desktop Zoom, WebKit was measured choosing four columns for a
-   card narrower than 1232 CSS px. */
+   window, so the sidebar counts. Above those widths the Meter's column
+   grows only as far as its selects are as wide as the second column's
+   (Display Type, Target Gamma), its gear and gap (38 px) beside them, never
+   under 400 (maintainer 2026-12-04: wider was needlessly wide); the other
+   columns share the rest in their proportions. Two columns: the second is
+   (100% - 16 - 38) / 2, the first that + 38. Four: the first column holds
+   a second column's share plus the gear slot, so the second is
+   (100% - 48 - 38) * 264 / (264+264+304+216), the first that + 38.
+   They may shrink (cut names rather than a row wider than the card): with
+   Desktop Zoom, WebKit was measured choosing two or four columns for a card
+   narrower than 680 or 1232 CSS px; there the 400 px floor shrinks too, to
+   the column's 400 share (all columns cut alike, as before). */
 #meterCard{container:meterhead / inline-size}
 :is(.meter-card-header-row,#meterSettingsGrid){display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:20px 16px;width:100%;max-width:100%}
-@container meterhead (min-width:680px){:is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,400fr) minmax(0,264fr)}}
-@container meterhead (min-width:1232px){:is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,400fr) minmax(0,264fr) minmax(0,304fr) minmax(0,216fr);max-width:1536px}}
+@container meterhead (min-width:680px){:is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,max(min(400px,calc((100% - 16px) * 400 / 664)),calc((100% - 54px) / 2 + 38px))) minmax(0,1fr)}}
+@container meterhead (min-width:1232px){:is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,max(min(400px,calc((100% - 48px) * 400 / 1184)),calc((100% - 86px) * 264 / 1048 + 38px))) minmax(0,264fr) minmax(0,304fr) minmax(0,216fr);max-width:1536px}}
 /* The tablet layout's gear is 44 px (it is meant for touch), so its Meter
    column needs 414 at 13 px: two columns from 414+264+16 = 694. Its cards
    stay under 1200 px, too narrow for four. */
