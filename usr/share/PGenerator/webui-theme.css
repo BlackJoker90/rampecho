@@ -469,14 +469,44 @@ body.layout-tablet #meterCard.meter-config-collapsed > *:not(h2){display:none!im
 @container meterhead (min-width:694px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,414fr) minmax(0,264fr)}}
 /* A touch screen sets those fields in 16 px (iOS zooms into a smaller one):
    Display Type needs 316 (276 px), Meter Profile 360 (322), the Meter 488
-   (396). Two columns from 360+16+316 = 692, the second at 316 until the
-   proportions above give it as much (828). The Meter column is left short
-   there: with an iPad in portrait (772 px card) the i1Studio's name is cut
-   (382 of 350 px), at 768 px three names. */
+   (396). Meter Profile stands in the Meter's column and ends where the
+   Meter's select ends (below), 52 px short of it: two columns from
+   412+16+316 = 744, the second at 316 until the proportions above give it as
+   much (828). The Meter column is left short there: up to 828 px its
+   longest names are cut. An iPad in portrait (768 px window) keeps one
+   column. */
 @media (pointer:coarse){
- @container meterhead (min-width:692px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,1fr) minmax(0,316px)}}
+ @container meterhead (min-width:694px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,1fr)}}
+ @container meterhead (min-width:744px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,1fr) minmax(0,316px)}}
  @container meterhead (min-width:828px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){grid-template-columns:minmax(0,414fr) minmax(0,264fr)}}
 }
+/* The header's gears (Meter settings, Patch Companion), on the breakpoints
+   above. In two or four columns a gear stands beside its select (tablet
+   44 px, desktop 30 px) and the selects in the Meter's column end where the
+   Meter's select ends: the gear and its 8 px gap come off their width. That
+   column holds Meter Profile, Target Colorspace and Observer in two columns,
+   Target Colorspace alone in four. In one column (--meter-gear-one) the gear
+   sits at the right end of its label's line, as tall as that line (the help
+   tips' size), every select takes the column's width, and the gear's
+   popover hangs from the column, under the select. Its hit area reaches past
+   it, up to the select and short of the collapse button above: 44 x 39 on
+   the tablet, 24 x 24 on the desktop. */
+#meterCard{--meter-gear-beside:44px;--meter-gear-label:20px;--meter-gear-hit-top:11px;--meter-gear-hit-x:12px;--meter-gear-hit-bottom:8px}
+body.layout-desktop #meterCard{--meter-gear-beside:30px;--meter-gear-label:18px;--meter-gear-hit-top:3px;--meter-gear-hit-x:3px;--meter-gear-hit-bottom:3px}
+:is(.meter-card-header-row,#meterSettingsGrid){--meter-gear-one:1;--meter-gear-pos:absolute;--meter-gear-wrap:contents;--meter-inset-a:0px}
+@container meterhead (min-width:680px){body.layout-desktop :is(.meter-card-header-row,#meterSettingsGrid){--meter-gear-one:0;--meter-gear-pos:relative;--meter-gear-wrap:inline-flex;--meter-inset-a:calc(var(--meter-gear-beside) + 8px)}}
+@container meterhead (min-width:1232px){body.layout-desktop :is(.meter-card-header-row,#meterSettingsGrid){--meter-inset-a:0px}}
+@container meterhead (min-width:694px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){--meter-gear-one:0;--meter-gear-pos:relative;--meter-gear-wrap:inline-flex;--meter-inset-a:calc(var(--meter-gear-beside) + 8px)}}
+@media (pointer:coarse){
+ @container meterhead (min-width:694px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){--meter-gear-one:1;--meter-gear-pos:absolute;--meter-gear-wrap:contents;--meter-inset-a:0px}}
+ @container meterhead (min-width:744px){body.layout-tablet :is(.meter-card-header-row,#meterSettingsGrid){--meter-gear-one:0;--meter-gear-pos:relative;--meter-gear-wrap:inline-flex;--meter-inset-a:calc(var(--meter-gear-beside) + 8px)}}
+}
+.meter-card-header-col{position:relative}
+#meterCard .meter-card-header-col .meter-xyz-gear-wrap:not(.is-hidden){display:var(--meter-gear-wrap)}
+#meterCard .meter-card-header-row .meter-xyz-gear{--meter-gear:calc(var(--meter-gear-one) * var(--meter-gear-label) + (1 - var(--meter-gear-one)) * var(--meter-gear-beside));position:var(--meter-gear-pos);top:0;right:0;width:var(--meter-gear);height:var(--meter-gear);flex:0 0 var(--meter-gear)}
+#meterCard .meter-card-header-row .meter-xyz-gear::after{content:"";position:absolute;inset:calc(-1 * var(--meter-gear-one) * var(--meter-gear-hit-top)) calc(-1 * var(--meter-gear-one) * var(--meter-gear-hit-x)) calc(-1 * var(--meter-gear-one) * var(--meter-gear-hit-bottom))}
+#meterCard #meterTargetGamut{max-width:calc(100% - (1 - var(--meter-gear-one)) * (var(--meter-gear-beside) + 8px))}
+#meterCard :is(#meterCcssProfile,#meterChromaticityChart){max-width:calc(100% - var(--meter-inset-a))}
 .meter-card-header-row{margin:0 0 20px}
 .meter-card-header-col{display:flex;flex-direction:column;gap:4px;min-width:0;width:100%;max-width:none}
 /* A label 8 px above its field, a status line 4 px under it. */
@@ -514,9 +544,9 @@ body.layout-tablet :is(.meter-card-header-col > .meter-header-label,.meter-ccss-
 .meter-ccss-profile-row > select,
 #meterCcssProfile,#meterAutoCalCcssProfile{width:100%;max-width:100%;box-sizing:border-box}
 #meterProfileGearPopover{width:280px}
-/* Header gears are a square the select's height, so select + gear fill the
-   column exactly like the gear-less selects (tablet keeps its 44px gear). */
-body.layout-desktop .meter-card-header-row .meter-xyz-gear{width:30px;height:30px;font-size:var(--fs-md)}
+/* Header gears beside their select are a square the select's height (tablet
+   keeps its 44px gear; sizes with the header's grid above). */
+body.layout-desktop .meter-card-header-row .meter-xyz-gear{font-size:var(--fs-md)}
 .meter-autocal-ccss-row{display:block;width:100%;max-width:100%}
 #meterCard.meter-patterns-only .meter-card-header-row{display:none}
 .meter-header-label{display:block;font-size:var(--fs-xs);color:var(--text2);margin:0 0 2px}
