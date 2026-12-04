@@ -904,6 +904,7 @@
       "**Do** keep aqua for current, chosen and pending; use amber only for a cable difference or a destructive hover.",
       "**Do** pair every state hue with a word or a mark, and keep forced-colours rules for new marks.",
       "**Do** start new lines on the 24 px edge and keep text at 12 px or more.",
+      "**Do** give the buttons in a card's rows the one key module (168 px, 344 px for a wide one, 8 px apart) and start every row on the left edge.",
       "**Do** put long explanations behind a help mark, and show what the cable carries in the field it concerns."
     ],
     "donts": [

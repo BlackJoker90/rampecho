@@ -496,6 +496,14 @@ select{text-overflow:ellipsis}
 body.layout-desktop .dashboard > .card > h2{min-height:32px;align-items:center}
 #chartRGB,#chartDeltaE,#chartGammaValue,#chartEOTF,#chartGamma,#chartCubeView,#chartCIE,#chartColorDE{outline:1px solid var(--border);outline-offset:-1px}
 body.layout-tablet #meterSettingsGrid .meter-target-measure-btn{min-height:44px;padding:8px 12px;font-size:var(--fs-sm)}
+body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row) input[type=number]{min-height:44px}
+@media(max-width:600px){
+ /* Phone: the label on its own line, then the field with its unit and Measure as the row's second key, then Use measured. */
+ body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row){display:grid;grid-template-columns:minmax(0,1fr) auto var(--meter-key);gap:8px;align-items:center;width:100%;max-width:none}
+ body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row)>:is(.meter-target-inline-label,.meter-target-use-measured){grid-column:1/-1}
+ body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row) input[type=number]{width:100%;min-width:0}
+}
+@media(max-width:359px){body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row){grid-template-columns:minmax(0,1fr) auto}body.layout-tablet #meterSettingsGrid .meter-target-measure-btn{grid-column:1/-1}}
 body.layout-tablet #meterGreyscaleRgbRow{flex-wrap:wrap}
 body.layout-tablet #meterGreyRgbLegacyWrap,body.layout-tablet #meterGreyTvWrap{flex:1 1 100%!important;width:100%!important;height:200px!important}
 body.layout-tablet .dashboard label:has(> input[type=checkbox]){display:inline-flex;gap:8px}
@@ -506,11 +514,6 @@ body.layout-tablet .dashboard label:has(> input[type=checkbox]){display:inline-f
 html body.layout-tablet .meter-icc-field select,html body.layout-tablet .meter-icc-field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),body.layout-tablet .ccss-input{min-height:44px;font-size:16px}
 body.layout-tablet .ccss-file-input::file-selector-button{min-height:38px}
 @media(max-width:600px){
-body.layout-tablet #meterSeriesTabRow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
-body.layout-tablet #meterSeriesTabRow>.btn{grid-column:span 2}
-body.layout-tablet #meterSeriesTabRow>.btn:nth-last-child(-n+2){grid-column:span 3}
-/* Auto Cal hidden (no LG session): four tabs, two rows of two instead of three and a lone half-width one. */
-body.layout-tablet #meterSeriesTabRow:has(>.btn[hidden])>.btn{grid-column:span 3}
 .devinfo-vital,.devinfo-vital:first-child,.devinfo-vital:last-child{padding:8px 0}
 .devinfo-card .devinfo-value{margin:4px 0 8px;font-size:var(--fs-3xl)}
 .devinfo-sub{margin-top:4px}
@@ -522,7 +525,7 @@ body.layout-tablet :is(.ccss-editor-panel,.meter-icc-panel){padding:12px}
 body.layout-tablet .mode-select-value{font-size:16px}
 body.layout-tablet :is(#customCcssEditorModal,#meterIccProfileModal) input[type=checkbox]{width:22px;height:22px;min-width:22px}
 body.layout-tablet .btn-icon-sq{min-width:44px}
-body.layout-tablet #meterLutToolsBtn{margin-left:0;flex:1 1 auto}
+body.layout-tablet #meterLutToolsBtn{margin-left:0}
 #meterSettingsGrid .meter-target-measure-btn{min-height:var(--control-h);padding:3px 12px;font-size:var(--fs-xs)}
 #meterSettingsGrid .meter-target-use-measured{font-size:var(--fs-xs)}
 body.layout-desktop :is(.ccss-editor-panel,.meter-icc-panel){background:var(--surface-card)}
@@ -530,7 +533,8 @@ body.layout-desktop :is(.ccss-editor-panel,.meter-icc-panel){background:var(--su
 #statusWrap:has(#statusDot:not([style*="background"])){border-radius:999px;color:var(--text-primary);background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 14%,transparent)}
 html body:has(#statusDot:not([style*="background"])) .dashboard :is(select:not(.mode-select-wrap select),input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color])){color:var(--text-muted)!important}
 #meterGreyRgbLegacyWrap,#meterGreyTvWrap{box-sizing:border-box;border:1px solid var(--border);border-radius:var(--r-md)}
-html[data-theme] #meterGreyProfileBar{background:transparent!important;border:0!important;padding-left:0!important}
+/* The bar has no box, so no box padding above it: the gap over it is the 24 px of the read row. */
+html[data-theme] #meterGreyProfileBar{background:transparent!important;border:0!important;padding-left:0!important;padding-top:0!important}
 .meter-scroll-sync>canvas{display:block}
 body.layout-desktop #meterGreyLiveRail .meter-live-desktop-details>*{white-space:nowrap}
 body.layout-desktop #meterGreyLiveRail .meter-live-detail-label:not(:first-child){margin-top:4px}
@@ -844,6 +848,21 @@ body.layout-tablet .meter-help-tip{width:20px;height:20px}
 /* 36 px up from the mark's bottom: clear of the tile above (the 12 px gap, 8 on a phone, and the tile's bottom padding). */
 body.layout-tablet :is(.setting-tiles>.field,.preset-bar-label)>.meter-help-tip::before{top:auto;bottom:0;height:36px;transform:translateX(-50%)}
 @media(pointer:coarse){body.layout-desktop :is(.setting-tiles>.field,.preset-bar-label)>.meter-help-tip::before{top:auto;bottom:0;height:36px;transform:translateX(-50%)}}
+/* Calibration card. A mark in a field label: 44 px grown upwards, from the 8 px gap under the label into
+   the 20 px above it, so the select under the label keeps its taps. A mark after a session button: grown
+   sideways into the room behind it (20 px to the next button), never over its own button. */
+body.layout-tablet #meterCard label>.meter-help-tip::before{top:auto;bottom:-8px;transform:translateX(-50%)}
+body.layout-tablet .session-button-wrap>.meter-help-tip::before{left:-4px;transform:translateY(-50%)}
+body.layout-tablet .session-actions{column-gap:20px}
+@media(pointer:coarse){
+ /* A touch screen in the Desktop layout: the card's marks are drawn at 20 px as in the Tablet layout, so the same areas fit. */
+ body.layout-desktop #meterCard .meter-help-tip{width:20px;height:20px}
+ body.layout-desktop #meterCard label>.meter-help-tip::before{top:auto;bottom:-8px;transform:translateX(-50%)}
+ /* The 3D view's label has 4 px to its chart, not the 8 px of a field label. */
+ body.layout-desktop #meterCard #meterCie3dViewLabel>.meter-help-tip::before{bottom:-4px}
+ body.layout-desktop .session-button-wrap>.meter-help-tip::before{left:-4px;transform:translateY(-50%)}
+ body.layout-desktop .session-actions{column-gap:20px}
+}
 /* The tile whose tip is open lights as with an open dropdown, so a full-width card on the phone points back to it. */
 .setting-tiles > .field:has(> .meter-help-tip[aria-expanded="true"]){background:var(--meso-key-hi)}
 body.layout-tablet .meter-icc-help{width:20px;height:20px}

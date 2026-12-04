@@ -120,6 +120,9 @@ spacing:
   label-to-field: "8px"
   field-to-help: "4px"
   field-to-field: "20px 12px"
+  key-module: "168px"
+  key-module-wide: "344px"
+  key-gap: "8px"
   control-h: "36px"
   text-edge: "24px"
 components:
@@ -276,6 +279,8 @@ Everything that starts a line starts on one edge: the logo glyph, the readout's 
 
 Spacing lies on one 4 px scale (4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128, 192): tight inside a group, more between groups (maintainer, 2026-11-29: tiles 12 px apart, cards 16 px, the roomier of the two densities shown). Forms follow a proximity ladder: a label 8 px above its field, help or a status line 4 px under it, field to field 20 px down and 12 px across (12 px both ways in the compact form of Meter Profiler's Import column; the Calibration card's settings share one grid with its header selects, 20 px down and 16 px across, every row on the same column edges), set with flex or grid `gap` rather than a margin on each element. The edge holds on Tablet as an 8 px page inset plus the card's 16 px padding. Off the scale stay only 1-3 px optical nudges, negative offsets, lengths that mirror another one in `calc()`, and three listed lengths (`t/webui_spacing_scale.t`: the help tip's room beside its label, a mirror of the live rail, the Output title's line-up with the tiles). A select keeps 24 px on the right for its caret.
 
+Buttons that stand in rows inside a card share one module (maintainer, 2026-12-04: no row of buttons with a width each). A key is 168 px wide (`--meter-key`); a key whose label needs more, and the Series select, take two modules and the gap, 344 px (`--meter-key-2`). Keys stand 8 px apart, across and down, and every row starts on the card's left edge, the primary action first and the one that deletes last. On a phone (600 px and below) the module is half the row, under 360 px the whole row. A label that does not fit takes the wide module instead of wrapping or stretching its key. A block of the card starts 24 px under the rule that ends the one above, its heading 8 px above its keys. The Calibration card is built this way (`t/webui_meter_key_grid.t`, `t/webui_series_field.t`).
+
 Touch targets are 44 px on touch and at least 24 px under a fine pointer, grown away from the control below so neither steals the other's taps.
 
 ## Elevation & Depth
@@ -380,6 +385,7 @@ out of it: the ground lies behind opaque cards, as in every theme.
 - **Do** keep the accent for what The Signal Orange Rule names (aqua for current, chosen and pending in the Mesopic layer); use amber only for a cable difference or a destructive hover.
 - **Do** pair every state hue with a word or a mark, and keep forced-colours rules for new marks.
 - **Do** start new lines on the 24 px edge and keep text at 12 px or more.
+- **Do** give the buttons in a card's rows the one key module (168 px, 344 px for a wide one, 8 px apart) and start every row on the left edge.
 - **Do** put long explanations behind a help mark, and show what the cable carries in the field it concerns.
 
 ### Don't:

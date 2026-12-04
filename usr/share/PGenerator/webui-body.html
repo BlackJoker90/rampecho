@@ -828,7 +828,7 @@ __PG_LOGO_DARK__
   </div>
 
   <!-- Series Controls -->
-  <div id="meterSeriesHeader" style="font-size:var(--fs-2xs);color:var(--text2);margin-bottom:4px;padding-top:8px;border-top:1px solid var(--border)">Series Measurements</div>
+  <div id="meterSeriesHeader" class="meter-series-heading">Series Measurements</div>
   <div class="meter-series-control-layout">
    <div class="meter-series-selector-panel">
     <div class="btn-row btn-seg" id="meterSeriesTabRow" style="margin:0">
@@ -839,10 +839,11 @@ __PG_LOGO_DARK__
      <button class="btn btn-sm btn-secondary" data-series-tab="autocal" onclick="meterSetSeriesTab('autocal')">Auto Cal</button>
     </div>
     <div class="btn-row" id="meterSeriesBtnRow" style="margin:0">
-     <div id="meterSeriesGroupGreyscale" style="display:flex;gap:4px;flex-wrap:wrap">
-      <label style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-2xs);color:var(--text2)">
-       <span>Series</span>
-       <select id="meterGreyscaleSeriesSelect" class="inline-select" onchange="meterSelectGreyscaleSeries(this.value)">
+     <div id="meterSeriesGroupGreyscale" style="display:flex">
+      <div class="field meter-series-field">
+       <label for="meterGreyscaleSeriesSelect">Series <span class="meter-help-tip" title="Choose a built-in greyscale series, or choose Custom Series to load, create, edit, import or export a custom greyscale series. Each series keeps a separate measurement cache." aria-label="Greyscale series help">?</span></label>
+       <div class="meter-series-pick">
+       <select id="meterGreyscaleSeriesSelect" class="inline-select" aria-label="Greyscale series" onchange="meterSelectGreyscaleSeries(this.value)">
         <option value="custom" data-custom-active="1" disabled hidden>Custom Series</option>
         <option value="custom-manager">Custom Series&hellip;</option>
         <option value="2">Greyscale 2pt</option>
@@ -852,14 +853,15 @@ __PG_LOGO_DARK__
         <option value="26" data-autocal-active="1" disabled hidden>Greyscale 26pt</option>
         <option value="100">Greyscale 101pt</option>
        </select>
-       <span class="meter-help-tip" title="Choose a built-in greyscale series, or choose Custom Series to load, create, edit, import or export a custom greyscale series. Each series keeps a separate measurement cache." aria-label="Greyscale series help">?</span>
-      </label>
-      <span id="meterCustomSeriesLoadedGrey" style="display:none;align-self:center;font-size:var(--fs-xs);color:var(--text2);padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px"></span>
+       <span id="meterCustomSeriesLoadedGrey" class="meter-series-loaded" style="display:none"></span>
+       </div>
+      </div>
      </div>
-     <div id="meterSeriesGroupColor" style="display:none;gap:4px;flex-wrap:wrap">
-     <label style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-2xs);color:var(--text2)">
-      <span>Series</span>
-      <select id="meterColorCheckerSeriesSelect" class="inline-select" onchange="meterSelectBuiltinSeries(this.value)">
+     <div id="meterSeriesGroupColor" style="display:none">
+     <div class="field meter-series-field">
+      <label for="meterColorCheckerSeriesSelect">Series <span class="meter-help-tip" title="Choose a built-in verification series or Custom Series. Classic is D65 xyY. ColorChecker SG and SG Skin Tones use the X-Rite November 2014 and newer D50 Lab references, Bradford-adapt them to the selected standard or custom white, omit patches outside the selected target colourspace, then encode them for the selected gamma and signal mode. HCFR GCD keeps its authored Rec.709 codes; its HDR10/HLG path remains Rec.709-to-BT.2020, gamma 2.22, 8-bit legal quantisation and a 94.37844 cd/m2 PQ reference. DV has no HCFR equivalent. Sat Sweep is the native max-channel sweep; HCFR Constant Luminance Sat Sweep holds each hue's Y. Hue Circle locks this list to the MacLeod-Boynton series. Each preset keeps a separate cache." aria-label="Series help">?</span></label>
+      <div class="meter-series-pick">
+      <select id="meterColorCheckerSeriesSelect" class="inline-select" aria-label="Color series" onchange="meterSelectBuiltinSeries(this.value)">
        <option value="custom" data-custom-active="1" disabled hidden>Custom Series</option>
        <option value="custom-manager">Custom Series&hellip;</option>
        <optgroup label="ColorChecker">
@@ -880,12 +882,12 @@ __PG_LOGO_DARK__
        <option value="800064" data-mb-only="1">MacLeod-Boynton OSA-UCS Map (64)</option>
        </optgroup>
       </select>
-      <span class="meter-help-tip" title="Choose a built-in verification series or Custom Series. Classic is D65 xyY. ColorChecker SG and SG Skin Tones use the X-Rite November 2014 and newer D50 Lab references, Bradford-adapt them to the selected standard or custom white, omit patches outside the selected target colourspace, then encode them for the selected gamma and signal mode. HCFR GCD keeps its authored Rec.709 codes; its HDR10/HLG path remains Rec.709-to-BT.2020, gamma 2.22, 8-bit legal quantisation and a 94.37844 cd/m2 PQ reference. DV has no HCFR equivalent. Sat Sweep is the native max-channel sweep; HCFR Constant Luminance Sat Sweep holds each hue's Y. Hue Circle locks this list to the MacLeod-Boynton series. Each preset keeps a separate cache." aria-label="Series help">?</span>
-     </label>
-      <span id="meterCustomSeriesLoadedColor" style="display:none;align-self:center;font-size:var(--fs-xs);color:var(--text2);padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px"></span>
+      <span id="meterCustomSeriesLoadedColor" class="meter-series-loaded" style="display:none"></span>
+      </div>
+     </div>
      </div>
      <span id="meter3dLutSeriesHome" hidden></span>
-     <div id="meterSeriesGroup3dLut" style="display:none;gap:4px;flex-wrap:wrap;flex:1 1 auto">
+     <div id="meterSeriesGroup3dLut" style="display:none">
       <!-- 3D LUT profiling series: measured like any colour series (CIE charts
            only — no target grading; profiling data feeds the LUT solve). The
            per-lattice quick buttons were replaced by a single Select series…
@@ -894,10 +896,10 @@ __PG_LOGO_DARK__
       <button class="btn btn-sm btn-secondary" id="meter3dLutSelectSeriesBtn" onclick="meterOpenLg3dSelectSeriesModal()" title="Choose a 3D LUT profiling series to measure (lattice, skeleton or hybrid)">Select series&hellip;</button>
       <button class="btn btn-sm btn-secondary" id="meterCustomSeriesBtn3dLut" onclick="meterOpenCustomSeriesManager('3dlut')" title="Load, create, edit, import and export custom lattice series">Custom Series</button>
       <button class="btn btn-sm btn-primary" id="meter3dLutWorkspaceBuildBtn" onclick="meterDesktop3dLutBuildFlow()">Build 3D LUT</button>
-      <span id="meterCustomSeriesLoaded3dLut" style="display:none;align-self:center;font-size:var(--fs-xs);color:var(--text2);padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px"></span>
+      <span id="meterCustomSeriesLoaded3dLut" style="display:none;font-size:var(--fs-xs);color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
       <button class="btn btn-sm btn-secondary btn-push-end" id="meterLutToolsBtn" onclick="meterOpenLutTools()" title="View, import and download 3D LUTs">LUT Tools</button>
      </div>
-     <div id="meterSeriesGroupAutoCal" style="display:none;gap:4px;flex-wrap:wrap">
+     <div id="meterSeriesGroupAutoCal" style="display:none">
       <button class="btn btn-sm btn-secondary" id="meterFullAutoCalBtn" onclick="meterStartFullAutoCal()" style="display:none">&#9654; Full Auto Cal</button>
       <button class="btn btn-sm btn-secondary" data-autocal-series="greyscale" onclick="meterSelectAutoCalGreyscale()">Greyscale</button>
       <button class="btn btn-sm btn-secondary" data-autocal-series="3d-lut" onclick="meterSelectAutoCal3dLut()">3D LUT</button>
@@ -908,7 +910,7 @@ __PG_LOGO_DARK__
       <button class="btn btn-sm btn-secondary" data-autocal-series="tone-map" onclick="meterSelectAutoCalToneMap()">Tone Map</button>
      </div>
     </div>
-    <div id="meterToneMapPanel" style="display:none;margin:0 0 12px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--surface-inset);max-width:520px">
+    <div id="meterToneMapPanel" style="display:none;margin:0;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--surface-inset);max-width:520px">
      <div style="font-size:var(--fs-sm);color:var(--text2);line-height:1.45;margin-bottom:12px">HDR tone-map upload uses a short 100% white flash for peak luminance (white is turned off before upload) so the panel does not heat-soak, then writes the tone map to the TV (same path as Full AutoCal).</div>
      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px">
       <div style="font-size:var(--fs-2xs);color:var(--text2);">100% white luminance</div>
@@ -937,12 +939,10 @@ __PG_LOGO_DARK__
     </div>
    </div>
    <div class="btn-row" id="meterReadBtnRow" style="margin:0">
-    <button class="btn btn-sm btn-secondary" id="meterCalibrateBtn" onclick="meterCalibrateSelectedMeter()" style="display:none" disabled>Calibrate Meter</button>
-    <button class="btn btn-sm btn-danger-quiet" id="meterClearChartBtn" onclick="meterClearResults()" style="display:none">Clear Chart Data</button>
-    <button class="btn btn-sm btn-secondary" id="meterReadOnce" onclick="meterReadOnce()" style="display:none" disabled>&#9679; Read Once</button>
-    <button class="btn btn-sm btn-secondary" id="meterContinuous" onclick="meterToggleContinuous()" style="display:none" disabled>&#8635; Continuous</button>
     <button class="btn btn-sm btn-secondary" id="meterReadSeriesBtn" onclick="meterReadSeriesPrimaryAction()" style="display:none">&#9654; Read Series</button>
     <button class="btn btn-sm btn-secondary" id="meterReadSelectionBtn" onclick="meterRunSelectedPatches()" style="display:none">&#9654; Read Selection</button>
+    <button class="btn btn-sm btn-secondary" id="meterReadOnce" onclick="meterReadOnce()" style="display:none" disabled>&#9679; Read Once</button>
+    <button class="btn btn-sm btn-secondary" id="meterContinuous" onclick="meterToggleContinuous()" style="display:none" disabled>&#8635; Continuous</button>
     <button class="btn btn-sm btn-primary" id="meterAutoCalBtn" onclick="meterStartAutoCal()" style="display:none">&#9654; Auto Cal</button>
     <span id="meterLg3dColorControls" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
      <button class="btn btn-sm btn-primary" id="meterLg3dAutoCalBtn" onclick="meterOpenLg3dAutoCalModal()" style="display:none">&#9654; 3D LUT AutoCal</button>
@@ -952,9 +952,11 @@ __PG_LOGO_DARK__
     <button class="btn btn-sm btn-danger" id="meterStopBtn" onclick="meterStop()" style="display:none">&#9632; Stop</button>
     <button class="btn btn-sm btn-primary" id="meterDeviceReadyBtn" onclick="meterSignalDeviceReady()" style="display:none">Device Ready</button>
     <button class="btn btn-sm btn-primary" id="meterManualPromptBtn" onclick="meterSignalManualPromptReady()" style="display:none">Continue Meter Setup</button>
+    <button class="btn btn-sm btn-secondary" id="meterCalibrateBtn" onclick="meterCalibrateSelectedMeter()" style="display:none" disabled>Calibrate Meter</button>
+    <button class="btn btn-sm btn-danger-quiet" id="meterClearChartBtn" onclick="meterClearResults()" style="display:none">Clear Chart Data</button>
    </div>
   </div>
-  <div id="meterGreyProfileBar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-2px 0 12px 0;padding:8px 12px;background:var(--surface-inset);border-radius:6px">
+  <div id="meterGreyProfileBar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 12px 0;padding:8px 12px;background:var(--surface-inset);border-radius:6px">
    <label style="font-size:var(--fs-xs);color:var(--text2);display:flex;align-items:center;gap:8px;user-select:none">
     <input type="checkbox" id="meterUseCustomGreyscale" onchange="meterToggleCustomGreyscale()" style="vertical-align:middle">
     Use custom greyscale values
