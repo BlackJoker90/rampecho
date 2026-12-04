@@ -21719,6 +21719,37 @@ sub autocal_ddc_reset_diag_log (@) {
  };
 }
 
+sub _meter_read_file_path {
+ return $ENV{"PGEN_METER_READ_FILE"} || "/tmp/meter_read.json";
+}
+
+sub _meter_read_file_sig {
+ my ($path)=@_;
+ my @st=stat($path);
+ return "" if(!@st);
+ return join(":", $st[1], $st[7], $st[9]);
+}
+
+sub _wait_for_meter_read_change {
+ my ($prev_sig,$deadline)=@_;
+ my $path=_meter_read_file_path();
+ my $is_local=($api_host eq "127.0.0.1" || $api_host eq "localhost") ? 1 : 0;
+ my $now=time();
+ my $rem=$deadline - $now;
+ return if($rem <= 0);
+ if($is_local && ($prev_sig ne "" || -f $path)) {
+  my $cap=$now + ($rem < 1.0 ? $rem : 1.0);
+  while(time() < $cap) {
+   return if(cancelled());
+   my $cur=_meter_read_file_sig($path);
+   return if($cur ne $prev_sig);
+   sleep(0.005);
+  }
+  return;
+ }
+ sleep($rem < 0.05 ? $rem : 0.05);
+}
+
 sub read_step_once {
 		 my ($config,$step,$attempt,$opts)=@_;
 		 my $pattern_range=$config->{"pattern_signal_range"}||$config->{"signal_range"}||"";
@@ -21814,6 +21845,7 @@ sub read_step_once {
 		 my $poll_transport_failures=0;
 		 while(time() < $deadline) {
 		  return (undef,"cancelled") if(cancelled());
+		  my $pre_sig=_meter_read_file_sig(_meter_read_file_path());
   my $result=api_json("GET","/api/meter/read/result",undef,10);
 	  my $status=$result->{"status"}||"";
 	  my $poll_message=$result->{"message"}||"";
@@ -21833,20 +21865,20 @@ sub read_step_once {
 	   my $result_request_id=$result->{"request_id"}||"";
 	   if($result_request_id ne $request_id) {
 	    log_line("Ignoring mismatched meter result for ".($step->{"name"}||"step")." request_id=$request_id result_request_id=$result_request_id");
-	    sleep(0.25);
+	    _wait_for_meter_read_change($pre_sig,$deadline);
 	    next;
 	   }
 	   my $reading=$result->{"readings"}[0];
 	   my $reading_request_id=$reading->{"request_id"}||"";
 	   if($reading_request_id ne "" && $reading_request_id ne $request_id) {
 	    log_line("Ignoring mismatched meter reading for ".($step->{"name"}||"step")." request_id=$request_id reading_request_id=$reading_request_id");
-	    sleep(0.25);
+	    _wait_for_meter_read_change($pre_sig,$deadline);
 	    next;
 	   }
 	   my $timestamp=defined($reading->{"timestamp"}) ? ($reading->{"timestamp"}+0) : 0;
 	   if($timestamp > 0 && ($timestamp+1) < $read_started) {
 	    log_line("Ignoring stale meter result for ".($step->{"name"}||"step")." timestamp=$timestamp read_started=$read_started");
-	    sleep(0.25);
+	    _wait_for_meter_read_change($pre_sig,$deadline);
 	    next;
 	   }
 			   $reading->{"ire"}=$step->{"ire"} if(defined($step->{"ire"}));
@@ -21872,7 +21904,7 @@ sub read_step_once {
 	   return ($reading,undef);
 	  }
   return (undef,$result->{"message"}||"Meter read failed") if($status eq "error");
-  sleep(0.35);
+  _wait_for_meter_read_change($pre_sig,$deadline);
  }
 	 return (undef,"Meter read timed out");
 }

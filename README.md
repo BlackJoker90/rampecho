@@ -767,8 +767,8 @@ The header shows the connection, HDMI display, calibration software, meter and t
 - **Persistent read sessions**, so repeated reads skip the meter init cost.
 - **Read Once** and **Continuous** modes.
 - **Series:** Greyscale 21pt / 11pt, Colors 30, Saturation Sweep 24.
-- **Patch controls:** settle delay, patch size, APL windows, refresh-rate override, OLED pattern insertion, i1D3 AIO disable.
-- **Low Light Averaging:** in series, Read Once and AutoCal, a patch below a chosen target Y is read 2 to 5 times and the reads are averaged in linear XYZ. The greyscale chart tooltip shows the number of reads and their spread. Continuous and ICC profiling read once.
+- **Patch controls:** settle delay (with **Auto** settling-time probe and **Adaptive** transition-delta scaling), patch size, APL windows, refresh-rate override (including **Non-refresh (Fast / Sample-and-Hold)** via `-y l -Y n` for sample-and-hold displays), OLED pattern insertion, **OLED 0% Black** fast-path (`Smart` verify-once, `Skip`, or `Measure all`), display-aware patch ordering (`smooth` for LCD/Mini-LED/projector, `thermal` for OLED/Plasma), and i1D3 AIO disable.
+- **Low Light Averaging:** in series, Read Once and AutoCal, a patch below a chosen target Y is read 2 to 5 times and the reads are averaged in linear XYZ, with an optional **Adaptive stop** that ends early once consecutive reads converge (never below 0.1 cd/m²). The greyscale chart tooltip shows the number of reads and their spread. Continuous and ICC profiling read once.
 - **Charts:** luminance, CCT, chromaticity, RGB balance, luminance tracking, CIELUV and CIEDE2000 ΔE. The greyscale ΔE average and maximum leave out the 0% step, as HCFR does; its bar and report row stay.
 - **Chart zoom:** drag a box inside a greyscale chart's plot, or scroll on a chart's Y axis; **Reset zoom** at the chart's top (or a double-click on the plot) shows the whole chart again.
 - **Simulated Meter:** without a USB meter, choose **Simulated Meter** in the Meter field to try the workflow with synthetic readings. A note under the field says they are not a measurement of the display; choosing **No meter connected** switches it off.

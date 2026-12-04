@@ -551,6 +551,8 @@ typedef struct {
     SDL_Thread *network_thread;
     SDL_Thread *install_thread;
     SDL_Mutex *network_mutex;
+    SDL_Condition *network_cond;
+    uint64_t active_until_ms;
     SDL_AtomicInt quit_requested;
     SDL_AtomicInt install_in_progress;
     /* Set by the install worker when the Profile Loader finished applying a
@@ -4622,7 +4624,7 @@ static void queue_status(const char *text)
     SDL_UnlockMutex(app.network_mutex);
 }
 
-static void send_pending_ack(void)
+static bool send_pending_ack(void)
 {
     uint64_t sequence = 0;
     bool ok = false, hdr_active = false;
@@ -4637,7 +4639,14 @@ static void send_pending_ack(void)
         app.ack_pending = false;
     }
     SDL_UnlockMutex(app.network_mutex);
-    if (sequence) acknowledge(sequence, ok, message, renderer, hdr_active);
+    if (sequence) {
+        acknowledge(sequence, ok, message, renderer, hdr_active);
+        /* Immediately enter the next long-poll after acknowledging a patch
+         * so the next patch is delivered with zero artificial backoff. */
+        app.next_poll_ms = 0;
+        return true;
+    }
+    return false;
 }
 
 static void poll_server(void)
@@ -4758,7 +4767,7 @@ static void poll_server(void)
     profile_name_hex(active_profile, profile_hex, sizeof(profile_hex));
     profile_name_hex(app.selected_display, display_hex, sizeof(display_hex));
     SDL_snprintf(path, sizeof(path),
-                 "/api/icc/companion/poll?token=%s&client=%s&version=%s&build=%s&platform=%s&renderer=%s&hdr=%d&profile_hex=%s&display_hex=%s&swapchain_cs=%s&presentation=%s&output_max=%.3f&output_full=%.3f&output_bits=%u&transform=%s&transform_ready=%d&transform_note_hex=%s&source_r=%.6f&source_g=%.6f&source_b=%.6f&submitted_r=%.6f&submitted_g=%.6f&submitted_b=%.6f&build_argyll=%s&build_targen=%d",
+                 "/api/icc/companion/poll?token=%s&client=%s&version=%s&build=%s&platform=%s&renderer=%s&hdr=%d&profile_hex=%s&display_hex=%s&swapchain_cs=%s&presentation=%s&output_max=%.3f&output_full=%.3f&output_bits=%u&transform=%s&transform_ready=%d&transform_note_hex=%s&source_r=%.6f&source_g=%.6f&source_b=%.6f&submitted_r=%.6f&submitted_g=%.6f&submitted_b=%.6f&build_argyll=%s&build_targen=%d&wait_ms=1200",
                  app.config.token, app.config.client, APP_VERSION, APP_BUILD,
                  companion_platform(),
                  reported_renderer, reported_hdr_active ? 1 : 0, profile_hex,
@@ -4964,8 +4973,14 @@ static void poll_server(void)
     if (!is_alignment && !strstr(response, "\"status\":\"patch\"")) {
         poll_ms = 500;
         json_number(response, "poll_ms", &poll_ms);
-        poll_ms = fmax(25.0, fmin(1000.0, poll_ms));
-        app.next_poll_ms = SDL_GetTicks() + (uint64_t)poll_ms;
+        if (poll_ms <= 50.0 && strstr(response, "\"long_poll\":true") != NULL) {
+            /* Active measurement long-poll timed out with no new patch yet:
+             * re-enter long-poll immediately without sleeping another 50 ms. */
+            app.next_poll_ms = SDL_GetTicks();
+        } else {
+            poll_ms = fmax(25.0, fmin(1000.0, poll_ms));
+            app.next_poll_ms = SDL_GetTicks() + (uint64_t)poll_ms;
+        }
         return;
     }
     if (!json_number(response, "sequence", &sequence_value)) {
@@ -4974,7 +4989,7 @@ static void poll_server(void)
     }
     sequence = (uint64_t)sequence_value;
     SDL_LockMutex(app.network_mutex);
-    if (sequence == app.sequence || (app.command_pending && sequence == app.command_sequence)) {
+    if (sequence == app.sequence || sequence == app.command_sequence) {
         SDL_UnlockMutex(app.network_mutex);
         app.next_poll_ms = SDL_GetTicks() + 250;
         return;
@@ -5047,16 +5062,28 @@ static void poll_server(void)
     SDL_strlcpy(app.command_mode, mode, sizeof(app.command_mode));
     app.command_pending = true;
     SDL_UnlockMutex(app.network_mutex);
-    app.next_poll_ms = SDL_GetTicks() + 50;
+    /* Fallback only: send_pending_ack() resets next_poll_ms = 0 and wakes this
+     * thread via network_cond as soon as the main thread finishes rendering. */
+    app.next_poll_ms = SDL_GetTicks() + 250;
 }
 
 static int SDLCALL network_thread_main(void *unused)
 {
     (void)unused;
     while (!SDL_GetAtomicInt(&app.quit_requested)) {
-        send_pending_ack();
-        if (SDL_GetTicks() >= app.next_poll_ms) poll_server();
-        SDL_Delay(10);
+        if (send_pending_ack()) continue;
+        uint64_t now = SDL_GetTicks();
+        if (now >= app.next_poll_ms) {
+            poll_server();
+            continue;
+        }
+        uint64_t remaining = app.next_poll_ms - now;
+        Sint32 wait_ms = (remaining > 50) ? 50 : (Sint32)remaining;
+        SDL_LockMutex(app.network_mutex);
+        if (!app.ack_pending && !SDL_GetAtomicInt(&app.quit_requested)) {
+            SDL_WaitConditionTimeout(app.network_cond, app.network_mutex, wait_ms);
+        }
+        SDL_UnlockMutex(app.network_mutex);
     }
     send_pending_ack();
     return 0;
@@ -5225,6 +5252,8 @@ static void process_network_updates(void)
         SDL_strlcpy(app.ack_renderer, app.renderer_name, sizeof(app.ack_renderer));
         app.ack_hdr_active = app.hdr_active;
         app.ack_pending = true;
+        app.active_until_ms = SDL_GetTicks() + 30000;
+        if (app.network_cond) SDL_SignalCondition(app.network_cond);
         SDL_UnlockMutex(app.network_mutex);
     }
 }
@@ -5529,6 +5558,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     }
     app.network_mutex = SDL_CreateMutex();
     if (!app.network_mutex) return SDL_APP_FAILURE;
+    app.network_cond = SDL_CreateCondition();
+    if (!app.network_cond) return SDL_APP_FAILURE;
     app.window = SDL_CreateWindow(APP_TITLE, 1280, 720,
                                   SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
     if (!app.window) {
@@ -5689,7 +5720,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         if (!render_current_frame()) return SDL_APP_FAILURE;
     }
 #endif
-    SDL_Delay(10);
+    SDL_Delay(SDL_GetTicks() < state->active_until_ms ? 2 : 10);
     return state->quit ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
 }
 
@@ -5702,6 +5733,11 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     (void)result;
     if (state) {
         SDL_SetAtomicInt(&state->quit_requested, 1);
+        if (state->network_mutex && state->network_cond) {
+            SDL_LockMutex(state->network_mutex);
+            SDL_SignalCondition(state->network_cond);
+            SDL_UnlockMutex(state->network_mutex);
+        }
         if (state->network_thread) SDL_WaitThread(state->network_thread, NULL);
         if (state->install_thread) SDL_WaitThread(state->install_thread, NULL);
 #ifdef _WIN32
@@ -5721,6 +5757,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
         SDL_free(state->correction_lut);
         SDL_free(state->correction_profile_data);
         if (state->window) SDL_DestroyWindow(state->window);
+        if (state->network_cond) SDL_DestroyCondition(state->network_cond);
         if (state->network_mutex) SDL_DestroyMutex(state->network_mutex);
     }
     SDL_Quit();

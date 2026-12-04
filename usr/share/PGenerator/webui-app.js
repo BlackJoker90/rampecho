@@ -19227,6 +19227,7 @@ function meterBuildManualReadPayload(step,ctx){
  // configuration separately and resolve their own steps. Continuous is a live
  // view and reads once.
  readPayload.low_light=meterEffectiveLowLightReadState(step);
+ if(typeof meterLowLightConvergeEnabled==='function') readPayload.low_light_converge=meterLowLightConvergeEnabled();
  return readPayload;
 }
 
@@ -19381,12 +19382,17 @@ function meterSetLowLightHandler(){
    trigger:Number(trigger.value)||5.0
   }));
  }catch(e){}
+ try{
+  const conv=document.getElementById('meterLowLightConverge');
+  if(conv) localStorage.setItem('pgen.meter.lowLightConverge',conv.checked?'1':'0');
+ }catch(e){}
  try{ if(typeof saveMeterSettings==='function') saveMeterSettings(); }catch(e){}
 }
 function meterRestoreLowLightHandler(){
  const sel=document.getElementById('meterLowLightEnabled');
  const mode=document.getElementById('meterLowLightMode');
  const trigger=document.getElementById('meterLowLightTrigger');
+ const conv=document.getElementById('meterLowLightConverge');
  if(!sel||!mode||!trigger) return;
  let saved=null;
  try{ saved=JSON.parse(localStorage.getItem(METER_LOW_LIGHT_KEY)||'null'); }catch(e){ saved=null; }
@@ -19395,6 +19401,10 @@ function meterRestoreLowLightHandler(){
  const reads=meterLowLightSavedReads(saved.mode);
  if(Array.from(mode.options).some(o=>o.value===reads)) mode.value=reads;
  if(typeof saved.trigger==='number'&&saved.trigger>0) trigger.value=saved.trigger;
+ try{
+  const cv=localStorage.getItem('pgen.meter.lowLightConverge');
+  if(conv&&(cv==='0'||cv==='1')) conv.checked=(cv==='1');
+ }catch(e){}
 }
 
 // Target White / Target Black override state (white-peak and black-floor
@@ -24132,7 +24142,7 @@ function meterLatticeSanitizeParams(raw){
   size:num(src.size,9,3,50),
   grey_points:grey,
   threshold_pct:threshold,
-  order:(src.order==='grid')?'grid':'spread',
+  order:(src.order==='grid'||src.order==='smooth'||src.order==='thermal')?src.order:'spread',
   reverse:!!src.reverse,
   // Node spacing: 'signal' = uniform code steps (classic). 'light' = uniform
   // DECODED-light steps up to peak_nits, normalized so the corners still hit
@@ -24211,6 +24221,62 @@ function meterLatticeCornerRank(p){
  return -1;
 }
 
+function meterLatticeThermalOrder(serpNodes){
+ // Proportional 3-band micro-run interleaving over serpentine-ordered nodes.
+ // MUST stay algorithm-identical to webui_lattice_series_steps_from_body.
+ const n=serpNodes.length;
+ const lumas=new Float64Array(n);
+ const hot=[],cool=[];
+ for(let i=0;i<n;i++){
+  const p=serpNodes[i];
+  const y=0.2126*Math.pow(p.frac_r,2.2)+0.7152*Math.pow(p.frac_g,2.2)+0.0722*Math.pow(p.frac_b,2.2);
+  lumas[i]=y;
+  if(y>0.65) hot.push(i);
+  else cool.push(i);
+ }
+ let low=[],mid=[];
+ if(cool.length){
+  const byLuma=cool.slice().sort((a,b)=>(lumas[a]-lumas[b])||(a-b));
+  const cut=Math.floor(byLuma.length/2);
+  const isLow=new Uint8Array(n);
+  for(let i=0;i<cut;i++) isLow[byLuma[i]]=1;
+  for(let i=0;i<cool.length;i++){
+   if(isLow[cool[i]]) low.push(cool[i]);
+   else mid.push(cool[i]);
+  }
+ }
+ const bands={low:low,mid:mid,hot:hot};
+ const counts={low:low.length,mid:mid.length,hot:hot.length};
+ const rem={low:counts.low,mid:counts.mid,hot:counts.hot};
+ const acc={low:0,mid:0,hot:0};
+ const cursor={low:0,mid:0,hot:0};
+ const out=[];
+ let lastBand=null,runLen=0;
+ const names=['mid','low','hot'];
+ for(let k=0;k<n;k++){
+  for(let j=0;j<3;j++){ const b=names[j]; if(rem[b]>0) acc[b]+=counts[b]/n; }
+  let bestB=null,bestP=-1e9;
+  for(let j=0;j<3;j++){
+   const b=names[j];
+   if(rem[b]<=0) continue;
+   let p=acc[b];
+   if(b==='hot'){
+    if(lastBand==='hot'&&(rem.low+rem.mid)>0) p-=10.0;
+    else if(lastBand==='mid'&&acc.hot>=0.75) p+=0.60;
+   } else if(b===lastBand){
+    p+=(runLen<4)?0.55:-0.80;
+   }
+   if(p>bestP){ bestP=p; bestB=b; }
+  }
+  out.push(serpNodes[bands[bestB][cursor[bestB]++]]);
+  acc[bestB]-=1.0;
+  rem[bestB]--;
+  if(bestB===lastBand) runLen++;
+  else { lastBand=bestB; runLen=1; }
+ }
+ return out;
+}
+
 function meterLatticeExpandPatches(rawParams){
  const params=meterLatticeSanitizeParams(rawParams);
  const N=params.size;
@@ -24226,13 +24292,26 @@ function meterLatticeExpandPatches(rawParams){
  }
  const nodes=[];
  const axisFracs=meterLatticeAxisFracs(N,params);
- for(let ri=0;ri<N;ri++) for(let gi=0;gi<N;gi++) for(let bi=0;bi<N;bi++){
-  const fr=axisFracs[ri],fg=axisFracs[gi],fb=axisFracs[bi];
-  if(!meterLatticeKeepNode(fr,fg,fb,params.threshold_pct)) continue;
-  nodes.push(meterLatticeMakePatch(meterLatticePct(fr)+'/'+meterLatticePct(fg)+'/'+meterLatticePct(fb),fr,fg,fb));
+ const useSerpentine=(params.order==='smooth'||params.order==='thermal');
+ for(let ri=0;ri<N;ri++){
+  const gStart=(useSerpentine&&(ri%2===1))?(N-1):0;
+  const gEnd=(useSerpentine&&(ri%2===1))?-1:N;
+  const gStep=(useSerpentine&&(ri%2===1))?-1:1;
+  for(let gi=gStart;gi!==gEnd;gi+=gStep){
+   const bRev=(useSerpentine&&(((ri+gi)%2)===1));
+   const bStart=bRev?(N-1):0;
+   const bEnd=bRev?-1:N;
+   const bStep=bRev?-1:1;
+   for(let bi=bStart;bi!==bEnd;bi+=bStep){
+    const fr=axisFracs[ri],fg=axisFracs[gi],fb=axisFracs[bi];
+    if(!meterLatticeKeepNode(fr,fg,fb,params.threshold_pct)) continue;
+    nodes.push(meterLatticeMakePatch(meterLatticePct(fr)+'/'+meterLatticePct(fg)+'/'+meterLatticePct(fb),fr,fg,fb));
+   }
+  }
  }
  let ordered=nodes;
  if(params.order==='spread') ordered=meterLatticeSpreadOrder(nodes.length).map(i=>nodes[i]);
+ else if(params.order==='thermal'&&nodes.length>4) ordered=meterLatticeThermalOrder(nodes);
  if(params.reverse) ordered=ordered.slice().reverse();
  // Reference corners first: W, R, G, B (then K when present) lead the run so
  // the display-referenced chart targets (measured white peak + additive
@@ -24240,9 +24319,20 @@ function meterLatticeExpandPatches(rawParams){
  // handful of patches instead of engaging only when the spread order happens
  // to reach them. MUST stay algorithm-identical to the server expansion in
  // webui_lattice_series_steps_from_body (parity-locked by the lattice tests).
- const cornerLead=ordered.filter(p=>meterLatticeCornerRank(p)>=0).sort((a,b)=>meterLatticeCornerRank(a)-meterLatticeCornerRank(b));
- if(cornerLead.length) ordered=[...cornerLead,...ordered.filter(p=>meterLatticeCornerRank(p)<0)];
- patches.push(...ordered);
+ const cornerLead=[];
+ for(let i=0;i<ordered.length;i++){
+  if(meterLatticeCornerRank(ordered[i])>=0) cornerLead.push(ordered[i]);
+ }
+ if(cornerLead.length){
+  cornerLead.sort((a,b)=>meterLatticeCornerRank(a)-meterLatticeCornerRank(b));
+  const merged=cornerLead.slice();
+  for(let i=0;i<ordered.length;i++){
+   if(meterLatticeCornerRank(ordered[i])<0) merged.push(ordered[i]);
+  }
+  ordered=merged;
+ }
+ if(!patches.length) return ordered;
+ for(let i=0;i<ordered.length;i++) patches.push(ordered[i]);
  return patches;
 }
 
@@ -24308,6 +24398,13 @@ function meterLatticeDisplayPatches(rawParams,rawLimit){
  let patches;
  if(total<=limit){
   patches=meterLatticeExpandPatches(params);
+ }else if(params.order==='smooth'||params.order==='thermal'){
+  const fullExpanded=meterLatticeExpandPatches(params);
+  patches=[];
+  for(let i=0;i<limit;i++){
+   const pos=(i===limit-1)?(fullExpanded.length-1):Math.floor(i*fullExpanded.length/limit);
+   patches.push(fullExpanded[pos]);
+  }
  }else{
   const desired=[];
   for(let i=0;i<limit;i++) desired.push(Math.floor(i*total/limit));

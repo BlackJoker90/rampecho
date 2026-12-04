@@ -1420,6 +1420,27 @@ find_port() {
  echo "$port_num"
 }
 
+# Fast path: delegate the measurement loop to the persistent O(1) Python 3
+# engine while keeping this bash process alive as parent so sudoers and
+# webui_meter_series_processes() (/proc/<pid>/cmdline) remain unchanged.
+# Set PGEN_SERIES_ENGINE=bash to force the legacy bash loop (e.g. for A/B tests).
+if [[ "${PGEN_SERIES_ENGINE:-python}" != "bash" ]] \
+ && [[ -f "$SCRIPT_DIR/pgen_meter_series.py" ]] \
+ && { [[ -x "$PGEN_PYTHON3" ]] || command -v "$PGEN_PYTHON3" >/dev/null 2>&1; }; then
+ trap - EXIT
+ PY_CHILD_PID=""
+ trap '[[ -n "$PY_CHILD_PID" ]] && kill -TERM "$PY_CHILD_PID" 2>/dev/null || true' TERM INT
+ "$PGEN_PYTHON3" "$SCRIPT_DIR/pgen_meter_series.py" "$@" &
+ PY_CHILD_PID=$!
+ wait "$PY_CHILD_PID"
+ PY_RC=$?
+ while (( PY_RC > 128 )) && kill -0 "$PY_CHILD_PID" 2>/dev/null; do
+  wait "$PY_CHILD_PID"
+  PY_RC=$?
+ done
+ exit "$PY_RC"
+fi
+
 cleanup_stale_series_step_files
 
 TOTAL=0
@@ -1522,6 +1543,7 @@ EOJSON
 meter_full_cleanup() {
  # Kill all meter-related processes (wrappers, pipelines, spotread itself)
  pkill -9 -f 'meter_session.sh'          2>/dev/null
+ pkill -9 -f 'pgen_meter_session.py'     2>/dev/null
  pkill -9 -f 'spotread_wrapper'          2>/dev/null
  pkill -9 -f 'script.*spotread'          2>/dev/null
  pkill -9 -f 'cat.*spotread_cmd'         2>/dev/null
@@ -1587,6 +1609,7 @@ EOJSON
    [[ -f "$SPECTRO_STARTUP_MARKER" ]] && NOINITCAL_FLAG="-N"
    ;;
  esac
+ [[ "$REFRESH_RATE" == "non_refresh" && "$REQUIRE_DEVICE_READY" != "1" ]] && DISPLAY_TYPE="l"
  SR_CMD="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -c $PORT_NUM -Q $OBSERVER -x"
   if [[ "$REQUIRE_DEVICE_READY" == "1" ]]; then
    # Spectrophotometer: no -X (CCSS is a colorimeter correction) and no -y
@@ -1625,15 +1648,19 @@ EOJSON
      DISPLAY_TYPE="l"
     fi
    fi
+   fi
+   [[ "$REFRESH_RATE" == "non_refresh" ]] && DISPLAY_TYPE="l"
+   SR_CMD="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -X '$CCSS_FILE' -c $PORT_NUM -Q $OBSERVER -x"
   fi
-  SR_CMD="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -X '$CCSS_FILE' -c $PORT_NUM -Q $OBSERVER -x"
- fi
- # Override refresh rate if specified. Passing -Y R:rate makes spotread skip
- # its mandatory 80% white refresh-calibration read (unreliable on a
- # sample-and-hold OLED), so always honour an explicit rate.
- if [[ -n "$REFRESH_RATE" ]]; then
-  SR_CMD="$SR_CMD -Y R:$REFRESH_RATE"
- fi
+  # Override refresh rate if specified. Passing -Y R:rate makes spotread skip
+  # its mandatory 80% white refresh-calibration read (unreliable on a
+  # sample-and-hold OLED), so always honour an explicit rate. "non_refresh"
+  # forces fast non-refresh mode (-y l -Y n) for sample-and-hold displays.
+  if [[ "$REFRESH_RATE" == "non_refresh" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
+   SR_CMD="$SR_CMD -Y n"
+  elif [[ -n "$REFRESH_RATE" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
+   SR_CMD="$SR_CMD -Y R:$REFRESH_RATE"
+  fi
  # Disable AIO mode for i1D3 meters if requested
  if [[ "$DISABLE_AIO" == "1" ]]; then
   export I1D3_DISABLE_AIO=1
