@@ -908,7 +908,7 @@
     ],
     "donts": [
       "**Don't** use monospace, typewriter, stencil or lettering faces for UI text, or anything retro or manual-like (the rejected \"Service Manual\" direction).",
-      "**Don't** draw 1 px frames around tiles, tabs or panels.",
+      "**Don't** draw 1 px frames around tiles, tabs or panels, beyond the lines the Glow look names for cards, tiles and keys.",
       "**Don't** add a second accent colour or a gradient to the chrome.",
       "**Don't** tint, blend, filter or overlay a calibration colour, and don't put a translucent layer or drop shadow where swatches scroll under it.",
       "**Don't** load fonts or scripts from the internet; the Pi serves everything itself."

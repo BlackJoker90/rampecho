@@ -329,7 +329,7 @@ A drawn "i" in a ring at 15 px (20 px on touch) that opens a tip on click or hov
 
 The look of every theme (`data-skin="glow"` on all of them). It sets aside
 three Mesopic rules on purpose and keeps the rest: it draws a 1 px line round
-cards and tiles, it puts a soft glow of the theme's accent in two corners of
+cards, tiles and keys, it puts a soft glow of the theme's accent in two corners of
 the page ground, and the accent is the signal.
 
 A theme gives only the colours. The Glow theme, the default
@@ -358,6 +358,7 @@ out of it: the ground lies behind opaque cards, as in every theme.
 - **Ground:** warm near-black #0b0a09 with a dot grid and the corner glow, as a fixed layer behind the page. The glow lies on the ground only; cards are opaque, so no calibration colour is ever under it.
 - **Cards and tiles:** card #191817 with a faint sheen and a line of white at 7 %; a tile is white at 2.5 % with a line at 14 %, radius 16 px, an icon tile top left, the name, then the value.
 - **Fields:** a select or input is a box with its own fill #232120 and a 1 px line #34312e on the card. Other themes mix the fill from their text and card in the same proportion (6 % text). Their line stays at 3:1 on the card, as before the Glow look: in the light themes it is what marks a field, and Dark and Light, which drew none, take the base themes' 3:1 line. Glow's 1.37:1 line is its own. A placeholder is drawn in the secondary text colour, at least 4.5:1 on the fill. A setting tile's value has no box: the tile carries the fill.
+- **Keys and segments:** a secondary button is a key: its own fill (#272523) and a line of white at 7 %. The series tabs of the Calibration card are such keys, so every choice in the row reads as something to press. The chosen one among peers (a series tab, an Auto Cal series, the Custom Series of the 3D LUT tab, the layout, a theme) is lit: a lighter ground (#3a3633, 18 % text on the card in other themes) and a 1.5 px line in the text colour, never the accent.
 - **Type:** Plus Jakarta Sans for text ("PGen Glow"), Sora for titles and values ("PGen Glow Display"), both served by the Pi, OFL 1.1. Tabular figures; nothing under 12 px.
 - **Output is a dashboard on the desktop:** the settings stand on the page as tiles, with ports, presets and the Calman settings above them; the HDR metadata on its ST 2084 curve; Signal Self-Test as a ring with one segment per mode; the playlists as cards.
 
@@ -383,7 +384,7 @@ out of it: the ground lies behind opaque cards, as in every theme.
 
 ### Don't:
 - **Don't** use monospace, typewriter, stencil or lettering faces for UI text, or anything retro or manual-like (the rejected "Service Manual" direction).
-- **Don't** draw 1 px frames around tiles, tabs or panels.
+- **Don't** draw 1 px frames around tiles, tabs or panels, beyond the lines the Glow look names for cards, tiles and keys.
 - **Don't** add a second accent colour or a gradient to the chrome (a ported theme keeps its original's, scoped to it; see "Ported themes").
 - **Don't** tint, blend, filter or overlay a calibration colour, and don't put a translucent layer or drop shadow where swatches scroll under it.
 - **Don't** load fonts or scripts from the internet; the Pi serves everything itself.

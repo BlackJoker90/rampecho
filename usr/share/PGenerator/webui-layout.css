@@ -508,6 +508,8 @@ body.layout-tablet .ccss-file-input::file-selector-button{min-height:38px}
 body.layout-tablet #meterSeriesTabRow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
 body.layout-tablet #meterSeriesTabRow>.btn{grid-column:span 2}
 body.layout-tablet #meterSeriesTabRow>.btn:nth-last-child(-n+2){grid-column:span 3}
+/* Auto Cal hidden (no LG session): four tabs, two rows of two instead of three and a lone half-width one. */
+body.layout-tablet #meterSeriesTabRow:has(>.btn[hidden])>.btn{grid-column:span 3}
 .devinfo-vital,.devinfo-vital:first-child,.devinfo-vital:last-child{padding:8px 0}
 .devinfo-card .devinfo-value{margin:4px 0 8px;font-size:var(--fs-3xl)}
 .devinfo-sub{margin-top:4px}
@@ -775,8 +777,10 @@ body.layout-tablet .dashboard > .card > h2{margin-bottom:12px}
 /* Disabled (a calibration program holds the signal): no fill the active one lacks. */
 .card h2 .btn.btn-reset:disabled,.card h2 .btn.btn-reset:disabled:hover{background:transparent;opacity:.5}
 input[type=checkbox]:not(.pg-switch *):not(:checked):not(:disabled){border-color:var(--field-border-hover)}
-#meterSeriesTabRow > .btn.btn-primary{background:var(--meso-key-hi);color:var(--meso-lit);box-shadow:none;border-color:transparent}
-#meterSeriesTabRow > .btn.btn-secondary{background:transparent;color:var(--text-secondary);box-shadow:none}
+/* The chosen series tab is a lit key; the others stay keys (.btn-secondary). Without a fill they
+   did not read as something to press. The chosen Auto Cal series and the chosen Custom Series of
+   the 3D LUT tab are the same kind of choice, one row down. */
+#meterSeriesTabRow > .btn.btn-primary,#meterSeriesGroupAutoCal [data-autocal-series].btn-primary,#meterCustomSeriesBtn3dLut.btn-primary{background:var(--meso-key-hi);color:var(--meso-lit);box-shadow:none;border-color:transparent}
 /* The ring holds 3:1 against the tile (non-text contrast). */
 .meter-help-tip,.meter-icc-help{border-color:color-mix(in srgb,var(--text-muted) 75%,transparent)}
 
@@ -1154,6 +1158,9 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 /* The pattern on screen is the signal: orange. A chosen option (layout, theme, the Measure switch) is lit, not orange. */
 :root[data-skin="glow"][data-theme] .pat-btn.active{box-shadow:inset 0 0 0 1.5px var(--accent)}
 :root[data-skin="glow"][data-theme] :is(.layout-switch-btn,.theme-swatch-btn)[aria-pressed="true"],
+:root[data-skin="glow"][data-theme] #meterSeriesTabRow > .btn.btn-primary,
+:root[data-skin="glow"][data-theme] #meterSeriesGroupAutoCal [data-autocal-series].btn-primary,
+:root[data-skin="glow"][data-theme] #meterCustomSeriesBtn3dLut.btn-primary,
 :root[data-skin="glow"][data-theme] .layout-switch-btn[aria-pressed="true"]:hover{background:var(--glow-pressed);color:var(--glow-lit);box-shadow:inset 0 0 0 1.5px var(--text-primary)}
 
 /* A ticked box is a chosen option too (two radios carry the accent inline, hence !important). */
@@ -1534,6 +1541,9 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme-id="nachhall"] .tablet-nav-btn[aria-current="page"]{border-radius:17px}
 /* A chosen option (layout, theme): T3's pressed toggle, with a line that says it is the chosen one. */
 :root[data-skin="glow"][data-theme-id="nachhall"] :is(.layout-switch-btn,.theme-swatch-btn)[aria-pressed="true"],
+:root[data-skin="glow"][data-theme-id="nachhall"] #meterSeriesTabRow > .btn.btn-primary,
+:root[data-skin="glow"][data-theme-id="nachhall"] #meterSeriesGroupAutoCal [data-autocal-series].btn-primary,
+:root[data-skin="glow"][data-theme-id="nachhall"] #meterCustomSeriesBtn3dLut.btn-primary,
 :root[data-skin="glow"][data-theme-id="nachhall"] .layout-switch-btn[aria-pressed="true"]:hover{background:linear-gradient(90deg,rgba(158,158,158,.3),rgba(110,110,110,.1)),#161616;color:#f2f2f2;box-shadow:inset 0 0 0 1px rgba(242,242,242,.55),inset 0 -8px 14px -10px rgba(112,112,112,.6),inset 0 1px 0 rgba(255,255,255,.08)}
 /* The rail carries the halftone too, as T3's sidebar: the same dots, lit toward its foot and covered from the middle up (the ground's own fade lies in the far corner). */
 :root[data-skin="glow"][data-theme-id="nachhall"] body.layout-desktop .desktop-sidebar{background:radial-gradient(160% 55% at 50% 100%,transparent 0%,rgba(10,10,10,.6) 38%,#0a0a0a 72%),radial-gradient(circle,rgba(225,225,225,.28) 1.1px,transparent 1.8px) 0 0/9px 9px,#0a0a0a}
