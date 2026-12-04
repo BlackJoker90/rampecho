@@ -829,7 +829,10 @@ function meterIccAppendBaseActiveMhc2Steps(steps,profileType,profileModel){
 
 async function meterIccGenerateSteps(profileType,settings,includeMetadataWhite,profileModel){
  settings=settings||meterIccPatchSettings();
- const payload=Object.assign({},settings,{profile_type:profileType});
+ const dtype=String((document.getElementById('meterIccDisplayType')||{}).value||(typeof getEffectiveDisplayType==='function'?getEffectiveDisplayType():'')||'');
+ const rawCcss=String((document.getElementById('meterIccMeterProfile')||{}).value||'');
+ const ccss=(rawCcss&&rawCcss!=='none'&&rawCcss!=='custom_editor')?rawCcss:'';
+ const payload=Object.assign({},settings,{profile_type:profileType,display_type:dtype||undefined,ccss_override:ccss||undefined});
  if(profileModel) payload.profile_model=profileModel;
  const response=await fetchJSON('/api/icc/patches',{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),_timeoutMs:920000
@@ -842,6 +845,10 @@ async function meterIccGenerateSteps(profileType,settings,includeMetadataWhite,p
 }
 
 async function meterIccGeneratePreconditionedSteps(readings,runConfig){
+ const dtype=String((document.getElementById('meterIccDisplayType')||{}).value||(typeof getEffectiveDisplayType==='function'?getEffectiveDisplayType():'')||'');
+ const rawCcss=String((document.getElementById('meterIccMeterProfile')||{}).value||'');
+ const ccss=(rawCcss&&rawCcss!=='none'&&rawCcss!=='custom_editor')?rawCcss:'';
+ const patchSettingsWithDisplay=Object.assign({},runConfig.patch_settings||{},{display_type:dtype||undefined,ccss_override:ccss||undefined});
  const payload={
   profile_type:runConfig.profile_type,
   profile_model:runConfig.profile_model,
@@ -851,7 +858,7 @@ async function meterIccGeneratePreconditionedSteps(readings,runConfig){
   code_min:runConfig.code_min,
   code_max:runConfig.code_max,
   readings,
-  patch_settings:runConfig.patch_settings
+  patch_settings:patchSettingsWithDisplay
  };
  const response=await fetchJSON('/api/icc/precondition-patches',{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),_timeoutMs:930000
@@ -2159,6 +2166,9 @@ async function meterIccFineTuneProfile(file,button,tuneMode,tuneColor,tuneMhc2){
     ccss_override:String((document.getElementById('meterIccMeterProfile')||{}).value||''),
     target_gamut:(document.getElementById('meterTargetGamut')||{}).value||'auto',
     target_gamma:meterAutoCalTargetGammaValue(),delay_ms:meterDelayMs(),
+    adaptive_delay:(typeof meterAdaptiveDelayEnabled==='function')?meterAdaptiveDelayEnabled():true,
+    ...((typeof meterActiveAutoDelayPayload==='function')?meterActiveAutoDelayPayload(false):{}),
+    oled_black_fast:(typeof meterOledBlackFastMode==='function')?meterOledBlackFastMode():'smart',
     patch_size:getMeterPatchSize(),refresh_rate:getMeterRefreshRate()||undefined,
     require_device_ready:meterSelectedMeasurementRequiresReady(),
     pattern_provider:'companion',
@@ -3211,6 +3221,9 @@ function meterIccMeasurementSeriesBody(steps,type,patternProvider){
   ccss_override:String((document.getElementById('meterIccMeterProfile')||{}).value||''),
   target_gamut:(document.getElementById('meterTargetGamut')||{}).value||'auto',
   target_gamma:meterAutoCalTargetGammaValue(),delay_ms:meterDelayMs(),
+  adaptive_delay:(typeof meterAdaptiveDelayEnabled==='function')?meterAdaptiveDelayEnabled():true,
+  ...((typeof meterActiveAutoDelayPayload==='function')?meterActiveAutoDelayPayload(false):{}),
+  oled_black_fast:(typeof meterOledBlackFastMode==='function')?meterOledBlackFastMode():'smart',
   patch_size:getMeterPatchSize(),pattern_signal_range:meterMeasurementPatchSignalRange()||undefined,
   refresh_rate:getMeterRefreshRate()||undefined,require_device_ready:meterSelectedMeasurementRequiresReady(),
   pattern_provider:patternProvider,

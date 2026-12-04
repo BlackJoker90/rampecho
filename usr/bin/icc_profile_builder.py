@@ -6161,6 +6161,34 @@ def inject_hdr_neutral_jacobian_probes(patches, payload, total):
     return result
 
 
+def _apply_display_patch_order(patches, payload):
+    """Apply display-aware patch ordering (smooth for LCD/projector, thermal for
+    OLED/plasma) while keeping white/black reference anchors at the front."""
+    order_req = str(payload.get("patch_order") or "auto").strip().lower()
+    display_type = str(payload.get("display_type") or "")
+    ccss_file = str(payload.get("ccss_override") or payload.get("ccss_file") or "")
+    if order_req == "preserve" or len(patches) <= 8:
+        return patches, "preserve"
+    try:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import pgen_patch_order as _po
+        resolved = _po.resolve_order_mode(order_req, display_type=display_type, ccss_file=ccss_file)
+        ordered = _po.order_patches(
+            patches,
+            mode=resolved,
+            display_type=display_type,
+            ccss_file=ccss_file,
+            pin_icc_anchors=True,
+        )
+        if len(ordered) == len(patches):
+            return ordered, resolved
+    except Exception:
+        pass
+    return patches, "preserve"
+
+
 def generate_patches(payload, output_dir):
     targen = os.environ.get("PGEN_TARGEN", "/usr/bin/targen")
     if not os.path.isfile(targen) or not os.access(targen, os.X_OK):
@@ -6205,7 +6233,8 @@ def generate_patches(payload, output_dir):
                                     precondition_path or None):
             patches = parse_ti1_patches(ti1_path)
             patches = inject_hdr_neutral_jacobian_probes(patches, payload, total)
-            return {"status": "ok", "patches": patches, "count": len(patches)}
+            patches, applied_order = _apply_display_patch_order(patches, payload)
+            return {"status": "ok", "patches": patches, "count": len(patches), "patch_order": applied_order}
         if os.environ.get("PGEN_ICC_REQUIRE_OFFLOAD"):
             fail("Patch Companion did not claim the required chart generation")
         completed = subprocess.Popen(["timeout", str(timeout_seconds)] + command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -6218,7 +6247,8 @@ def generate_patches(payload, output_dir):
             fail("ArgyllCMS patch generation failed" + (": " + detail[-1][:240] if detail else ""))
         patches = parse_ti1_patches(ti1_path)
         patches = inject_hdr_neutral_jacobian_probes(patches, payload, total)
-        return {"status": "ok", "patches": patches, "count": len(patches)}
+        patches, applied_order = _apply_display_patch_order(patches, payload)
+        return {"status": "ok", "patches": patches, "count": len(patches), "patch_order": applied_order}
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -6247,6 +6277,10 @@ def generate_preconditioned_patches(payload, output_dir):
         settings = dict(settings)
         settings["profile_type"] = payload.get("profile_type")
         settings["profile_model"] = payload.get("profile_model")
+        if not settings.get("display_type") and payload.get("display_type"):
+            settings["display_type"] = payload.get("display_type")
+        if not settings.get("ccss_override") and (payload.get("ccss_override") or payload.get("ccss_file")):
+            settings["ccss_override"] = payload.get("ccss_override") or payload.get("ccss_file")
         settings["precondition_profile"] = "precondition.icc"
         result = generate_patches(settings, temp_dir)
         result["precondition_patches"] = len(rows)

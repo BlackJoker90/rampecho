@@ -11197,6 +11197,9 @@ async function meterStartLg3dAutoCal(options){
   // drifts after the snapshot.
   ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():undefined,
   delay_ms:meterDelayMs(),
+  delay_explicit:!!meterDelayExplicit,
+  adaptive_delay:meterAdaptiveDelayEnabled(),
+  ...meterActiveAutoDelayPayload(true),
   patch_size:getMeterPatchSize(),
   signal_range:transportRange,
   pattern_signal_range:transportRange,
@@ -11648,7 +11651,7 @@ async function meterRunSelectedPatches(){
 // What the daemon needs to build this series. A run and its preview take the same
 // body, so the preview answers the steps the run will send.
 function meterSeriesRequestBody(hasSavedWhite,hasSavedBlack){
- return meterMeasurementSignalContext({type:meterActiveSeriesType,points:meterActiveSeriesPoints,display_type:getEffectiveDisplayType(),target_gamut:(document.getElementById('meterTargetGamut')||{}).value||'auto',target_gamma:meterAutoCalTargetGammaValue(),picture_mode:meterLgPictureModeValue(),delay_ms:meterDelayMs(),patch_size:getMeterPatchSize(),signal_range:getVal('rgb_quant_range'),pattern_signal_range:meterMeasurementPatchSignalRange()||undefined,pattern_provider:meterCalibrationReadPatternProvider(),ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():undefined,...meterPatternInsertionPayload(),refresh_rate:getMeterRefreshRate()||undefined,series_has_saved_white_reference:hasSavedWhite,series_has_saved_black_reference:hasSavedBlack,series_reference_white_code:meterCodeFromSignalPercent(100),series_reference_black_code:meterCodeFromSignalPercent(0),series_reference_input_max:meterPatchInputMax(),series_target_white_y:((()=>{try{const tw=(typeof meterTargetWhiteLevel==='function')?meterTargetWhiteLevel():null;if(tw&&!tw.useMeasured&&tw.value!=null&&Number(tw.value)>0)return Number(tw.value);}catch(e){}const lg=meterColorSeriesTargetWhiteForRun(meterActiveSeriesType,meterActiveSeriesPoints);return (lg!=null&&Number(lg)>0)?Number(lg):undefined;})()),grey_custom_enabled:meterGreyCustomEnabled(),lg_greyscale_21:meterUseLgGreyscale21(meterActiveSeriesPoints),lg_autocal_26:meterUseLgAutoCal26(meterActiveSeriesPoints),lg_extended_sdr_16_255:meterLgGreyscaleUsesExtendedSdr(meterActiveSeriesPoints),grey_steps_11:meterGreyStimulusCsv(11),grey_steps_21:meterGreyStimulusCsv(21),grey_steps_30:meterGreyStimulusCsv(30),grey_steps_100:meterGreyStimulusCsv(100),grey_steps_11_r:meterGreyChannelCsv(11,'r'),grey_steps_11_g:meterGreyChannelCsv(11,'g'),grey_steps_11_b:meterGreyChannelCsv(11,'b'),grey_steps_21_r:meterGreyChannelCsv(21,'r'),grey_steps_21_g:meterGreyChannelCsv(21,'g'),grey_steps_21_b:meterGreyChannelCsv(21,'b'),grey_steps_30_r:meterGreyChannelCsv(30,'r'),grey_steps_30_g:meterGreyChannelCsv(30,'g'),grey_steps_30_b:meterGreyChannelCsv(30,'b'),grey_steps_100_r:meterGreyChannelCsv(100,'r'),grey_steps_100_g:meterGreyChannelCsv(100,'g'),grey_steps_100_b:meterGreyChannelCsv(100,'b'),grey_two_point_low:meterTwoPointValues().low,grey_two_point_high:meterTwoPointValues().high,require_device_ready:meterSelectedMeasurementRequiresReady()});
+ return meterMeasurementSignalContext({type:meterActiveSeriesType,points:meterActiveSeriesPoints,display_type:getEffectiveDisplayType(),target_gamut:(document.getElementById('meterTargetGamut')||{}).value||'auto',target_gamma:meterAutoCalTargetGammaValue(),picture_mode:meterLgPictureModeValue(),delay_ms:meterDelayMs(),adaptive_delay:meterAdaptiveDelayEnabled(),...meterActiveAutoDelayPayload(false),oled_black_fast:meterOledBlackFastMode(),low_light_converge:meterLowLightConvergeEnabled(),patch_size:getMeterPatchSize(),signal_range:getVal('rgb_quant_range'),pattern_signal_range:meterMeasurementPatchSignalRange()||undefined,pattern_provider:meterCalibrationReadPatternProvider(),ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():undefined,...meterPatternInsertionPayload(),refresh_rate:getMeterRefreshRate()||undefined,series_has_saved_white_reference:hasSavedWhite,series_has_saved_black_reference:hasSavedBlack,series_reference_white_code:meterCodeFromSignalPercent(100),series_reference_black_code:meterCodeFromSignalPercent(0),series_reference_input_max:meterPatchInputMax(),series_target_white_y:((()=>{try{const tw=(typeof meterTargetWhiteLevel==='function')?meterTargetWhiteLevel():null;if(tw&&!tw.useMeasured&&tw.value!=null&&Number(tw.value)>0)return Number(tw.value);}catch(e){}const lg=meterColorSeriesTargetWhiteForRun(meterActiveSeriesType,meterActiveSeriesPoints);return (lg!=null&&Number(lg)>0)?Number(lg):undefined;})()),grey_custom_enabled:meterGreyCustomEnabled(),lg_greyscale_21:meterUseLgGreyscale21(meterActiveSeriesPoints),lg_autocal_26:meterUseLgAutoCal26(meterActiveSeriesPoints),lg_extended_sdr_16_255:meterLgGreyscaleUsesExtendedSdr(meterActiveSeriesPoints),grey_steps_11:meterGreyStimulusCsv(11),grey_steps_21:meterGreyStimulusCsv(21),grey_steps_30:meterGreyStimulusCsv(30),grey_steps_100:meterGreyStimulusCsv(100),grey_steps_11_r:meterGreyChannelCsv(11,'r'),grey_steps_11_g:meterGreyChannelCsv(11,'g'),grey_steps_11_b:meterGreyChannelCsv(11,'b'),grey_steps_21_r:meterGreyChannelCsv(21,'r'),grey_steps_21_g:meterGreyChannelCsv(21,'g'),grey_steps_21_b:meterGreyChannelCsv(21,'b'),grey_steps_30_r:meterGreyChannelCsv(30,'r'),grey_steps_30_g:meterGreyChannelCsv(30,'g'),grey_steps_30_b:meterGreyChannelCsv(30,'b'),grey_steps_100_r:meterGreyChannelCsv(100,'r'),grey_steps_100_g:meterGreyChannelCsv(100,'g'),grey_steps_100_b:meterGreyChannelCsv(100,'b'),grey_two_point_low:meterTwoPointValues().low,grey_two_point_high:meterTwoPointValues().high,require_device_ready:meterSelectedMeasurementRequiresReady()});
 }
 
 // Custom, HCFR and matrix series carry steps authored here; the daemon builds all
@@ -12033,12 +12036,34 @@ async function meterRunSeries(options){
 	 }
 }
 
+let meterSeriesDeltaSeriesId=null;
+let meterSeriesDeltaReadings=[];
+let meterSeriesDeltaStepsRev=0;
+
 async function meterPollSeries(){
  if(meterSeriesPollInFlight) return;
  meterSeriesPollInFlight=true;
  try{
- const r=await fetchJSON('/api/meter/series/status',{_quiet:true,_timeoutMs:5000});
+ const useDelta=!!(meterSharedSeriesId&&Array.isArray(meterSeriesSteps)&&meterSeriesSteps.length>=100&&!meterSeriesSelectionRunActive);
+ if(useDelta&&meterSeriesDeltaSeriesId!==String(meterSharedSeriesId)){
+  meterSeriesDeltaSeriesId=String(meterSharedSeriesId);
+  meterSeriesDeltaReadings=[];
+  meterSeriesDeltaStepsRev=0;
+ }
+ const pollUrl=useDelta?('/api/meter/series/status?since='+meterSeriesDeltaReadings.length+'&steps_rev='+meterSeriesDeltaStepsRev):'/api/meter/series/status';
+ const r=await fetchJSON(pollUrl,{_quiet:true,_timeoutMs:5000});
  if(!r) return;
+ if(Number.isInteger(Number(r.steps_rev))) meterSeriesDeltaStepsRev=Number(r.steps_rev);
+ if(r.readings_delta===true&&Array.isArray(r.readings)){
+  const off=Number(r.readings_offset)||0;
+  if(off===meterSeriesDeltaReadings.length&&(!r.series_id||String(r.series_id)===meterSeriesDeltaSeriesId)){
+   if(r.readings.length>0) meterSeriesDeltaReadings=meterSeriesDeltaReadings.concat(r.readings);
+   r.readings=meterSeriesDeltaReadings;
+  }
+ } else if(Array.isArray(r.readings)){
+  meterSeriesDeltaSeriesId=r.series_id?String(r.series_id):null;
+  meterSeriesDeltaReadings=r.readings.slice();
+ }
  meterStampSeriesPanel(r);
  // Ignore the previous run's terminal snapshot during the short POST/start
  // handoff, and never let a delayed/orphan poll consume another series id.
@@ -20946,6 +20971,21 @@ function meterNormalizeStoredDisplayType(value,ccssFile){
  return ccssFile?('custom_'+ccssFile):'lcd';
 }
 
+function meterOledBlackFastMode(){
+ try{
+  const e=document.getElementById('meterOledBlackFast');
+  const v=String((e&&e.value)||'smart').trim().toLowerCase();
+  return (v==='smart'||v==='skip'||v==='off')?v:'smart';
+ }catch(err){ return 'smart'; }
+}
+
+function meterLowLightConvergeEnabled(){
+ try{
+  const e=document.getElementById('meterLowLightConverge');
+  return e?!!e.checked:true;
+ }catch(err){ return true; }
+}
+
 function getMeterRefreshRate(){
  if(typeof meterSelectedMeasurementIsSpyderX==='function'&&meterSelectedMeasurementIsSpyderX()) return '';
  const sel=document.getElementById('meterRefreshRate');
@@ -20993,10 +21033,115 @@ function meterDelayFormatSeconds(seconds,fallbackSeconds){
  return String(value).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
 }
 
+let meterAutoDelayMeta={ms:0,min_ms:0,dark_ms:0,ctx:''};
+let meterAutoDelayRunning=false;
+
+function meterAutoDelayCurrentContext(){
+ try{
+  const dt=String(getEffectiveDisplayType()||'');
+  const sm=String(getVal('signal_mode')||'sdr').toLowerCase();
+  const pp=String(meterCalibrationReadPatternProvider()||'local').toLowerCase();
+  const rr=String(getMeterRefreshRate()||'');
+  const mp=String((typeof meterSelectedMeasurementPort==='function'?meterSelectedMeasurementPort():'')||'');
+  return [dt,sm,pp,rr,mp].join('|');
+ }catch(_e){ return ''; }
+}
+
+function meterClearAutoDelayMeta(){
+ meterAutoDelayMeta={ms:0,min_ms:0,dark_ms:0,ctx:''};
+}
+
+function meterActiveAutoDelayPayload(includeMeasured){
+ if(!meterAutoDelayMeta||!(meterAutoDelayMeta.ms>0)) return {};
+ // Guard against stale Auto-Delay after changing display, signal mode, meter,
+ // refresh rate, pattern provider, or manually editing Meter Delay.
+ const curCtx=meterAutoDelayCurrentContext();
+ if(meterAutoDelayMeta.ctx&&curCtx&&meterAutoDelayMeta.ctx!==curCtx) return {};
+ if(Math.abs(meterDelayMs()-meterAutoDelayMeta.ms)>1) return {};
+ const out={};
+ if(includeMeasured) out.auto_delay_measured_ms=meterAutoDelayMeta.ms;
+ if(meterAutoDelayMeta.min_ms>0) out.auto_delay_min_ms=meterAutoDelayMeta.min_ms;
+ if(meterAutoDelayMeta.dark_ms>0) out.auto_delay_dark_ms=meterAutoDelayMeta.dark_ms;
+ return out;
+}
+
+function meterAdaptiveDelayEnabled(){
+ const el=document.getElementById('meterAdaptiveDelay');
+ return el ? !!el.checked : true;
+}
+
 function meterDelaySyncInput(el){
  meterDelayExplicit=true;
+ // Operator manually edited the delay; clear any prior Auto-Delay calibration
+ // so stale measured floors cannot silently override the new value.
+ meterClearAutoDelayMeta();
  if(!el) return;
  el.value=meterDelaySanitize(el.value);
+}
+
+async function meterRunAutoDelay(){
+ const btn=document.getElementById('meterAutoDelayBtn');
+ if(meterAutoDelayRunning){
+  try{ await fetchJSON('/api/meter/auto-delay/stop',{method:'POST',_quiet:true,_timeoutMs:5000}); }catch(_e){}
+  return;
+ }
+ meterAutoDelayRunning=true;
+ if(btn){ btn.textContent='Stop'; btn.title='Cancel Auto-Delay measurement'; }
+ try{
+  const body=meterMeasurementSignalContext({
+   display_type:getEffectiveDisplayType(),
+   ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():undefined,
+   refresh_rate:getMeterRefreshRate()||undefined,
+   patch_size:getMeterPatchSize(),
+   input_max:meterPatchInputMax(),
+   signal_range:meterMeasurementPatchSignalRange()||getVal('rgb_quant_range')||'1',
+   pattern_provider:meterCalibrationReadPatternProvider()
+  });
+  const startCtx=meterAutoDelayCurrentContext();
+  const start=await fetchJSON('/api/meter/auto-delay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),_timeoutMs:10000});
+  if(!start||start.status!=='started'){
+   toast((start&&start.message)||'Could not start Auto-Delay',true);
+   return;
+  }
+  toast('Measuring display settling time...');
+  const deadline=Date.now()+180000;
+  while(Date.now()<deadline){
+   await new Promise(res=>setTimeout(res,400));
+   const st=await fetchJSON('/api/meter/auto-delay/status',{_quiet:true,_timeoutMs:5000}).catch(()=>null);
+   if(!st) continue;
+   if(st.status==='running'){
+    if(btn&&st.progress_pct!=null) btn.textContent=Math.round(Number(st.progress_pct)||0)+'%';
+    continue;
+   }
+   if(st.status==='complete'){
+    if(st.simulated){
+     toast(st.message||'Simulated meter has no physical panel settling; connect a real meter to calibrate Auto-Delay','warn');
+     return;
+    }
+    const rec=Math.max(100,Math.round(Number(st.recommended_delay_ms)||1000));
+    const recMin=Math.max(100,Math.round(Number(st.recommended_min_delay_ms)||Math.round(rec*0.3)));
+    const recDark=Math.max(rec,Math.round(Number(st.recommended_dark_delay_ms)||rec));
+    meterAutoDelayMeta={ms:rec,min_ms:recMin,dark_ms:recDark,ctx:startCtx};
+    meterDelayLoadValue(rec,true);
+    saveMeterSettings();
+    toast('Auto-Delay: '+(rec/1000).toFixed(2)+'s (adaptive min '+(recMin/1000).toFixed(2)+'s, shadow '+(recDark/1000).toFixed(2)+'s)');
+    return;
+   }
+   if(st.status==='cancelled'){
+    toast('Auto-Delay cancelled');
+    return;
+   }
+   toast(st.message||'Auto-Delay failed',true);
+   return;
+  }
+  try{ await fetchJSON('/api/meter/auto-delay/stop',{method:'POST',_quiet:true,_timeoutMs:5000}); }catch(_e){}
+  toast('Auto-Delay timed out',true);
+ }catch(e){
+  toast('Auto-Delay failed: '+((e&&e.message)||e),true);
+ }finally{
+  meterAutoDelayRunning=false;
+  if(btn){ btn.textContent='Auto'; btn.title='Measure real display settling time (rise, deep shadow, small step)'; }
+ }
 }
 
 function meterSecondsSyncInput(el){
@@ -21129,6 +21274,8 @@ function saveMeterSettings(){
   low_light_enabled:(()=>{ try{ const e=document.getElementById('meterLowLightEnabled'); return !!(e&&e.checked); }catch(e){ return false; } })(),
   low_light_mode:(()=>{ try{ const e=document.getElementById('meterLowLightMode'); return String((e&&e.value)||'1'); }catch(e){ return '1'; } })(),
   low_light_trigger:(()=>{ try{ const e=document.getElementById('meterLowLightTrigger'); const n=Number(e&&e.value); return Number.isFinite(n)?n:5.0; }catch(e){ return 5.0; } })(),
+  low_light_converge:(()=>{ try{ const e=document.getElementById('meterLowLightConverge'); return e?!!e.checked:true; }catch(e){ return true; } })(),
+  oled_black_fast:meterOledBlackFastMode(),
   measurement_meter_port:meterMeasurementPort===METER_SIM_PORT?meterNormalizePortValue(meterSavedMeasurementPort):meterMeasurementPort,
   profiling_meter_port:meterProfilingPort,
   simulate_spectro:chk('meterSimulateSpectro'),
@@ -21136,6 +21283,11 @@ function saveMeterSettings(){
 	  delay:String(meterDelayMs()),
 	  delay_user_set:!!meterDelayExplicit,
 	  delay_explicit:!!meterDelayExplicit,
+	  adaptive_delay:meterAdaptiveDelayEnabled(),
+	  auto_delay_ms:String((meterAutoDelayMeta&&meterAutoDelayMeta.ms>0)?meterAutoDelayMeta.ms:''),
+	  auto_delay_min_ms:String((meterAutoDelayMeta&&meterAutoDelayMeta.min_ms>0)?meterAutoDelayMeta.min_ms:''),
+	  auto_delay_dark_ms:String((meterAutoDelayMeta&&meterAutoDelayMeta.dark_ms>0)?meterAutoDelayMeta.dark_ms:''),
+	  auto_delay_ctx:String((meterAutoDelayMeta&&meterAutoDelayMeta.ms>0&&meterAutoDelayMeta.ctx)?meterAutoDelayMeta.ctx:''),
 	  pattern_delay:String(meterSecondsInputMs('meterPatternDelay',0)),
 	  patch_size:val('meterPatchSize'),
 	  grey_two_point_low:val('meterTwoPointLow',String(METER_TWO_POINT_DEFAULTS.low)),
@@ -21352,6 +21504,22 @@ async function loadMeterSettings(attempt){
  }
 	 applyMeterTargetGamutDefault(false);
 	 meterDelayLoadValue(s.delay,s.delay_user_set===true||s.delay_explicit===true);
+	 {
+	  const adEl=document.getElementById('meterAdaptiveDelay');
+	  if(adEl) adEl.checked=(s.adaptive_delay==null)?true:!!s.adaptive_delay;
+	  const savedAuto=Number(s.auto_delay_ms)||0;
+	  const loadedDelay=meterDelayMs();
+	  if(savedAuto>0&&Math.abs(loadedDelay-savedAuto)<=1){
+	   meterAutoDelayMeta={
+	    ms:savedAuto,
+	    min_ms:Number(s.auto_delay_min_ms)||0,
+	    dark_ms:Number(s.auto_delay_dark_ms)||0,
+	    ctx:String(s.auto_delay_ctx||'')
+	   };
+	  } else {
+	   meterClearAutoDelayMeta();
+	  }
+	 }
 	 meterApplyPatternInsertionDefaults(true);
 	 meterSecondsLoadValue('meterPatternDelay',s.pattern_delay,0);
 	 if(s.patch_size) document.getElementById('meterPatchSize').value=s.patch_size;
@@ -21419,10 +21587,16 @@ async function loadMeterSettings(attempt){
  // Low Light Handler: server-side meter_settings survives Pi reboot (localStorage
  // alone does not when the browser profile is wiped / another client is used).
  try{
-  if(s.low_light_enabled!=null||s.low_light_mode!=null||s.low_light_trigger!=null){
+  const obf=document.getElementById('meterOledBlackFast');
+  if(obf&&s.oled_black_fast!=null){
+   const v=String(s.oled_black_fast).trim().toLowerCase();
+   if(v==='smart'||v==='skip'||v==='off') obf.value=v;
+  }
+  if(s.low_light_enabled!=null||s.low_light_mode!=null||s.low_light_trigger!=null||s.low_light_converge!=null){
    const en=document.getElementById('meterLowLightEnabled');
    const mode=document.getElementById('meterLowLightMode');
    const trigger=document.getElementById('meterLowLightTrigger');
+   const conv=document.getElementById('meterLowLightConverge');
    if(en&&s.low_light_enabled!=null) en.checked=!!(s.low_light_enabled===true||s.low_light_enabled==='1'||s.low_light_enabled===1);
    if(mode&&s.low_light_mode!=null){
     const reads=meterLowLightSavedReads(s.low_light_mode);
@@ -21431,6 +21605,9 @@ async function loadMeterSettings(attempt){
    if(trigger&&s.low_light_trigger!=null){
     const n=Number(s.low_light_trigger);
     if(Number.isFinite(n)&&n>0) trigger.value=n;
+   }
+   if(conv&&s.low_light_converge!=null){
+    conv.checked=!!(s.low_light_converge===true||s.low_light_converge==='1'||s.low_light_converge===1);
    }
    // Mirror into localStorage for offline warm-start.
    if(typeof meterSetLowLightHandler==='function') meterSetLowLightHandler();

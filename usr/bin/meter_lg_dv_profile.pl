@@ -268,6 +268,37 @@ sub fixture_reading_for_patch {
 # string "cancelled" when the stop file appeared, distinct from any other
 # failure message, so the caller can report a clean "stopped" state instead
 # of a generic error.
+sub _meter_read_file_path {
+ return $ENV{"PGEN_METER_READ_FILE"} || "/tmp/meter_read.json";
+}
+
+sub _meter_read_file_sig {
+ my ($path)=@_;
+ my @st=stat($path);
+ return "" if(!@st);
+ return join(":", $st[1], $st[7], $st[9]);
+}
+
+sub _wait_for_meter_read_change {
+ my ($prev_sig,$deadline)=@_;
+ my $path=_meter_read_file_path();
+ my $is_local=($api_host eq "127.0.0.1" || $api_host eq "localhost") ? 1 : 0;
+ my $now=Time::HiRes::time();
+ my $rem=$deadline - $now;
+ return if($rem <= 0);
+ if($is_local && ($prev_sig ne "" || -f $path)) {
+  my $cap=$now + ($rem < 1.0 ? $rem : 1.0);
+  while(Time::HiRes::time() < $cap) {
+   return if(cancelled());
+   my $cur=_meter_read_file_sig($path);
+   return if($cur ne $prev_sig);
+   Time::HiRes::sleep(0.005);
+  }
+  return;
+ }
+ Time::HiRes::sleep($rem < 0.05 ? $rem : 0.05);
+}
+
 sub read_patch {
  my ($patch,$config)=@_;
  my $fixture=fixture_reading_for_patch($patch,$config);
@@ -316,9 +347,10 @@ sub read_patch {
  my $start=api_json("POST","/api/meter/read",$payload,55);
  return (undef,"cancelled") if(cancelled());
  return (undef,$start->{"message"}||"Unable to start meter read") if(($start->{"status"}||"") eq "error");
- my $deadline=time()+60;
- while(time() < $deadline) {
+ my $deadline=Time::HiRes::time()+60;
+ while(Time::HiRes::time() < $deadline) {
   return (undef,"cancelled") if(cancelled());
+  my $pre_sig=_meter_read_file_sig(_meter_read_file_path());
   my $result=api_json("GET","/api/meter/read/result",undef,10);
   if((($result->{"status"}||"") eq "ok") && ref($result->{"readings"}) eq "ARRAY" && @{$result->{"readings"}}) {
    my $reading=$result->{"readings"}[0];
@@ -337,7 +369,7 @@ sub read_patch {
    return ($reading,undef);
   }
   return (undef,$result->{"message"}||"Meter read failed") if(($result->{"status"}||"") eq "error");
-  select(undef,undef,undef,0.35);
+  _wait_for_meter_read_change($pre_sig,$deadline);
  }
  return (undef,"Meter read timed out");
 }

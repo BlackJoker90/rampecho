@@ -733,7 +733,7 @@ sub webui_icc_companion_text_from_hex_query (@) {
 }
 
 sub webui_icc_meter_busy () {
- foreach my $state_file ($_meter_series_file,$_meter_read_file) {
+ foreach my $state_file ("${_meter_series_file}.progress",$_meter_series_file,$_meter_read_file) {
   next unless(-f $state_file);
   my @state_stat=stat($state_file);
   next unless(@state_stat && time()-($state_stat[9]||0)<=30);
@@ -744,11 +744,62 @@ sub webui_icc_meter_busy () {
  return 0;
 }
 
+sub _webui_icc_companion_stat_sig (@) {
+ my ($path)=@_;
+ return "" unless(defined($path) && $path ne "");
+ my @st=Time::HiRes::stat($path);
+ return @st ? "$st[0]|$st[1]|$st[7]|$st[9]" : "";
+}
+
+sub _webui_icc_companion_poll_pending (@) {
+ my ($build_argyll,$meter_busy)=@_;
+ my $command="";
+ if(open(my $fh,"<",$_icc_companion_command_file)) { local $/; $command=<$fh>||""; close($fh); }
+ if($command=~/^\s*\{/ && length($command)<8192) {
+  my $sequence=0;
+  $sequence=$1 if($command=~/"sequence"\s*:\s*(\d+)/);
+  my $acked=0;
+  if(open(my $af,"<",$_icc_companion_ack_file)) { local $/; my $ack=<$af>||""; close($af); $acked=$1 if($ack=~/"sequence"\s*:\s*(\d+)/); }
+  if($sequence>0 && $sequence!=$acked) {
+   my $settings=&webui_icc_companion_settings_fragment();
+   $command=~s/\}\s*$/,$settings}/;
+   return $command;
+  }
+ }
+ # A pending colprof job outranks the idle response: the builder is blocked
+ # waiting on it, and the patch path is idle while a fit runs.
+ if($build_argyll ne "" && -f $_icc_companion_build_job) {
+  my $job="";
+  if(open(my $jf,"<",$_icc_companion_build_job)) { local $/; $job=<$jf>||""; close($jf); }
+  if($job=~/^\s*\{/ && length($job)<64*1024*1024) {
+   $job=~s/\}\s*\z//;
+   return $job.',"status":"build",'.&webui_icc_companion_settings_fragment().'}';
+  }
+ }
+ # Profile installation is intentionally separate from patch delivery. A
+ # queued install waits until the Companion is otherwise idle, so it cannot
+ # change the active display profile in the middle of a measurement series.
+ if(!$meter_busy && -f $_icc_companion_install_job) {
+  my $job="";
+  if(open(my $jf,"<",$_icc_companion_install_job)) { local $/; $job=<$jf>||""; close($jf); }
+  if($job=~/^\s*\{/ && length($job)<4096) {
+   $job=~s/\}\s*\z//;
+   return $job.',"status":"install",'.&webui_icc_companion_settings_fragment().'}';
+  }
+ }
+ return "";
+}
+
 sub webui_icc_companion_poll (@) {
  my ($query)=@_;
  my $token=&webui_icc_companion_query_value($query,"token");
  my $expected=&webui_icc_companion_token();
  return '{"status":"unauthorized"}' if($expected eq "" || $token ne $expected);
+ my $wait_ms=0;
+ if(defined($query) && $query=~/(?:^|&)wait_ms=(\d+)(?:&|$)/) {
+  $wait_ms=int($1);
+  $wait_ms=1500 if($wait_ms>1500);
+ }
  my $client=&webui_icc_companion_query_value($query,"client")||"companion";
  my $version=&webui_icc_companion_query_value($query,"version")||"unknown";
  my $build=&webui_icc_companion_query_value($query,"build")||"";
@@ -793,43 +844,46 @@ sub webui_icc_companion_poll (@) {
  &webui_icc_companion_build_state($build_argyll,$build_targen);
  my $status="{\"client\":\"".&_webui_json_escape($client)."\",\"version\":\"".&_webui_json_escape($version)."\",\"build\":\"".&_webui_json_escape($build)."\",\"renderer\":\"".&_webui_json_escape($renderer)."\",\"platform\":\"".&_webui_json_escape($platform)."\",\"selected_display\":\"".&_webui_json_escape($selected_display)."\",\"swapchain_color_space\":\"".&_webui_json_escape($swapchain_cs)."\",\"presentation_mode\":\"".&_webui_json_escape($presentation)."\",\"output_max_luminance\":".($output_max+0).",\"output_full_frame_luminance\":".($output_full+0).",\"output_bits_per_color\":".($output_bits+0).",\"active_profile\":\"".&_webui_json_escape($active_profile)."\",\"transform_mode\":\"$transform\",\"transform_ready\":".($transform_ready?"true":"false").",\"transform_note\":\"".&_webui_json_escape($transform_note)."\",\"source_rgb\":[".join(",",@patch_values[0..2])."],\"submitted_rgb\":[".join(",",@patch_values[3..5])."],\"hdr_active\":".($hdr?"true":"false").",\"last_seen\":$seen}";
  &webui_icc_companion_write_atomic($_icc_companion_status_file,$status,0600);
- my $command="";
- if(open(my $fh,"<",$_icc_companion_command_file)) { local $/; $command=<$fh>||""; close($fh); }
- if($command=~/^\s*\{/ && length($command)<8192) {
-  my $sequence=0;
-  $sequence=$1 if($command=~/"sequence"\s*:\s*(\d+)/);
-  my $acked=0;
-  if(open(my $af,"<",$_icc_companion_ack_file)) { local $/; my $ack=<$af>||""; close($af); $acked=$1 if($ack=~/"sequence"\s*:\s*(\d+)/); }
-  if($sequence>0 && $sequence!=$acked) {
-   my $settings=&webui_icc_companion_settings_fragment();
-   $command=~s/\}\s*$/,$settings}/;
-   return $command;
+ my $busy=&webui_icc_meter_busy();
+ # Snapshot stat signatures BEFORE the initial check so a concurrent write
+ # landing during _webui_icc_companion_poll_pending() cannot be missed (zero TOCTOU).
+ my $cmd_sig=($wait_ms>0 && $busy) ? &_webui_icc_companion_stat_sig($_icc_companion_command_file) : "";
+ my $job_sig=($wait_ms>0 && $busy && $build_argyll ne "") ? &_webui_icc_companion_stat_sig($_icc_companion_build_job) : "";
+ my $set_sig=($wait_ms>0 && $busy) ? &_webui_icc_companion_stat_sig($_icc_companion_settings_file) : "";
+ my $pending=&_webui_icc_companion_poll_pending($build_argyll,$busy);
+ return $pending if($pending ne "");
+ # Opt-in long-polling while a measurement series is active: watch file stat
+ # signatures every 4 ms (zero file opens while waiting) and return immediately
+ # as soon as the next patch command, build job, or display setting arrives.
+ if($wait_ms>0 && $busy) {
+  my $deadline=Time::HiRes::time()+($wait_ms/1000.0);
+  my $ticks=0;
+  while(Time::HiRes::time()<$deadline) {
+   Time::HiRes::sleep(0.004);
+   $ticks++;
+   my $new_cmd=&_webui_icc_companion_stat_sig($_icc_companion_command_file);
+   my $new_job=($build_argyll ne "") ? &_webui_icc_companion_stat_sig($_icc_companion_build_job) : "";
+   if($new_cmd ne $cmd_sig || $new_job ne $job_sig) {
+    $cmd_sig=$new_cmd;
+    $job_sig=$new_job;
+    $pending=&_webui_icc_companion_poll_pending($build_argyll,1);
+    return $pending if($pending ne "");
+   }
+   my $new_set=&_webui_icc_companion_stat_sig($_icc_companion_settings_file);
+   last if($new_set ne $set_sig);
+   if(($ticks % 25)==0) {
+    $busy=&webui_icc_meter_busy();
+    last if(!$busy);
+   }
   }
- }
- # A pending colprof job outranks the idle response: the builder is blocked
- # waiting on it, and the patch path is idle while a fit runs.
- if($build_argyll ne "" && -f $_icc_companion_build_job) {
-  my $job="";
-  if(open(my $jf,"<",$_icc_companion_build_job)) { local $/; $job=<$jf>||""; close($jf); }
-  if($job=~/^\s*\{/ && length($job)<64*1024*1024) {
-   $job=~s/\}\s*\z//;
-   return $job.',"status":"build",'.&webui_icc_companion_settings_fragment().'}';
-  }
- }
- # Profile installation is intentionally separate from patch delivery. A
- # queued install waits until the Companion is otherwise idle, so it cannot
- # change the active display profile in the middle of a measurement series.
- if(!&webui_icc_meter_busy() && -f $_icc_companion_install_job) {
-  my $job="";
-  if(open(my $jf,"<",$_icc_companion_install_job)) { local $/; $job=<$jf>||""; close($jf); }
-  if($job=~/^\s*\{/ && length($job)<4096) {
-   $job=~s/\}\s*\z//;
-   return $job.',"status":"install",'.&webui_icc_companion_settings_fragment().'}';
-  }
+  $busy=&webui_icc_meter_busy();
+  $pending=&_webui_icc_companion_poll_pending($build_argyll,$busy);
+  return $pending if($pending ne "");
  }
  my $poll_ms=500;
- $poll_ms=50 if(&webui_icc_meter_busy());
- return '{"status":"idle","poll_ms":'.$poll_ms.','.&webui_icc_companion_settings_fragment().'}';
+ $poll_ms=50 if($busy);
+ my $lp=($wait_ms>0 && $busy) ? ',"long_poll":true' : '';
+ return '{"status":"idle","poll_ms":'.$poll_ms.$lp.','.&webui_icc_companion_settings_fragment().'}';
 }
 
 sub webui_icc_companion_ack (@) {

@@ -146,8 +146,22 @@ sub decode_json_safe {
  return defined($data) ? $data : $fallback;
 }
 
+my $_profile_ndjson_file = $state_file . ".readings.ndjson";
+my $_profile_ndjson_fh;
+my $_profile_ndjson_synced = 0;
+
+sub _close_profile_ndjson {
+ if(defined $_profile_ndjson_fh) {
+  close($_profile_ndjson_fh);
+  $_profile_ndjson_fh = undef;
+ }
+ $_profile_ndjson_synced = 0;
+}
+
 sub write_state {
  my ($state)=@_;
+ # Full state publish supersedes any active profile NDJSON sidecar.
+ _close_profile_ndjson();
  # Never let an unencodable value (scalar/code ref) in $state kill the
  # worker: the error handlers themselves call write_state, so an encode
  # die here cascades straight to process death (seen 2026-07-03: a
@@ -165,7 +179,91 @@ sub write_state {
   $fallback{"state_encode_error"}=$err;
   $encoded=$json->encode(\%fallback);
  };
+ my $ok=write_file($state_file,$encoded,0);
+ unlink($_profile_ndjson_file) if($ok && -e $_profile_ndjson_file);
+ return $ok;
+}
+
+# O(1) state publish for the hot profiling loop (729-2000+ patches): append any
+# newly-recorded readings to a sibling NDJSON sidecar and write only the compact
+# state header (~1 KB) to $state_file. webui_meter_lg_3d_autocal_status()
+# splices the sidecar back in, and any subsequent full write_state() (solve,
+# drift anchor, complete, error, cancel) embeds the complete readings array and
+# removes the sidecar.
+sub write_profile_state {
+ my ($state)=@_;
+ my $readings = (ref($state->{"readings"}) eq "ARRAY") ? $state->{"readings"} : [];
+ my $total = scalar(@{$readings});
+ if(!defined($_profile_ndjson_fh) || !-f $_profile_ndjson_file || $total < $_profile_ndjson_synced) {
+  _close_profile_ndjson();
+  if(open(my $fh,">",$_profile_ndjson_file)) {
+   chmod(0666,$_profile_ndjson_file);
+   $fh->autoflush(1);
+   my $ok = 1;
+   for(my $idx=0;$idx<$total;$idx++) {
+    my $line;
+    eval { $line = $json->encode($readings->[$idx]); 1; } or do { $ok = 0; last; };
+    if(!print $fh $line."\n") { $ok = 0; last; }
+   }
+   if(!$ok) {
+    close($fh);
+    return write_state($state);
+   }
+   $_profile_ndjson_fh = $fh;
+   $_profile_ndjson_synced = $total;
+  } else {
+   return write_state($state);
+  }
+ } elsif($total > $_profile_ndjson_synced) {
+  my $ok = 1;
+  for(my $idx=$_profile_ndjson_synced;$idx<$total;$idx++) {
+   my $line;
+   eval { $line = $json->encode($readings->[$idx]); 1; } or do { $ok = 0; last; };
+   if(!print $_profile_ndjson_fh $line."\n") { $ok = 0; last; }
+  }
+  if(!$ok) {
+   return write_state($state);
+  }
+  $_profile_ndjson_synced = $total;
+ }
+ my %compact = %{$state};
+ $compact{"readings"} = [];
+ $compact{"readings_ndjson"} = json_true();
+ $compact{"readings_count"} = $total + 0;
+ my $encoded;
+ eval { $encoded = $json->encode(\%compact); 1; } or return write_state($state);
  return write_file($state_file,$encoded,0);
+}
+
+sub _meter_read_file_path {
+ return $ENV{"PGEN_METER_READ_FILE"} || "/tmp/meter_read.json";
+}
+
+sub _meter_read_file_sig {
+ my ($path)=@_;
+ my @st=stat($path);
+ return "" if(!@st);
+ return join(":", $st[1], $st[7], $st[9]);
+}
+
+sub _wait_for_meter_read_change {
+ my ($prev_sig,$deadline)=@_;
+ my $path=_meter_read_file_path();
+ my $is_local=($api_host eq "127.0.0.1" || $api_host eq "localhost") ? 1 : 0;
+ my $now=time();
+ my $rem=$deadline - $now;
+ return if($rem <= 0);
+ if($is_local && ($prev_sig ne "" || -f $path)) {
+  my $cap=$now + ($rem < 1.0 ? $rem : 1.0);
+  while(time() < $cap) {
+   return if(cancelled());
+   my $cur=_meter_read_file_sig($path);
+   return if($cur ne $prev_sig);
+   sleep(0.005);
+  }
+  return;
+ }
+ sleep($rem < 0.05 ? $rem : 0.05);
 }
 
 sub cancelled {
@@ -492,6 +590,213 @@ sub build_ramp_steps {
 # Shared percent-triplet -> profile step builder for lattice / skeleton / hybrid.
 # Pure primaries at 100% and black/white are tagged for matrix_from_readings;
 # all other nodes are kind "node" and feed residual construction.
+sub _display_type_is_emissive {
+ my ($display_type,$ccss)=@_;
+ my $dt=lc($display_type||"");
+ return 1 if($dt eq "oled" || $dt eq "woled" || $dt eq "qd_oled" || $dt eq "qdoled" || $dt eq "oled_generic" || $dt eq "plasma" || $dt eq "crt");
+ return 1 if($dt =~ /(?:^|[^a-z])(?:(?:am|j|w|qd|rgb|wrgb)?oled|plasma|crt)(?:[^a-z]|$)/i);
+ my $cc=lc($ccss||"");
+ return 1 if($cc ne "" && $cc =~ /(?:^|[^a-z])(?:(?:am|j|w|qd|rgb|wrgb)?oled|plasma|crt)(?:[^a-z]|$)/i);
+ return 0;
+}
+
+sub _order_steps_nearest_indices {
+ my ($coords,$indices,$start_rgb)=@_;
+ my @pool=@{$indices};
+ my $m=scalar(@pool);
+ return () if($m == 0);
+ return @pool if($m == 1);
+ my $bins=($m >= 1000) ? 10 : 8;
+ my %buckets;
+ my @keys;
+ for(my $p=0;$p<$m;$p++) {
+  my $c=$coords->[$pool[$p]];
+  my $bx=int($c->[0] * $bins); $bx=$bins-1 if($bx >= $bins); $bx=0 if($bx < 0);
+  my $by=int($c->[1] * $bins); $by=$bins-1 if($by >= $bins); $by=0 if($by < 0);
+  my $bz=int($c->[2] * $bins); $bz=$bins-1 if($bz >= $bins); $bz=0 if($bz < 0);
+  my $k="$bx:$by:$bz";
+  $keys[$p]=[$bx,$by,$bz,$k];
+  push @{$buckets{$k}},$p;
+ }
+ my @used=(0) x $m;
+ my @out;
+ my $cur=$start_rgb;
+ if(!defined($cur)) {
+  my ($best_p,$best_s)=(0,1e9);
+  for(my $p=0;$p<$m;$p++) {
+   my $c=$coords->[$pool[$p]];
+   my $s=$c->[0]+$c->[1]+$c->[2];
+   if($s < $best_s) { $best_s=$s; $best_p=$p; }
+  }
+  $used[$best_p]=1;
+  push @out,$pool[$best_p];
+  $cur=$coords->[$pool[$best_p]];
+ }
+ while(@out < $m) {
+  my $bx=int($cur->[0] * $bins); $bx=$bins-1 if($bx >= $bins); $bx=0 if($bx < 0);
+  my $by=int($cur->[1] * $bins); $by=$bins-1 if($by >= $bins); $by=0 if($by < 0);
+  my $bz=int($cur->[2] * $bins); $bz=$bins-1 if($bz >= $bins); $bz=0 if($bz < 0);
+  my ($best_p,$best_cost)=(-1,1e9);
+  for(my $rad=0;$rad<$bins;$rad++) {
+   last if($best_p >= 0 && $rad > 0 && (1.15 * ($rad - 1) / $bins) > $best_cost + 1e-12);
+   my $x0=$bx-$rad; $x0=0 if($x0<0); my $x1=$bx+$rad; $x1=$bins-1 if($x1>=$bins);
+   my $y0=$by-$rad; $y0=0 if($y0<0); my $y1=$by+$rad; $y1=$bins-1 if($y1>=$bins);
+   my $z0=$bz-$rad; $z0=0 if($z0<0); my $z1=$bz+$rad; $z1=$bins-1 if($z1>=$bins);
+   for(my $x=$x0;$x<=$x1;$x++) {
+    for(my $y=$y0;$y<=$y1;$y++) {
+     for(my $z=$z0;$z<=$z1;$z++) {
+      next if($rad > 0 && abs($x-$bx) != $rad && abs($y-$by) != $rad && abs($z-$bz) != $rad);
+      my $lst=$buckets{"$x:$y:$z"};
+      next if(!$lst || !@{$lst});
+      for my $p (@{$lst}) {
+       next if($used[$p]);
+       my $c=$coords->[$pool[$p]];
+       my $dr=abs($c->[0]-$cur->[0]);
+       my $dg=abs($c->[1]-$cur->[1]);
+       my $db=abs($c->[2]-$cur->[2]);
+       my $linf=$dr; $linf=$dg if($dg>$linf); $linf=$db if($db>$linf);
+       my $cost=$linf + 0.15*($dr+$dg+$db);
+       if($cost < $best_cost - 1e-12 || (abs($cost-$best_cost) <= 1e-12 && $p < $best_p)) {
+        $best_cost=$cost; $best_p=$p;
+       }
+      }
+     }
+    }
+   }
+  }
+  if($best_p < 0) {
+   for(my $p=0;$p<$m;$p++) { if(!$used[$p]) { $best_p=$p; last; } }
+  }
+  $used[$best_p]=1;
+  push @out,$pool[$best_p];
+  $cur=$coords->[$pool[$best_p]];
+ }
+ return @out;
+}
+
+# Display-aware ordering for volume-profile interior nodes (Stage 2B):
+# - Reference corners (W, R, G, B, K) always lead in fixed order.
+# - LCD / Mini-LED / Projector ('smooth'): spatial nearest-neighbor minimizes
+#   RGB jumps and unlocks Stage 2A adaptive-settle savings.
+# - OLED / Plasma / CRT ('thermal'): proportional 3-band micro-run scheduling
+#   keeps consecutive hot patches <= 1 and rolling APL flat while cutting jumps.
+sub order_volume_profile_steps {
+ my ($config,$steps_ref)=@_;
+ return () if(ref($steps_ref) ne "ARRAY" || !@{$steps_ref});
+ my @steps=@{$steps_ref};
+ my $mode=lc((ref($config) eq "HASH" ? $config->{"patch_order"} : "") || "auto");
+ return @steps if($mode eq "preserve" || scalar(@steps) <= 10);
+ if($mode ne "smooth" && $mode ne "thermal") {
+  $mode=_display_type_is_emissive($config->{"display_type"},$config->{"ccss_override"}) ? "thermal" : "smooth";
+ }
+ my %corner_rank=(white=>0,red=>1,green=>2,blue=>3,black=>4);
+ my (%pinned_by_rank,@interior_idx);
+ for(my $i=0;$i<@steps;$i++) {
+  my $k=lc($steps[$i]{"kind"}||"node");
+  if(exists $corner_rank{$k} && !exists $pinned_by_rank{$corner_rank{$k}}) {
+   $pinned_by_rank{$corner_rank{$k}}=$i;
+  } else {
+   push @interior_idx,$i;
+  }
+ }
+ my @lead_idx=map { $pinned_by_rank{$_} } sort { $a <=> $b } keys %pinned_by_rank;
+ return @steps if(scalar(@interior_idx) <= 4);
+
+ my @coords;
+ my @lumas;
+ for(my $i=0;$i<@steps;$i++) {
+  my $r=clamp(($steps[$i]{"signal_r_pct"}||0)/100.0,0.0,1.0);
+  my $g=clamp(($steps[$i]{"signal_g_pct"}||0)/100.0,0.0,1.0);
+  my $b=clamp(($steps[$i]{"signal_b_pct"}||0)/100.0,0.0,1.0);
+  $coords[$i]=[$r,$g,$b];
+  $lumas[$i]=0.2126*($r**2.2) + 0.7152*($g**2.2) + 0.0722*($b**2.2);
+ }
+ my $start_rgb=@lead_idx ? $coords[$lead_idx[-1]] : [0.5,0.5,0.5];
+
+ my @ordered_interior;
+ if($mode eq "smooth") {
+  @ordered_interior=_order_steps_nearest_indices(\@coords,\@interior_idx,$start_rgb);
+ } else {
+  my (@hot,@cool);
+  for my $idx (@interior_idx) {
+   if($lumas[$idx] > 0.65) { push @hot,$idx; }
+   else { push @cool,$idx; }
+  }
+  my (@low,@mid);
+  if(@cool) {
+   my @cs=sort { $lumas[$a] <=> $lumas[$b] || $a <=> $b } @cool;
+   my $cut=int(@cs / 2);
+   @low=@cs[0 .. $cut-1] if($cut > 0);
+   @mid=@cs[$cut .. $#cs] if($cut <= $#cs);
+  }
+  my %bands=(low=>\@low,mid=>\@mid,hot=>\@hot);
+  my %counts=(low=>scalar(@low),mid=>scalar(@mid),hot=>scalar(@hot));
+  my %rem=%counts;
+  my %acc=(low=>0.0,mid=>0.0,hot=>0.0);
+  my $n=scalar(@interior_idx);
+  my @sched;
+  my ($last_b,$run_len)=(undef,0);
+  for(my $step_i=0;$step_i<$n;$step_i++) {
+   for my $b (qw(mid low hot)) {
+    next if($rem{$b} <= 0);
+    $acc{$b} += $counts{$b} / $n;
+   }
+   my ($best_b,$best_p)=(undef,-1e9);
+   for my $b (qw(mid low hot)) {
+    next if($rem{$b} <= 0);
+    my $p=$acc{$b};
+    if($b eq "hot") {
+     if(defined($last_b) && $last_b eq "hot" && ($rem{low}+$rem{mid}) > 0) { $p -= 10.0; }
+     elsif(defined($last_b) && $last_b eq "mid" && $acc{hot} >= 0.75) { $p += 0.60; }
+    } else {
+     if(defined($last_b) && $b eq $last_b) {
+      $p += ($run_len < 4) ? 0.55 : -0.80;
+     }
+    }
+    if($p > $best_p) { $best_p=$p; $best_b=$b; }
+   }
+   push @sched,$best_b;
+   $acc{$best_b} -= 1.0;
+   $rem{$best_b}--;
+   if(defined($last_b) && $best_b eq $last_b) { $run_len++; }
+   else { $last_b=$best_b; $run_len=1; }
+  }
+  # Pre-order each luminance band smoothly, then interleave via nearest unused
+  # candidate from each band's local sliding window for O(N) speed.
+  my %band_lists;
+  for my $b (qw(low mid hot)) {
+   my @ord=_order_steps_nearest_indices(\@coords,$bands{$b},$start_rgb);
+   $band_lists{$b}=\@ord;
+  }
+  my %used_band=(low=>[],mid=>[],hot=>[]);
+  my %cursor=(low=>0,mid=>0,hot=>0);
+  my $cur=$start_rgb;
+  for my $b (@sched) {
+   my $lst=$band_lists{$b};
+   my $u=$used_band{$b};
+   while($cursor{$b} < scalar(@{$lst}) && $u->[$cursor{$b}]) { $cursor{$b}++; }
+   my $win_end=$cursor{$b} + 48;
+   $win_end=scalar(@{$lst})-1 if($win_end >= scalar(@{$lst}));
+   my ($best_pos,$best_cost)=($cursor{$b},1e9);
+   for(my $pos=$cursor{$b};$pos<=$win_end;$pos++) {
+    next if($u->[$pos]);
+    my $c=$coords[$lst->[$pos]];
+    my $dr=abs($c->[0]-$cur->[0]);
+    my $dg=abs($c->[1]-$cur->[1]);
+    my $db=abs($c->[2]-$cur->[2]);
+    my $linf=$dr; $linf=$dg if($dg>$linf); $linf=$db if($db>$linf);
+    my $cost=$linf + 0.15*($dr+$dg+$db);
+    if($cost < $best_cost) { $best_cost=$cost; $best_pos=$pos; }
+   }
+   $u->[$best_pos]=1;
+   my $chosen=$lst->[$best_pos];
+   push @ordered_interior,$chosen;
+   $cur=$coords[$chosen];
+  }
+ }
+ return (map { $steps[$_] } (@lead_idx,@ordered_interior));
+}
+
 sub _volume_steps_from_percent_patches {
  my ($config,$patches)=@_;
  return () if(ref($patches) ne "ARRAY" || !@{$patches});
@@ -538,7 +843,7 @@ sub _volume_steps_from_percent_patches {
    signal_range => "$signal_range",
   };
  }
- return @steps;
+ return order_volume_profile_steps($config,\@steps);
 }
 
 sub build_lattice_steps {
@@ -3304,8 +3609,11 @@ sub blank_display_for_solve {
  return $ok;
 }
 
+my $_pattern_insert_fired = 0;
+
 sub apply_pattern_insert_before_read {
  my ($config,$step)=@_;
+ $_pattern_insert_fired = 0;
  return undef if(ref($config) ne "HASH" || !$config->{"patch_insert"});
  my $pattern_range=$config->{"pattern_signal_range"}||$config->{"signal_range"}||"";
  my $transport_range=$config->{"transport_signal_range"}||$config->{"signal_range"}||"";
@@ -3347,6 +3655,7 @@ sub apply_pattern_insert_before_read {
  $base_payload->{"signal_range"}=$pattern_range if($pattern_range ne "");
  $base_payload->{"transport_signal_range"}=$transport_range if($transport_range ne "");
  for my $ins (@inserts) {
+  $_pattern_insert_fired = 1;
   my ($code,$input_max)=_patch_insert_resolve($config,$ins->{"kind"},$ins->{"level"});
   my $dur_s=$ins->{"duration_ms"}/1000.0;
   log_line(($config->{"signal_mode"}||"sdr")." pattern insertion: reason=$ins->{reason} level=$ins->{level}% code=$code input_max=$input_max duration=".sprintf("%.3f",$dur_s)."s");
@@ -3364,15 +3673,119 @@ sub apply_pattern_insert_before_read {
 }
 # ---------------------------------------------------------------------
 
-sub read_step_once {
- my ($config,$step)=@_;
+sub _norm_rgb_channel {
+ my ($val,$input_max,$is_limited)=@_;
+ my $m=(defined($input_max) && $input_max+0 > 0) ? ($input_max+0) : 255.0;
+ if($is_limited) {
+  my $scale=($m + 1.0) / 256.0;
+  my $lo=16.0 * $scale;
+  my $span=219.0 * $scale;
+  return clamp((($val||0) - $lo) / $span, 0.0, 1.0);
+ }
+ return clamp(($val||0) / $m, 0.0, 1.0);
+}
+
+sub compute_adaptive_settle_ms {
+ my ($prev_rgb,$curr_rgb,$input_max,$full_delay_ms,$min_delay_ms,$curr_ire,$after_insert,$is_first_step,$adaptive_enabled,$dark_delay_ms,$is_limited)=@_;
+ my $full=defined($full_delay_ms) ? int($full_delay_ms + 0.5) : 0;
+ return 0 if($full <= 0);
+ my $dark_full=$full;
+ $dark_full=int($dark_delay_ms) if(defined($dark_delay_ms) && $dark_delay_ms ne "" && int($dark_delay_ms) > $dark_full);
+ my $is_dark=0;
+ $is_dark=1 if(defined($curr_ire) && $curr_ire ne "" && ($curr_ire+0) <= 10.0);
+ my ($r1,$g1,$b1)=(0,0,0);
+ if(ref($curr_rgb) eq "ARRAY" && @{$curr_rgb} >= 3) {
+  $r1=_norm_rgb_channel($curr_rgb->[0],$input_max,$is_limited);
+  $g1=_norm_rgb_channel($curr_rgb->[1],$input_max,$is_limited);
+  $b1=_norm_rgb_channel($curr_rgb->[2],$input_max,$is_limited);
+  my $hi1=$r1; $hi1=$g1 if($g1 > $hi1); $hi1=$b1 if($b1 > $hi1);
+  $is_dark=1 if($hi1 <= 0.12);
+ } else {
+  return $is_dark ? $dark_full : $full;
+ }
+ return $dark_full if($is_dark);
+ return $full if(!$adaptive_enabled);
+ return $full if($is_first_step || $after_insert || ref($prev_rgb) ne "ARRAY" || @{$prev_rgb} < 3);
+ my $r0=_norm_rgb_channel($prev_rgb->[0],$input_max,$is_limited);
+ my $g0=_norm_rgb_channel($prev_rgb->[1],$input_max,$is_limited);
+ my $b0=_norm_rgb_channel($prev_rgb->[2],$input_max,$is_limited);
+ my $hi0=$r0; $hi0=$g0 if($g0 > $hi0); $hi0=$b0 if($b0 > $hi0);
+ return $full if($hi0 <= 0.02);
+ my $floor_ms;
+ if(defined($min_delay_ms) && $min_delay_ms ne "" && int($min_delay_ms) > 0) {
+  $floor_ms=int($min_delay_ms);
+  $floor_ms=100 if($floor_ms < 100);
+ } else {
+  $floor_ms=int($full * 0.30 + 0.5);
+  $floor_ms=150 if($floor_ms < 150);
+ }
+ return $full if($floor_ms >= $full);
+ my $dr=abs($r1 - $r0);
+ my $dg=abs($g1 - $g0);
+ my $db=abs($b1 - $b0);
+ my $delta_ch=$dr; $delta_ch=$dg if($dg > $delta_ch); $delta_ch=$db if($db > $delta_ch);
+ my $delta_y=abs(0.2126*($r1-$r0) + 0.7152*($g1-$g0) + 0.0722*($b1-$b0));
+ my $delta=($delta_ch > $delta_y) ? $delta_ch : $delta_y;
+ return $floor_ms if($delta <= 0.0);
+ my $w=sqrt($delta / 0.65);
+ $w=1.0 if($w > 1.0);
+ return int($floor_ms + $w * ($full - $floor_ms) + 0.5);
+}
+
+sub resolve_step_settle_ms {
+ my ($config,$step,$prev_step,$is_first_step,$after_insert)=@_;
  my $delay_ms=int($config->{"delay_ms"}||1000);
- # Settle-delay floor, signal-mode aware -- mirrors the greyscale 1D autocal
- # worker (meter_lg_autocal.pl). HDR10 patches stabilise fast, so a 1800ms
- # floor just leaves the profile patches (W/R/G/B) on screen ~800ms longer per
- # read than the greyscale stage for no accuracy gain. SDR/other keeps 1800ms.
- my $delay_floor=lc($config->{"signal_mode"}||"sdr") eq "hdr10" ? 1000 : 1800;
+ my $sig=lc($config->{"signal_mode"}||"sdr");
+ my $method=lc($config->{"method"}||"matrix");
+ my $phase=lc((ref($step) eq "HASH" ? $step->{"phase"} : "") || "");
+ my $kind=lc((ref($step) eq "HASH" ? $step->{"kind"} : "") || "");
+ my $is_volume_node=(is_volume_profile_method($method) && $phase ne "post_check" && ($kind eq "node" || $kind eq "")) ? 1 : 0;
+ my $auto_ms=(defined($config->{"auto_delay_measured_ms"}) && $config->{"auto_delay_measured_ms"} ne "") ? int($config->{"auto_delay_measured_ms"}) : 0;
+ my $auto_min_ms=(defined($config->{"auto_delay_min_ms"}) && $config->{"auto_delay_min_ms"} ne "") ? int($config->{"auto_delay_min_ms"}) : undef;
+ my $auto_dark_ms=(defined($config->{"auto_delay_dark_ms"}) && $config->{"auto_delay_dark_ms"} ne "") ? int($config->{"auto_delay_dark_ms"}) : undef;
+ my $delay_explicit=($config->{"delay_explicit"} || $config->{"delay_user_set"}) ? 1 : 0;
+
+ # Settle-delay floor: preserve the conservative 1800ms SDR / 1000ms HDR10
+ # floor for 5-point matrix, ramp, post-check, and drift anchors. For large
+ # volume-profile node sweeps (lattice/skeleton/hybrid), honour a measured
+ # Auto-Delay (min 250ms) or an explicit operator delay (min 400ms) instead of
+ # forcing 22 minutes of dead wait on 729-patch runs.
+ my $delay_floor=($sig eq "hdr10") ? 1000 : 1800;
+ if($is_volume_node) {
+  if($auto_ms > 0) {
+   $delay_floor=($auto_ms >= 250) ? $auto_ms : 250;
+  } elsif($delay_explicit) {
+   $delay_floor=400;
+  }
+ }
  $delay_ms=$delay_floor if($delay_ms < $delay_floor);
+
+ my $adaptive_on=1;
+ if(exists $config->{"adaptive_delay"} && defined $config->{"adaptive_delay"}) {
+  my $v=lc("$config->{adaptive_delay}");
+  $adaptive_on=0 if($v eq "0" || $v eq "false" || $v eq "off" || $v eq "no" || $v eq "");
+ }
+ my $sig_range=$config->{"pattern_signal_range"}||$config->{"signal_range"}||"1";
+ my $is_limited=("$sig_range" eq "1" || $sig eq "dv") ? 1 : 0;
+ my $curr_imax=int((ref($step) eq "HASH" ? $step->{"input_max"} : 255) || 255);
+ my $curr_rgb=[ int($step->{"r"}||0), int($step->{"g"}||0), int($step->{"b"}||0) ];
+ my $prev_rgb=undef;
+ if($is_volume_node && ref($prev_step) eq "HASH" && int($prev_step->{"input_max"}||255) == $curr_imax) {
+  $prev_rgb=[ int($prev_step->{"r"}||0), int($prev_step->{"g"}||0), int($prev_step->{"b"}||0) ];
+ }
+ # Even when adaptive shortening is off or this is a non-volume step, pass
+ # through compute_adaptive_settle_ms with adaptive_enabled=0 so measured
+ # auto_delay_dark_ms still protects deep-shadow patches.
+ return compute_adaptive_settle_ms(
+  $prev_rgb, $curr_rgb, $curr_imax, $delay_ms, $auto_min_ms,
+  $step->{"ire"}, $after_insert ? 1 : 0, $is_first_step ? 1 : 0,
+  ($is_volume_node && $adaptive_on) ? 1 : 0, $auto_dark_ms, $is_limited
+ );
+}
+
+sub read_step_once {
+ my ($config,$step,$state,$prev_step,$is_first_step,$after_insert)=@_;
+ my $delay_ms=resolve_step_settle_ms($config,$step,$prev_step,$is_first_step,$after_insert);
  my $request_id=read_request_id($step);
  my $payload={
   display_type => $config->{"display_type"}||"lcd",
@@ -3437,6 +3850,7 @@ sub read_step_once {
  my $poll_transport_failures=0;
  while(time() < $deadline) {
   return (undef,"cancelled") if(cancelled());
+  my $pre_sig=_meter_read_file_sig(_meter_read_file_path());
   my $result=api_json("GET","/api/meter/read/result",undef,10);
   my $status=$result->{"status"}||"";
   my $poll_message=$result->{"message"}||"";
@@ -3452,10 +3866,13 @@ sub read_step_once {
   }
   $poll_transport_failures=0;
   if($status eq "ok" && ref($result->{"readings"}) eq "ARRAY" && @{$result->{"readings"}}) {
-   next if(($result->{"request_id"}||"") ne "" && ($result->{"request_id"}||"") ne $request_id);
+   if((($result->{"request_id"}||"") ne "" && ($result->{"request_id"}||"") ne $request_id)
+    || ((($result->{"readings"}[0]{"request_id"}||"") ne "" && ($result->{"readings"}[0]{"request_id"}||"") ne $request_id))
+    || (defined($result->{"readings"}[0]{"timestamp"}) && ($result->{"readings"}[0]{"timestamp"}+1) < $started)) {
+    _wait_for_meter_read_change($pre_sig,$deadline);
+    next;
+   }
    my $reading=$result->{"readings"}[0];
-   next if(($reading->{"request_id"}||"") ne "" && ($reading->{"request_id"}||"") ne $request_id);
-   next if(defined($reading->{"timestamp"}) && ($reading->{"timestamp"}+1) < $started);
    $reading->{"name"}=$step->{"name"};
    $reading->{"ire"}=$step->{"ire"};
    $reading->{"stimulus"}=$step->{"stimulus"};
@@ -3466,7 +3883,7 @@ sub read_step_once {
    return ($reading,undef);
   }
   return (undef,$result->{"message"}||"Meter read failed") if($status eq "error");
-  sleep(0.35);
+  _wait_for_meter_read_change($pre_sig,$deadline);
  }
  return (undef,"Meter read timed out");
 }
@@ -3640,7 +4057,7 @@ sub note_confirmed_zero_reading {
 }
 
 sub read_step {
- my ($config,$step,$state)=@_;
+ my ($config,$step,$state,$prev_step,$is_first_step)=@_;
  my $fixture=fixture_reading_for_step($step,$config);
  if($fixture) {
   $fixture->{"signal_mode"}=$config->{"signal_mode"}||"sdr";
@@ -3652,6 +4069,7 @@ sub read_step {
  # once per logical read (not per retry attempt).
  my $insert_error=apply_pattern_insert_before_read($config,$step);
  log_line("pattern insertion failed (continuing to read): ".$insert_error) if(defined($insert_error));
+ my $after_insert=$_pattern_insert_fired ? 1 : 0;
  my $attempts=3;
  # Bounded budget for readings the meter returns "successfully" but that are
  # unusable (see invalid_null_reading). Each discard re-enters read_step_once,
@@ -3665,7 +4083,12 @@ sub read_step {
  my $null_discards=0;
  my $last="";
  for(my $i=1;$i<=$attempts;$i++) {
-  my ($reading,$error)=read_step_once($config,$step);
+  my ($reading,$error)=read_step_once(
+   $config,$step,$state,
+   ($i == 1 ? $prev_step : undef),
+   ($i == 1 ? ($is_first_step ? 1 : 0) : 1),
+   ($i == 1 ? $after_insert : 1)
+  );
   while(!$error && invalid_null_reading($reading,$step)) {
    $null_discards++;
    note_null_reading($state,$step);
@@ -5262,6 +5685,7 @@ eval {
   $take_volume_anchor->("start",-1);
  }
 
+ my $prev_profile_step=undef;
  for(my $i=0;$i<@steps;$i++) {
   die "cancelled\n" if(cancelled());
   my $step=$steps[$i];
@@ -5274,9 +5698,10 @@ eval {
   $state->{"profile_current"}=$i+1;
   $state->{"profile_total"}=$profile_total;
   $state->{"message"}=($method eq "matrix" ? "Matrix profile " : "3D LUT profile ").($i+1)."/".$profile_total." - Reading ".($step->{"name"}||"patch");
-  write_state($state);
-  my ($reading,$error)=read_step($config,$step,$state);
+  write_profile_state($state);
+  my ($reading,$error)=read_step($config,$step,$state,$prev_profile_step,($i == 0 ? 1 : 0));
   die "$error\n" if($error);
+  $prev_profile_step=$step;
   my $measured_xyz=reading_xyz($reading);
   if(ref($measured_xyz) eq "ARRAY" && ($step->{"kind"}||"") eq "white" && ($step->{"level"}||0)+0 >= 99.9 && ($measured_xyz->[1]||0) > 0) {
    $config->{"low_light_expected_white_y"}=$measured_xyz->[1]+0;
@@ -5292,13 +5717,17 @@ eval {
    my $bx=reading_xyz($reading);
    $volume_black=$bx if($bx);
   }
-  write_state($state);
+  write_profile_state($state);
 
   if($volume_drift_on) {
    my $need=0;
    $need=1 if((time()-$last_anchor_t) >= $drift_interval_s);
    $need=1 if(($i-$last_anchor_i) >= $drift_interval_patches);
-   $take_volume_anchor->("mid",$i) if($need && $i < $#steps);
+   if($need && $i < $#steps) {
+    $take_volume_anchor->("mid",$i);
+    # Drift anchor changed the displayed patch; force full settle on the next profile node.
+    $prev_profile_step=undef;
+   }
   }
  }
 

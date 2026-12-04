@@ -99,7 +99,7 @@ STATE_FILE="/tmp/meter_read.json"
 PID_FILE="/tmp/meter_session.pid"
 CONFIG_FILE="/tmp/meter_session.config"
 # READ line version, see $_meter_session_read_protocol in webui.pm.
-READ_PROTOCOL=2
+READ_PROTOCOL=3
 LOCK_FILE="/tmp/meter_session.lock"
 LOG_FILE="/tmp/meter_session.log"
 READY_FILE="/tmp/meter_session_ready.signal"
@@ -497,6 +497,28 @@ companion_show_alignment() {
  mv -f "$tmp" "$COMPANION_COMMAND_FILE" 2>/dev/null || true
 }
 
+# Fast path: delegate the session daemon to the persistent Python 3 engine
+# while keeping this bash process alive as parent (PGEN_SESSION_PID=$$) so
+# sudoers rules and webui_meter_session_alive() (/proc/<pid>/cmdline) remain
+# unchanged. Set PGEN_SESSION_ENGINE=bash to force the legacy bash loop.
+PGEN_METER_SESSION_HELPER="${PGEN_METER_SESSION_HELPER:-$SCRIPT_DIR/pgen_meter_session.py}"
+if [[ "${PGEN_SESSION_ENGINE:-python}" != "bash" ]] \
+ && [[ -f "$PGEN_METER_SESSION_HELPER" ]] \
+ && { [[ -x "$PGEN_PYTHON3" ]] || command -v "$PGEN_PYTHON3" >/dev/null 2>&1; }; then
+ trap - EXIT
+ PY_CHILD_PID=""
+ trap '[[ -n "$PY_CHILD_PID" ]] && kill -TERM "$PY_CHILD_PID" 2>/dev/null || true' TERM INT
+ PGEN_SESSION_PID="$$" "$PGEN_PYTHON3" "$PGEN_METER_SESSION_HELPER" "$@" &
+ PY_CHILD_PID=$!
+ wait "$PY_CHILD_PID"
+ PY_RC=$?
+ while (( PY_RC > 128 )) && kill -0 "$PY_CHILD_PID" 2>/dev/null; do
+  wait "$PY_CHILD_PID"
+  PY_RC=$?
+ done
+ exit "$PY_RC"
+fi
+
 # Single-instance lock — refuse to start if another session is alive.
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
@@ -831,7 +853,11 @@ build_sr_cmd () {
   # unreliable (it fails without averaging, leaving the meter uncalibrated so
   # every subsequent read fails). So always honour an explicit rate on meters
   # that support the override.
-  [[ -n "$REFRESH_RATE" ]] && cmd="$cmd -Y R:$REFRESH_RATE"
+  if [[ "$REFRESH_RATE" == "non_refresh" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
+   cmd="$cmd -Y n"
+  elif [[ -n "$REFRESH_RATE" && "$REQUIRE_DEVICE_READY" != "1" ]]; then
+   cmd="$cmd -Y R:$REFRESH_RATE"
+  fi
   printf '%s' "$cmd"
 }
 
@@ -1008,6 +1034,7 @@ if [[ -n "$CCSS_FILE" && -f "$CCSS_FILE" && "${CCSS_FILE,,}" =~ \.ccss$ && "$REQ
   fi
  fi
 fi
+[[ "$REFRESH_RATE" == "non_refresh" && "$REQUIRE_DEVICE_READY" != "1" ]] && DISPLAY_TYPE="l"
 SR_CMD=$(build_sr_cmd)
 [[ "$DISABLE_AIO" == "1" ]] && export I1D3_DISABLE_AIO=1
 
@@ -1182,7 +1209,7 @@ while read -t "$IDLE_TIMEOUT" -u 4 line; do
 	    # REQUESTED_SAMPLE_COUNT is the execution contract. LOW_LIGHT_MODE is retained
 	    # only for result telemetry and never changes or respawns spotread.
 	    # ZERO_BLACK=1: the panel is true-black (OLED class, webui.pm decides).
-	    read -r _ R G B PSIZE IRE NAME SETTLE_MS SIGNAL_MODE MAX_LUMA SIGNAL_RANGE TRANSPORT_SIGNAL_RANGE REQUEST_ID INPUT_MAX CMD_READ_TIMEOUT CMD_LOW_LIGHT_MODE CMD_CONTINUOUS CMD_REQUESTED_SAMPLE_COUNT CMD_ZERO_BLACK <<< "$line"
+	    read -r _ R G B PSIZE IRE NAME SETTLE_MS SIGNAL_MODE MAX_LUMA SIGNAL_RANGE TRANSPORT_SIGNAL_RANGE REQUEST_ID INPUT_MAX CMD_READ_TIMEOUT CMD_LOW_LIGHT_MODE CMD_CONTINUOUS CMD_REQUESTED_SAMPLE_COUNT CMD_ZERO_BLACK CMD_LOW_LIGHT_CONVERGE <<< "$line"
    [[ -z "$PSIZE" ]] && PSIZE=10
    [[ -z "$IRE" ]] && IRE=0
    [[ -z "$NAME" ]] && NAME="manual"

@@ -449,6 +449,10 @@ my $_meter_lg_autocal_file="/tmp/meter_lg_autocal.json";
 my $_meter_lg_autocal_config_file="/tmp/meter_lg_autocal_config.json";
 my $_meter_lg_autocal_stop_file="/tmp/meter_lg_autocal.stop";
 my $_meter_lg_autocal_log_file="/tmp/meter_lg_autocal.log";
+my $_meter_auto_delay_file="/tmp/meter_auto_delay.json";
+my $_meter_auto_delay_config_file="/tmp/meter_auto_delay_config.json";
+my $_meter_auto_delay_stop_file="/tmp/meter_auto_delay.stop";
+my $_meter_auto_delay_log_file="/tmp/meter_auto_delay.log";
 my $_meter_lg_3d_autocal_file="/tmp/meter_lg_3d_autocal.json";
 my $_meter_lg_3d_autocal_config_file="/tmp/meter_lg_3d_autocal_config.json";
 # Package-visible (not my) so tests can point the exact-LUT whitelist at a
@@ -466,7 +470,7 @@ my $_meter_session_config_file="/tmp/meter_session.config";
 # READ line version, field 11 of the session config. A session that outlived an
 # update reads a longer READ line wrong, so it must not match: bump it with the
 # line, here and in meter_session.sh.
-my $_meter_session_read_protocol="2";
+my $_meter_session_read_protocol="3";
 my $_meter_session_ready_file="/tmp/meter_session_ready.signal";
 my $_meter_session_start_ready_file="/tmp/meter_session_start_ready.signal";
 my $_meter_session_ack_file="/tmp/meter_session.ack";
@@ -960,6 +964,13 @@ $_webui_meter_queue=undef;
 $WEBUI_METER_WORKER_COUNT=1;
 $_webui_renderer_queue=undef;
 $WEBUI_RENDERER_WORKER_COUNT=1;
+# Dedicated lane for Patch Companion long-polling (GET /api/icc/companion/poll):
+# a waiting long-poll holds its worker for up to 1.5s while a series is active,
+# so keeping it off the 2-worker fast lane ensures /api/ping, /api/stats, and
+# /api/icc/companion/ack are never delayed. Two workers absorb overlapping
+# reconnects without queueing.
+$_webui_companion_poll_queue=undef;
+$WEBUI_COMPANION_POLL_WORKER_COUNT=2;
 # Bound completed-request queues. This is separate from the accepted-but-unread
 # socket cap below. When a client retries aggressively during a slow operation,
 # shed excess work instead of retaining an unbounded list of stale requests.
@@ -969,6 +980,7 @@ $WEBUI_COMPUTE_QUEUE_MAX=1;
 $WEBUI_TV_QUEUE_MAX=64;
 $WEBUI_METER_QUEUE_MAX=64;
 $WEBUI_RENDERER_QUEUE_MAX=64;
+$WEBUI_COMPANION_POLL_QUEUE_MAX=8;
 # Calibration workers give pattern requests a 10-second transport deadline.
 # Refuse a queued pattern before that deadline is exhausted so a client that
 # has already given up cannot change the displayed patch later.
@@ -1017,6 +1029,7 @@ sub webui_route_is_concurrent_safe (@) {
  # effect -- stopping a session whose state file has sat stale past its
  # timeout -- is idempotent and fires only for a read that is already lost.
  return 1 if($method eq "GET" && $path eq "/api/meter/read/result");
+ return 1 if($method eq "GET" && $path eq "/api/meter/auto-delay/status");
  # Companion traffic is authenticated and touches only its own atomic files.
  # It must not take the global WebUI mutex four times per second while a
  # measurement series and its status polling are active. The three pairing
@@ -1024,7 +1037,7 @@ sub webui_route_is_concurrent_safe (@) {
  # Companion has a token at all, and pair-decide is the matching one-shot
  # click from the WebUI -- but they stay safe under two concurrent workers
  # because the pairing store's read-modify-write cycle is lock()-guarded.
- return 1 if($path eq "/api/icc/companion/poll" || $path eq "/api/icc/companion/ack" || $path eq "/api/icc/companion/status" || $path eq "/api/icc/companion/settings" || $path eq "/api/icc/companion/build-result" || $path eq "/api/icc/companion/build-ti3" || $path eq "/api/icc/companion/build-input" || $path eq "/api/icc/companion/pair-request" || $path eq "/api/icc/companion/pair-status" || $path eq "/api/icc/companion/pair-decide");
+ return 1 if($path eq "/api/icc/companion/ack" || $path eq "/api/icc/companion/status" || $path eq "/api/icc/companion/settings" || $path eq "/api/icc/companion/build-result" || $path eq "/api/icc/companion/build-ti3" || $path eq "/api/icc/companion/build-input" || $path eq "/api/icc/companion/pair-request" || $path eq "/api/icc/companion/pair-status" || $path eq "/api/icc/companion/pair-decide");
  return 0;
 }
 
@@ -1034,6 +1047,13 @@ sub webui_route_is_compute (@) {
  $path="" if(!defined($path));
  return 1 if($path eq "/api/icc/build" || $path eq "/api/icc/patches" || $path eq "/api/icc/precondition-patches" || $path eq "/api/icc/finetune" || $path eq "/api/icc/to-cube");
  return 0;
+}
+
+sub webui_route_is_companion_poll (@) {
+ my ($method,$path)=@_;
+ return 0 if(!defined($method) || $method ne "GET");
+ $path="" if(!defined($path));
+ return ($path eq "/api/icc/companion/poll") ? 1 : 0;
 }
 
 # Calibration workers call /api/pattern over loopback before a physical read.
@@ -1730,6 +1750,7 @@ sub webui_http (@) {
  $_webui_tv_queue=Thread::Queue->new();
  $_webui_meter_queue=Thread::Queue->new();
  $_webui_renderer_queue=Thread::Queue->new();
+ $_webui_companion_poll_queue=Thread::Queue->new();
  for my $i (1..$WEBUI_WORKER_POOL_SIZE) {
   threads->create(\&webui_http_worker,$i,"general")->detach();
  }
@@ -1748,6 +1769,9 @@ sub webui_http (@) {
  for my $i (1..$WEBUI_RENDERER_WORKER_COUNT) {
   threads->create(\&webui_http_worker,"R$i","renderer")->detach();
  }
+ for my $i (1..$WEBUI_COMPANION_POLL_WORKER_COUNT) {
+  threads->create(\&webui_http_worker,"P$i","companion_poll")->detach();
+ }
  # Report the allocator setting alongside the lane count. Every worker forks
  # for backticks and system(), and on glibc 2.21 that can deadlock against
  # malloc arena creation (see the MALLOC_ARENA_MAX notes in PGeneratord.pl and
@@ -1759,7 +1783,7 @@ sub webui_http (@) {
  # eight arenas, so the line also says whether glibc read it, as far as
  # the process can tell, and how far perl's descriptor table reaches.
  my $arena=&webui_malloc_arena_report($ENV{"MALLOC_ARENA_MAX"},&webui_process_secure_execution(),$perlio_descriptor_table_reaches,&perlio_descriptor_limit());
- &log("WebUI: request lanes started ($WEBUI_WORKER_POOL_SIZE serialized + $WEBUI_FAST_WORKER_COUNT fast + $WEBUI_COMPUTE_WORKER_COUNT compute + $WEBUI_TV_WORKER_COUNT tv + $WEBUI_METER_WORKER_COUNT meter + $WEBUI_RENDERER_WORKER_COUNT renderer, $arena)");
+ &log("WebUI: request lanes started ($WEBUI_WORKER_POOL_SIZE serialized + $WEBUI_FAST_WORKER_COUNT fast + $WEBUI_COMPUTE_WORKER_COUNT compute + $WEBUI_TV_WORKER_COUNT tv + $WEBUI_METER_WORKER_COUNT meter + $WEBUI_RENDERER_WORKER_COUNT renderer + $WEBUI_COMPANION_POLL_WORKER_COUNT companion_poll, $arena)");
 
  # A worker is committed only once a COMPLETE request header has arrived.
  #
@@ -1843,6 +1867,8 @@ sub webui_http (@) {
    my $device_lane=&webui_route_device_lane($peek_method,$peek_path);
    if(&webui_route_is_compute($peek_method,$peek_path)) {
     ($queue,$lane,$queue_max)=($_webui_compute_queue,"compute",$WEBUI_COMPUTE_QUEUE_MAX);
+   } elsif(&webui_route_is_companion_poll($peek_method,$peek_path)) {
+    ($queue,$lane,$queue_max)=($_webui_companion_poll_queue,"companion_poll",$WEBUI_COMPANION_POLL_QUEUE_MAX);
    } elsif(&webui_route_is_concurrent_safe($peek_method,$peek_path)) {
     # Checked before the device lanes so OPTIONS preflights stay on the
     # fast lane whatever path they name.
@@ -1917,6 +1943,7 @@ sub webui_http_worker (@) {
   : ($lane eq "tv") ? $_webui_tv_queue
   : ($lane eq "meter") ? $_webui_meter_queue
   : ($lane eq "renderer") ? $_webui_renderer_queue
+  : ($lane eq "companion_poll") ? $_webui_companion_poll_queue
   : $_webui_worker_queue;
  while(defined(my $entry=$queue->dequeue())) {
   my $record=&webui_route_queue_entry($entry);
@@ -3164,6 +3191,21 @@ sub webui_handle_request (@) {
 	   my $len=length($result);
 	   print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
 	  }
+	  elsif($path eq "/api/meter/auto-delay" && $method eq "POST") {
+	   my $result=&webui_meter_auto_delay_start($body);
+	   my $len=length($result);
+	   print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
+	  }
+	  elsif($path eq "/api/meter/auto-delay/status") {
+	   my $result=&webui_meter_auto_delay_status();
+	   my $len=length($result);
+	   print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
+	  }
+	  elsif($path eq "/api/meter/auto-delay/stop" && $method eq "POST") {
+	   my $result=&webui_meter_auto_delay_stop();
+	   my $len=length($result);
+	   print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
+	  }
 	   elsif($path eq "/api/meter/series" && $method eq "POST") {
 	    my $result=&webui_meter_series_start($body);
 	    my $len=length($result);
@@ -3176,7 +3218,9 @@ sub webui_handle_request (@) {
 	   }
    elsif($path eq "/api/meter/series/status") {
     my $summary=($request_query=~/(?:^|&)summary=1(?:&|$)/) ? 1 : 0;
-    my $result=&webui_meter_series_status($summary);
+    my $since=($request_query=~/(?:^|&)since=(\d+)(?:&|$)/) ? int($1) : undef;
+    my $steps_rev=($request_query=~/(?:^|&)steps_rev=(\d+)(?:&|$)/) ? int($1) : undef;
+    my $result=&webui_meter_series_status($summary,$since,$steps_rev);
     my $len=length($result);
     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
    }
@@ -3328,7 +3372,7 @@ sub webui_handle_request (@) {
     my $result=&webui_icc_companion_pattern($body);
     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ".length($result)."\r\n$cors\r\n$result";
    }
-   elsif($path eq "/api/icc/companion/poll") {
+   elsif($path eq "/api/icc/companion/poll" && $method eq "GET") {
     my $result=&webui_icc_companion_poll($request_query);
     my $code=($result=~/\"status\":\"unauthorized\"/)?403:200;
     print $client "HTTP/1.1 $code ".($code==200?"OK":"Forbidden")."\r\nContent-Type: application/json\r\nContent-Length: ".length($result)."\r\n$cors\r\n$result";
@@ -4253,17 +4297,41 @@ sub webui_meter_series_signal_stop (@) {
  return $count;
 }
 
+sub _webui_meter_series_splice_ndjson (@) {
+ my ($json,$ndjson_file)=@_;
+ return $json unless(defined($json) && $json ne "" && defined($ndjson_file) && -f $ndjson_file);
+ my @rows;
+ if(open(my $nfh,"<",$ndjson_file)) {
+  local $/="\n";
+  while(my $line=<$nfh>) {
+   $line=~s/[\r\n]+\z//;
+   push @rows,$line if($line ne "");
+  }
+  close($nfh);
+ }
+ return $json unless(@rows);
+ my $joined=join(",",@rows);
+ $json=~s/"readings"\s*:\s*\[[^\]]*\]/"readings":[$joined]/s;
+ return $json;
+}
+
 sub webui_meter_series_cancel_state (@) {
- return unless(-f $_meter_series_file);
+ my $progress_file="${_meter_series_file}.progress";
+ my $ndjson_file="${_meter_series_file}.ndjson";
+ my $source_file=(-f $progress_file) ? $progress_file : $_meter_series_file;
+ return unless(-f $source_file);
  my $json="";
- if(open(my $fh,"<",$_meter_series_file)) { local $/; $json=<$fh>; close($fh); }
+ if(open(my $fh,"<",$source_file)) { local $/; $json=<$fh>; close($fh); }
+ $json="" if(!defined($json));
  if($json=~/"status"\s*:\s*"(?:running|setup)"/) {
+  $json=&_webui_meter_series_splice_ndjson($json,$ndjson_file) if(-f $ndjson_file);
   $json=~s/"status"\s*:\s*"(?:running|setup)"/"status":"cancelled"/;
   $json=~s/,\s*"awaiting_ready"\s*:\s*true//g;
   $json=~s/,\s*"awaiting_ready_reason"\s*:\s*"[^"]*"//g;
   $json=~s/"current_name"\s*:\s*"[^"]*"/"current_name":"Cancelled"/;
   if(open(my $fh,">",$_meter_series_file)) { print $fh $json; close($fh); chmod(0666,$_meter_series_file); }
  }
+ unlink($progress_file,$ndjson_file);
 }
 
 sub webui_meter_session_ready_cleanup () {
@@ -4379,6 +4447,7 @@ sub webui_meter_session_stop (@) {
  }
  if(&webui_meter_session_alive()) {
   system("sudo pkill -9 -f 'meter_session.sh' 2>/dev/null");
+  system("sudo pkill -9 -f 'pgen_meter_session.py' 2>/dev/null");
   Time::HiRes::sleep(0.2);
  }
  # Backstop: only -9 a spotread/helper that is STILL running (orphaned), so we
@@ -4468,6 +4537,7 @@ sub webui_meter_session_start (@) {
   &log("WebUI: meter session startup attempt $attempt failed with transient init state=$state_log config_ready=$final_config_ready fifo_ready=$final_fifo_ready start_ready=$final_start_ready; retrying");
   &webui_meter_session_stop();
   system("sudo pkill -9 -f 'meter_session.sh' 2>/dev/null");
+  system("sudo pkill -9 -f 'pgen_meter_session.py' 2>/dev/null");
   system("sudo pkill -9 -x spotread 2>/dev/null");
   system("sudo pkill -9 -f 'script.*spotread' 2>/dev/null");
   system("sudo pkill -9 -f 'cat.*spotread_cmd' 2>/dev/null");
@@ -4478,6 +4548,7 @@ sub webui_meter_session_start (@) {
  }
  &webui_meter_session_stop();
  system("sudo pkill -9 -f 'meter_session.sh' 2>/dev/null");
+ system("sudo pkill -9 -f 'pgen_meter_session.py' 2>/dev/null");
  system("sudo pkill -9 -x spotread 2>/dev/null");
  unlink("/tmp/spotread_port_cache");
  return 0;
@@ -4605,7 +4676,9 @@ sub webui_meter_read (@) {
   }
  }
  my $refresh_rate="";
- $refresh_rate=$1 if($body=~/"refresh_rate"\s*:\s*"([\d.]+)"/);
+ if($body=~/"refresh_rate"\s*:\s*"([\d.]+|non_refresh)"/i) {
+  $refresh_rate=(lc($1) eq "non_refresh") ? "non_refresh" : $1;
+ }
  my $measurement_meter_port="";
  $measurement_meter_port=$1 if($body=~/"measurement_meter_port"\s*:\s*"?(\d+)"?/);
  my $measurement_meter_usb_id="";
@@ -4680,6 +4753,13 @@ sub webui_meter_read (@) {
  my $require_device_ready=0;
  $require_device_ready=1 if($body=~/"require_device_ready"\s*:\s*true/i);
  $require_device_ready=1 if(!$require_device_ready && &webui_meter_port_is_spectro($measurement_meter_port));
+ if($refresh_rate eq "non_refresh") {
+  if($require_device_ready) {
+   $refresh_rate="";
+  } else {
+   $display_type="l";
+  }
+ }
  my $disable_aio=0;
  $disable_aio=1 if($body=~/"disable_aio"\s*:\s*true/i);
  my $patch_r="";
@@ -4788,6 +4868,7 @@ sub webui_meter_read (@) {
      # start fail with a stale-session error.
      &log("WebUI: meter session missing its PID, clearing stale helpers");
      system("sudo pkill -9 -f 'meter_session.sh' 2>/dev/null");
+     system("sudo pkill -9 -f 'pgen_meter_session.py' 2>/dev/null");
      system("sudo pkill -9 -x spotread 2>/dev/null");
      system("sudo pkill -9 -f 'script.*spotread' 2>/dev/null");
      system("sudo pkill -9 -f 'cat.*spotread_cmd' 2>/dev/null");
@@ -4846,7 +4927,8 @@ sub webui_meter_read (@) {
 			 my $cmd_low_light_mode=$avg_mode;
 			 my $cmd_continuous=$is_continuous ? "1" : "0";
 			 my $cmd_zero_black=&webui_display_type_is_oled_class($display_type_key,$ccss_file) ? "1" : "0";
-			 $read_command.=" $cmd_signal_range $cmd_transport_signal_range $cmd_request_id $patch_input_max $cmd_read_timeout $cmd_low_light_mode $cmd_continuous $average_sample_count $cmd_zero_black" if(!$calibrate_only);
+			 my $cmd_low_light_converge=($body=~/"low_light_converge"\s*:\s*true/i || $body=~/"low_light"\s*:\s*\{[\s\S]{0,700}?"converge"\s*:\s*true/i) ? "1" : "0";
+			 $read_command.=" $cmd_signal_range $cmd_transport_signal_range $cmd_request_id $patch_input_max $cmd_read_timeout $cmd_low_light_mode $cmd_continuous $average_sample_count $cmd_zero_black $cmd_low_light_converge" if(!$calibrate_only);
 		 $read_command.="\n";
  if(!&webui_meter_session_send_command($read_command)) {
   &log("WebUI: meter session command send failed, restarting daemon");
@@ -5090,7 +5172,8 @@ sub webui_lattice_series_steps_from_body (@) {
  foreach my $key (qw(size grey_points threshold_pct)) {
   $p{$key}=$1 if($obj=~/"$key"\s*:\s*(-?\d+(?:\.\d+)?)/);
  }
- my $order=($obj=~/"order"\s*:\s*"grid"/)?"grid":"spread";
+ my $order="spread";
+ if($obj=~/"order"\s*:\s*"(grid|smooth|thermal|spread)"/) { $order=$1; }
  my $reverse=($obj=~/"reverse"\s*:\s*true/i)?1:0;
  my $size=defined($p{"size"})?int($p{"size"}):9;
  $size=3 if($size<3);
@@ -5157,9 +5240,12 @@ sub webui_lattice_series_steps_from_body (@) {
  my @nodes;
  my $div=$size-1;
  my @axis_fracs=map { $axis_frac->($_,$div) } (0..$size-1);
+ my $use_serp=($order eq "smooth" || $order eq "thermal") ? 1 : 0;
  for(my $ri=0;$ri<$size;$ri++) {
-  for(my $gi=0;$gi<$size;$gi++) {
-   for(my $bi=0;$bi<$size;$bi++) {
+  my @g_idx=($use_serp && ($ri % 2 == 1)) ? reverse(0..$size-1) : (0..$size-1);
+  for my $gi (@g_idx) {
+   my @b_idx=($use_serp && ((($ri+$gi) % 2) == 1)) ? reverse(0..$size-1) : (0..$size-1);
+   for my $bi (@b_idx) {
     my ($fr,$fg,$fb)=($axis_fracs[$ri],$axis_fracs[$gi],$axis_fracs[$bi]);
     next if($threshold>0 && (0.2126*$fr+0.7152*$fg+0.0722*$fb)*100 < $threshold);
     push @nodes,[$fr,$fg,$fb];
@@ -5177,6 +5263,50 @@ sub webui_lattice_series_steps_from_body (@) {
   @ordered=();
   my $idx=0;
   for(my $k=0;$k<$total;$k++) { push @ordered,$nodes[$idx]; $idx=($idx+$stride)%$total; }
+ } elsif($order eq "thermal" && scalar(@nodes)>4) {
+  # Proportional 3-band micro-run interleaving over serpentine nodes (parity-locked with JS).
+  my $total=scalar(@nodes);
+  my @lumas=map { 0.2126*($_->[0]**2.2)+0.7152*($_->[1]**2.2)+0.0722*($_->[2]**2.2) } @nodes;
+  my (@hot,@cool);
+  for(my $i=0;$i<$total;$i++) {
+   if($lumas[$i] > 0.65) { push @hot,$i; } else { push @cool,$i; }
+  }
+  my (@low,@mid);
+  if(@cool) {
+   my @by_luma=sort { $lumas[$a] <=> $lumas[$b] || $a <=> $b } @cool;
+   my $cut=int(@by_luma / 2);
+   my %low_set=map { $_ => 1 } ($cut > 0 ? @by_luma[0 .. $cut-1] : ());
+   for my $i (@cool) {
+    if($low_set{$i}) { push @low,$i; } else { push @mid,$i; }
+   }
+  }
+  my %bands=(low=>\@low,mid=>\@mid,hot=>\@hot);
+  my %counts=(low=>scalar(@low),mid=>scalar(@mid),hot=>scalar(@hot));
+  my %rem=%counts;
+  my %acc=(low=>0.0,mid=>0.0,hot=>0.0);
+  my %cursor=(low=>0,mid=>0,hot=>0);
+  @ordered=();
+  my ($last_b,$run_len)=(undef,0);
+  for(my $k=0;$k<$total;$k++) {
+   for my $b (qw(mid low hot)) { $acc{$b} += $counts{$b}/$total if($rem{$b}>0); }
+   my ($best_b,$best_p)=(undef,-1e9);
+   for my $b (qw(mid low hot)) {
+    next if($rem{$b}<=0);
+    my $p=$acc{$b};
+    if($b eq "hot") {
+     if(defined($last_b) && $last_b eq "hot" && ($rem{low}+$rem{mid})>0) { $p -= 10.0; }
+     elsif(defined($last_b) && $last_b eq "mid" && $acc{hot} >= 0.75) { $p += 0.60; }
+    } elsif(defined($last_b) && $b eq $last_b) {
+     $p += ($run_len < 4) ? 0.55 : -0.80;
+    }
+    if($p > $best_p) { $best_p=$p; $best_b=$b; }
+   }
+   push @ordered,$nodes[$bands{$best_b}[$cursor{$best_b}++]];
+   $acc{$best_b} -= 1.0;
+   $rem{$best_b}--;
+   if(defined($last_b) && $best_b eq $last_b) { $run_len++; }
+   else { $last_b=$best_b; $run_len=1; }
+  }
  }
  @ordered=reverse(@ordered) if($reverse);
  # Reference corners first: W, R, G, B (then K when present) lead the run so
@@ -5288,6 +5418,9 @@ sub webui_meter_series_start (@) {
  if(!$preview && &webui_meter_series_alive()) {
   return '{"status":"error","message":"Previous meter series is still stopping"}';
  }
+ if(!$preview && &webui_meter_auto_delay_running()) {
+  return '{"status":"error","message":"Auto-Delay calibration is currently running"}';
+ }
  # A series run owns its own persistent spotread process. Read Once /
  # Continuous keeps a reusable meter_session daemon alive, so shut that down
  # before launching the series helper or two spotread instances can fight over
@@ -5324,6 +5457,14 @@ sub webui_meter_series_start (@) {
  }
  my $delay_ms=1000;
  $delay_ms=$1 if($body=~/"delay_ms"\s*:\s*(\d+)/);
+ my $adaptive_delay="1";
+ if($body=~/"adaptive_delay"\s*:\s*(false|"0"|"off"|"false"|0)/i) {
+  $adaptive_delay="0";
+ }
+ my $adaptive_min_delay_ms="";
+ $adaptive_min_delay_ms=$1 if($body=~/"auto_delay_min_ms"\s*:\s*"?(\d+)"?/);
+ my $adaptive_dark_delay_ms="";
+ $adaptive_dark_delay_ms=$1 if($body=~/"auto_delay_dark_ms"\s*:\s*"?(\d+)"?/);
  my $patch_size=10;
  $patch_size=$1 if($body=~/"patch_size"\s*:\s*(\d+)/);
  my $signal_range="";
@@ -5374,7 +5515,13 @@ $patch_insert_time_level=$1 if($body=~/"patch_insert_time_level"\s*:\s*([0-9.]+)
 $patch_insert_time_level=0 if($patch_insert_time_level < 0);
 $patch_insert_time_level=100 if($patch_insert_time_level > 100);
  my $refresh_rate="";
- $refresh_rate=$1 if($body=~/"refresh_rate"\s*:\s*"([\d.]+)"/);
+ if($body=~/"refresh_rate"\s*:\s*"([\d.]+|non_refresh)"/i) {
+  $refresh_rate=(lc($1) eq "non_refresh") ? "non_refresh" : $1;
+ }
+ my $oled_black_fast="smart";
+ if($body=~/"oled_black_fast"\s*:\s*"(smart|skip|off)"/i) {
+  $oled_black_fast=lc($1);
+ }
  my $measurement_meter_port="";
  $measurement_meter_port=$1 if($body=~/"measurement_meter_port"\s*:\s*"?(\d+)"?/);
  my $disable_aio=0;
@@ -5391,6 +5538,7 @@ $patch_insert_time_level=100 if($patch_insert_time_level > 100);
  my $low_light_trigger="";
  $low_light_trigger=$1+0 if($low_light_enabled && $body=~/"low_light"\s*:\s*\{[\s\S]{0,700}?"trigger"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?/i);
  $low_light_trigger="" if($low_light_trigger ne "" && $low_light_trigger<=0);
+ my $low_light_converge=($low_light_enabled && ($body=~/"low_light_converge"\s*:\s*true/i || $body=~/"low_light"\s*:\s*\{[\s\S]{0,700}?"converge"\s*:\s*true/i)) ? "1" : "0";
  my $measurement_meter_usb_id="";
  $measurement_meter_usb_id=lc($1) if($body=~/"measurement_meter_usb_id"\s*:\s*"([0-9a-fA-F]{4}:[0-9a-fA-F]{4})"/);
  if(!$preview && $measurement_meter_usb_id eq "" && $measurement_meter_port ne "") {
@@ -7131,8 +7279,12 @@ my $dv_tunnel_grid=($signal_mode eq "dv" && &pg_dv_tunnel_pg16_grid($dv_cable)) 
 	  return "{\"status\":\"error\",\"message\":\"Failed to write series steps file\"}";
 	 }
 
-	 # Write initial state
-	 my $init_json="{\"status\":\"running\",\"series_id\":\"$series_id\",\"current_step\":0,\"total_steps\":$total,\"current_name\":\"\",\"readings\":[],\"low_light_mode\":\"$low_light_mode\",\"requested_sample_count\":$low_light_requested_sample_count,$series_meta_json}";
+	 # Write initial state (includes Stage 2A/2C series options so meter_series.sh keeps its 39-arg contract)
+	 my $init_opt_json=",\"adaptive_delay\":".($adaptive_delay eq "0" ? "false" : "true").",\"oled_black_fast\":\"$oled_black_fast\",\"low_light_converge\":".($low_light_converge eq "1" ? "true" : "false");
+	 $init_opt_json.=",\"adaptive_min_delay_ms\":".int($adaptive_min_delay_ms) if($adaptive_min_delay_ms ne "");
+	 $init_opt_json.=",\"adaptive_dark_delay_ms\":".int($adaptive_dark_delay_ms) if($adaptive_dark_delay_ms ne "");
+	 my $init_json="{\"status\":\"running\",\"series_id\":\"$series_id\",\"current_step\":0,\"total_steps\":$total,\"current_name\":\"\",\"readings\":[],\"low_light_mode\":\"$low_light_mode\",\"requested_sample_count\":$low_light_requested_sample_count,$series_meta_json$init_opt_json}";
+ unlink("${_meter_series_file}.progress","${_meter_series_file}.ndjson");
  if(open(my $fh,">",$_meter_series_file)) { print $fh $init_json; close($fh); }
  my $ready_file=&webui_meter_series_ready_file($series_id);
  &webui_meter_series_ready_cleanup();
@@ -7176,6 +7328,13 @@ my $dv_tunnel_grid=($signal_mode eq "dv" && &pg_dv_tunnel_pg16_grid($dv_cable)) 
  # command) makes the sudo invocation match no rule, so sudo demands a
  # password and the launch silently fails ("Process died unexpectedly").
  # Trailing args keep the authorized command intact.
+ if(!$preview && $refresh_rate eq "non_refresh") {
+  if($require_device_ready) {
+   $refresh_rate="";
+  } else {
+   $display_type="l";
+  }
+ }
  my $cmd="setsid sudo /bin/bash /usr/bin/meter_series.sh '$series_id' '$display_type' '$delay_ms' '$patch_size' '$steps_file' '$_meter_series_file' '$ccss_file' '$patch_insert' '$refresh_rate' '$disable_aio' '$signal_mode' '$max_luma' '$dv_map_mode' '$measurement_meter_port' '$ready_file' '$require_device_ready' '$pattern_signal_range' '$transport_signal_range' '$pattern_delay_ms' '$patch_insert_patch_enabled' '$patch_insert_patch_every' '$patch_insert_patch_duration_ms' '$patch_insert_patch_level' '$patch_insert_time_enabled' '$patch_insert_time_frequency_ms' '$patch_insert_time_duration_ms' '$patch_insert_time_level' '$low_light_mode' '${insert_patch_code}:${insert_patch_input_max}' '${insert_time_code}:${insert_time_input_max}' '$series_color_format' '$measurement_meter_usb_id' '$observer' '$pattern_provider' '$min_luma' '$max_cll' '$max_fall' '$low_light_trigger' '$low_light_requested_sample_count' </dev/null >/dev/null 2>&1 &";
 	 open(my $debug_log,">>/tmp/webui_series_debug.log");
 	 print $debug_log "[".scalar(localtime())."] Launching series: type=$type series_id=$series_id\n";
@@ -7194,7 +7353,80 @@ my $dv_tunnel_grid=($signal_mode eq "dv" && &pg_dv_tunnel_pg16_grid($dv_cable)) 
 }
 
 sub webui_meter_series_status (@) {
- my ($summary)=@_;
+ my ($summary,$since,$client_steps_rev)=@_;
+ my $progress_file="${_meter_series_file}.progress";
+ my $ndjson_file="${_meter_series_file}.ndjson";
+ # Fast O(1) sidecar path while the persistent series worker is active:
+ # .progress holds <1 KB metadata/counters and .ndjson appends one line per
+ # reading, avoiding O(N^2) multi-MB state rewrites and full-file regex scans.
+ if(-f $progress_file) {
+  my $pjson="";
+  if(open(my $pfh,"<",$progress_file)) { local $/; $pjson=<$pfh>; close($pfh); }
+  $pjson="" if(!defined($pjson));
+  $pjson=~s/\s+\z//;
+  if($pjson ne "" && $pjson=~/"status"\s*:\s*"(?:running|setup)"/) {
+   if($pjson=~/"status"\s*:\s*"running"/ && !&webui_meter_series_alive()) {
+    my @pstat=stat($progress_file);
+    my $page=@pstat ? time()-($pstat[9]||0) : 99;
+    if($page>=3) {
+     $pjson=&_webui_meter_series_splice_ndjson($pjson,$ndjson_file);
+     $pjson=~s/"status"\s*:\s*"running"/"status":"error"/;
+     $pjson=~s/"current_name"\s*:\s*"[^"]*"/"current_name":"Process died unexpectedly"/;
+     if(open(my $wf,">",$_meter_series_file)) { print $wf $pjson; close($wf); }
+     unlink($progress_file,$ndjson_file);
+     if($summary) {
+      $pjson=~s/"readings"\s*:\s*\[[^\]]*\]/"readings":[]/s;
+     }
+     return $pjson;
+    }
+   }
+   if($summary) {
+    return $pjson;
+   }
+   my @rows;
+   my $offset=(defined($since) && $since>=0) ? int($since) : 0;
+   if(-f $ndjson_file && open(my $nfh,"<",$ndjson_file)) {
+    local $/="\n";
+    my $idx=0;
+    while(my $line=<$nfh>) {
+     $line=~s/[\r\n]+\z//;
+     next if($line eq "");
+     if(!defined($since) || $idx >= $offset) {
+      push @rows,$line;
+     }
+     $idx++;
+    }
+    close($nfh);
+   }
+   my $joined=join(",",@rows);
+   $pjson=~s/"readings"\s*:\s*\[[^\]]*\]/"readings":[$joined]/s;
+   my $cur_steps_rev=0;
+   $cur_steps_rev=int($1) if($pjson=~/"steps_rev"\s*:\s*(\d+)/);
+   my $need_steps=(!defined($since))
+    || (defined($client_steps_rev) && $cur_steps_rev != $client_steps_rev)
+    || (!defined($client_steps_rev) && $cur_steps_rev > 0);
+   if(defined($since)) {
+    $pjson=~s/\}\z/,"readings_delta":true,"readings_offset":$offset}/;
+    if(!$need_steps) {
+     return $pjson;
+    }
+   }
+   my $steps_file="";
+   if($pjson=~/"series_id"\s*:\s*"([A-Za-z0-9_.-]+)"/) {
+    my $candidate="/tmp/meter_series_steps_${1}.json";
+    $steps_file=$candidate if(-f $candidate);
+   }
+   $steps_file="/tmp/meter_series_steps.json" if($steps_file eq "" && -f "/tmp/meter_series_steps.json");
+   if($steps_file ne "" && $pjson!~/"steps"/) {
+    my $steps="";
+    if(open(my $sf,"<",$steps_file)) { local $/; $steps=<$sf>; close($sf); }
+    if(defined($steps) && $steps ne "") {
+     $pjson=~s/\}\z/,"steps":$steps}/;
+    }
+   }
+   return $pjson;
+  }
+ }
  if(-f $_meter_series_file) {
   my $json="";
   if(open(my $fh,"<",$_meter_series_file)) { local $/; $json=<$fh>; close($fh); }
@@ -7216,6 +7448,13 @@ sub webui_meter_series_status (@) {
      }
     }
    }
+   if($summary) {
+    # Remote ICC clients only need progress while a run is active. Skip
+    # reading the steps file entirely and strip accumulated readings.
+    $json=~s/"readings"\s*:\s*\[[^\]]*\]/"readings":[]/s;
+    $json=~s/,"steps"\s*:\s*\[[^\]]*\]//s;
+    return $json;
+   }
 	   # Include steps from steps file so any client can reconstruct the UI.
 	   # The helper may rewrite DV Absolute codes in-place as root, so every run
 	   # uses a unique path instead of reusing a stale fixed /tmp file.
@@ -7232,13 +7471,6 @@ sub webui_meter_series_status (@) {
 	    if($steps ne "" && $json!~/"steps"/) {
 	     $json=~s/\}$/,"steps":$steps}/;
 	    }
-   }
-   if($summary) {
-    # Remote ICC clients only need progress while a run is active. Removing
-    # accumulated readings and the repeated step list keeps VPN polling fast;
-    # the completed run is fetched once in full before profile generation.
-    $json=~s/"readings"\s*:\s*\[[^\]]*\]/"readings":[]/s;
-    $json=~s/,"steps"\s*:\s*\[[^\]]*\]//s;
    }
    return $json;
   }
@@ -7976,11 +8208,56 @@ sub webui_meter_lg_3d_autocal_same_run_running (@) {
  return 0;
 }
 
+sub _webui_meter_lg_3d_autocal_splice_ndjson (@) {
+ my ($json,$state_file)=@_;
+ return $json if(!defined($json) || $json eq "");
+ return $json if($json!~/"readings_ndjson"\s*:\s*true/);
+ my $ndjson_path="$state_file.readings.ndjson";
+ if(!-f $ndjson_path) {
+  # Worker may have just published a full write_state() and unlinked the
+  # sidecar between our initial read and this check: re-read the state file.
+  if(open(my $rf,"<",$state_file)) {
+   local $/;
+   my $fresh=<$rf>;
+   close($rf);
+   return $fresh if(defined($fresh) && $fresh ne "" && $fresh!~/"readings_ndjson"\s*:\s*true/);
+  }
+ }
+ my @lines;
+ if(-f $ndjson_path && open(my $nf,"<",$ndjson_path)) {
+  local $/="\n";
+  while(my $ln=<$nf>) {
+   $ln=~s/[\r\n]+\z//;
+   push @lines,$ln if($ln=~/^\s*\{.*\}\s*$/);
+  }
+  close($nf);
+ }
+ my $joined=join(",",@lines);
+ if(@lines) {
+  require JSON::PP;
+  my $valid=eval { JSON::PP::decode_json("[$joined]"); 1; };
+  if(!$valid) {
+   # Drop any truncated or malformed line (e.g., SIGKILL mid-write).
+   my @good;
+   foreach my $ln (@lines) {
+    push @good,$ln if(eval { my $d=JSON::PP::decode_json($ln); ref($d) eq "HASH"; });
+   }
+   $joined=join(",",@good);
+  }
+ }
+ if($json=~/"readings"\s*:\s*\[\s*\]/) {
+  $json=~s/"readings"\s*:\s*\[\s*\]/"readings":[$joined]/;
+ }
+ $json=~s/,\s*"readings_ndjson"\s*:\s*true\b|"readings_ndjson"\s*:\s*true\s*,?//;
+ return $json;
+}
+
 sub webui_meter_lg_3d_autocal_mark_cancelled (@) {
  return unless(-f $_meter_lg_3d_autocal_file);
  my $json="";
  if(open(my $fh,"<",$_meter_lg_3d_autocal_file)) { local $/; $json=<$fh>; close($fh); }
  return if($json eq "");
+ $json=&_webui_meter_lg_3d_autocal_splice_ndjson($json,$_meter_lg_3d_autocal_file);
  # Force cancelled over running/complete (same race as greyscale: process-
  # died or a finished 3D stage left status=complete with full_workflow).
  if($json=~/"status"\s*:\s*"(?:\\.|[^"\\])*"/) {
@@ -7998,7 +8275,7 @@ sub webui_meter_lg_3d_autocal_mark_cancelled (@) {
  } else {
   $json=~s/\}$/,"message":"3D LUT AutoCal stopped"}/;
  }
- if(open(my $fh,">",$_meter_lg_3d_autocal_file)) { print $fh $json; close($fh); chmod(0666,$_meter_lg_3d_autocal_file); }
+ if(open(my $fh,">",$_meter_lg_3d_autocal_file)) { print $fh $json; close($fh); chmod(0666,$_meter_lg_3d_autocal_file); unlink("$_meter_lg_3d_autocal_file.readings.ndjson"); }
 }
 
 sub webui_meter_lg_3d_autocal_kill (@) {
@@ -8200,6 +8477,7 @@ sub webui_meter_lg_3d_autocal_start (@) {
 	  ? '{"status":"running","autocal3d":true,"autocal_3d":true,"full_autocal_run_id":"'.$_ac3_run_id.'","current_step":0,"total_steps":0,"current_name":"Starting LG 3D LUT AutoCal...","message":"Starting","readings":[]}'
 	  : '{"status":"running","autocal3d":true,"autocal_3d":true,"current_step":0,"total_steps":0,"current_name":"Starting LG 3D LUT AutoCal...","message":"Starting","readings":[]}';
 	 if(open(my $sf,">",$_meter_lg_3d_autocal_file)) { print $sf $init; close($sf); chmod(0666,$_meter_lg_3d_autocal_file); }
+	 unlink("$_meter_lg_3d_autocal_file.readings.ndjson");
 	 my $log_file=&webui_prepare_tmp_worker_log($_meter_lg_3d_autocal_log_file,"meter_lg_3d_autocal");
 	 my $cmd="setsid /usr/bin/perl /usr/bin/meter_lg_3d_autocal.pl '$_meter_lg_3d_autocal_config_file' '$_meter_lg_3d_autocal_file' '$_meter_lg_3d_autocal_stop_file' </dev/null >'$log_file' 2>&1 &";
 	 system($cmd);
@@ -8420,6 +8698,7 @@ sub webui_meter_lg_3d_autocal_status (@) {
   my $json="";
   if(open(my $fh,"<",$_meter_lg_3d_autocal_file)) { local $/; $json=<$fh>; close($fh); }
   if($json ne "") {
+    $json=&_webui_meter_lg_3d_autocal_splice_ndjson($json,$_meter_lg_3d_autocal_file);
     $json=&webui_meter_lg_3d_autocal_recover_unverified_complete($json);
     if($json=~/"status"\s*:\s*"running"/) {
      # Debounce "process died" (see the 1D monitor for rationale): the worker
@@ -8477,7 +8756,7 @@ sub webui_meter_lg_3d_autocal_status (@) {
         $json=~s/"message"\s*:\s*"(?:\\.|[^"\\])*"/"message":"LG 3D LUT AutoCal stopped unexpectedly"/;
        }
       }
-      if(open(my $wf,">",$_meter_lg_3d_autocal_file)) { print $wf $json; close($wf); chmod(0666,$_meter_lg_3d_autocal_file); }
+      if(open(my $wf,">",$_meter_lg_3d_autocal_file)) { print $wf $json; close($wf); chmod(0666,$_meter_lg_3d_autocal_file); unlink("$_meter_lg_3d_autocal_file.readings.ndjson"); }
      } else {
       unlink($_dmf);
      }
@@ -8499,7 +8778,113 @@ sub webui_meter_lg_3d_autocal_stop (@) {
  return '{"status":"ok","message":"LG 3D LUT AutoCal stopped"}';
 }
 
+my $_meter_auto_delay_start_lock :shared = 0;
+my $_meter_auto_delay_started_at :shared = 0;
+
+sub _webui_auto_delay_write_atomic (@) {
+ my ($path,$content)=@_;
+ my $tmp="$path.tmp.$$.".int(rand(100000));
+ if(open(my $fh,">",$tmp)) {
+  my $ok=print $fh $content;
+  $ok=0 if(!close($fh));
+  if($ok) {
+   chmod(0666,$tmp);
+   return 1 if(rename($tmp,$path));
+  }
+  unlink($tmp);
+ }
+ return 0;
+}
+
+sub webui_meter_auto_delay_running (@) {
+ my $alive=`pgrep -f '[p]gen_settle_math\\.py auto-delay' 2>/dev/null`;
+ return ($alive=~/\d/) ? 1 : 0;
+}
+
+sub webui_meter_auto_delay_stop (@) {
+ &_webui_auto_delay_write_atomic($_meter_auto_delay_stop_file, "".time());
+ return '{"status":"ok","message":"Auto-Delay stop requested"}';
+}
+
+sub webui_meter_auto_delay_start (@) {
+ my ($body)=@_;
+ lock($_meter_auto_delay_start_lock);
+ $body="{}" if(!defined($body) || $body!~/^\s*\{/);
+ if(&webui_meter_auto_delay_running() || (time() - $_meter_auto_delay_started_at < 3 && -f $_meter_auto_delay_file)) {
+  return '{"status":"error","message":"Auto-Delay calibration is already running"}';
+ }
+ return '{"status":"error","message":"Stop the active measurement series before running Auto-Delay"}' if(&webui_meter_series_alive());
+ return '{"status":"error","message":"Stop the active LG AutoCal before running Auto-Delay"}' if(&webui_meter_lg_autocal_running() || &webui_meter_lg_3d_autocal_running() || (defined(&webui_meter_lg_dv_profile_running) && &webui_meter_lg_dv_profile_running()));
+ return '{"status":"error","message":"Stop the active CCSS creation before running Auto-Delay"}' if(defined(&_webui_ccss_create_alive) && &_webui_ccss_create_alive());
+ my $cfg=eval { require JSON::PP; JSON::PP::decode_json($body); };
+ $cfg={} if(ref($cfg) ne "HASH");
+ &webui_reload_pgenerator_conf();
+ my $sig_mode=&webui_pattern_signal_mode($body);
+ my $max_luma=&webui_pattern_max_luma($body);
+ my $sig_range=defined($cfg->{"signal_range"}) && $cfg->{"signal_range"} ne "" ? "$cfg->{signal_range}" : ($pgenerator_conf{"rgb_quant_range"} || "1");
+ my $input_max=int($cfg->{"input_max"}||255);
+ $input_max=255 if($input_max != 255 && $input_max != 1023 && $input_max != 4095);
+ my $patch_size=int($cfg->{"patch_size"}||10);
+ $patch_size=10 if($patch_size < 1 || $patch_size > 100);
+ my $worker_cfg={
+  api_host => "127.0.0.1",
+  api_port => int($WEBUI_PORT || 80),
+  stop_file => $_meter_auto_delay_stop_file,
+  signal_mode => $sig_mode,
+  max_luma => int($max_luma || 1000),
+  signal_range => $sig_range,
+  transport_signal_range => (defined($cfg->{"transport_signal_range"}) && $cfg->{"transport_signal_range"} ne "" ? "$cfg->{transport_signal_range}" : $sig_range),
+  input_max => $input_max,
+  patch_size => $patch_size,
+  display_type => ($cfg->{"display_type"} || "lcd"),
+  ccss_override => ($cfg->{"ccss_override"} || ""),
+  refresh_rate => (defined($cfg->{"refresh_rate"}) ? "$cfg->{refresh_rate}" : ""),
+  measurement_meter_port => (defined($cfg->{"measurement_meter_port"}) ? "$cfg->{measurement_meter_port}" : ""),
+  measurement_meter_usb_id => (defined($cfg->{"measurement_meter_usb_id"}) ? "$cfg->{measurement_meter_usb_id}" : ""),
+  observer => ($cfg->{"observer"} || "1931_2"),
+  pattern_provider => (($cfg->{"pattern_provider"}||"") eq "companion" ? "companion" : "local"),
+  allow_simulated => ($cfg->{"allow_simulated"} ? JSON::PP::true : JSON::PP::false),
+ };
+ unlink($_meter_auto_delay_stop_file);
+ require JSON::PP;
+ if(!&_webui_auto_delay_write_atomic($_meter_auto_delay_config_file, JSON::PP::encode_json($worker_cfg))) {
+  return '{"status":"error","message":"Unable to write Auto-Delay configuration"}';
+ }
+ my $init_state='{"status":"running","stage":"starting","progress_pct":0,"message":"Starting Auto-Delay calibration..."}';
+ if(!&_webui_auto_delay_write_atomic($_meter_auto_delay_file, $init_state)) {
+  return '{"status":"error","message":"Unable to write Auto-Delay status"}';
+ }
+ $_meter_auto_delay_started_at=time();
+ my $log_file=&webui_prepare_tmp_worker_log($_meter_auto_delay_log_file,"meter_auto_delay");
+ my $cmd="setsid /usr/bin/python3 /usr/bin/pgen_settle_math.py auto-delay '$_meter_auto_delay_config_file' '$_meter_auto_delay_file' </dev/null >'$log_file' 2>&1 &";
+ system($cmd);
+ return '{"status":"started","message":"Auto-Delay calibration started"}';
+}
+
+sub webui_meter_auto_delay_status (@) {
+ if(-f $_meter_auto_delay_file && open(my $fh,"<",$_meter_auto_delay_file)) {
+  local $/;
+  my $raw=<$fh>;
+  close($fh);
+  if(defined($raw) && $raw ne "") {
+   if($raw=~/"status"\s*:\s*"running"/ && !&webui_meter_auto_delay_running()) {
+    # Honor a 3s startup grace window while setsid execs python3.
+    my $mtime=(stat($_meter_auto_delay_file))[9] || 0;
+    return $raw if((time() - $mtime) < 3 || (time() - $_meter_auto_delay_started_at) < 3);
+    # Re-read once in case worker just wrote complete and exited
+    if(open(my $rf,"<",$_meter_auto_delay_file)) { local $/; my $fresh=<$rf>; close($rf); $raw=$fresh if(defined($fresh) && $fresh ne ""); }
+    if($raw=~/"status"\s*:\s*"running"/) {
+     return '{"status":"error","message":"Auto-Delay calibration stopped unexpectedly"}';
+    }
+   }
+   return $raw;
+  }
+ }
+ return '{"status":"idle"}';
+}
+
 sub webui_meter_stop (@) {
+ &webui_meter_auto_delay_stop() if(&webui_meter_auto_delay_running());
  &webui_pattern_stop_guard_set("meter_stop");
  &webui_meter_lg_3d_autocal_kill(1) if(&webui_meter_lg_3d_autocal_running());
  &webui_meter_lg_autocal_kill(1) if(&webui_meter_lg_autocal_running());
@@ -8522,6 +8907,7 @@ sub webui_meter_stop (@) {
   # manual-read session or a genuinely stale wrapper, so the general cleanup
   # remains available for those paths.
   system("sudo pkill -9 -f 'meter_session.sh' 2>/dev/null");
+  system("sudo pkill -9 -f 'pgen_meter_session.py' 2>/dev/null");
   system("sudo pkill -9 -f 'spotread_wrapper' 2>/dev/null");
   system("sudo pkill -9 -x spotread 2>/dev/null");
   system("sudo pkill -9 -f 'script.*spotread' 2>/dev/null");
@@ -8571,6 +8957,7 @@ sub webui_meter_clear (@) {
 	 unlink("/tmp/meter_read_steps.json");
  my $stamp=time();
  my $json="{\"status\":\"cleared\",\"timestamp\":$stamp,\"readings\":[]}";
+ unlink("${_meter_series_file}.progress","${_meter_series_file}.ndjson");
  if(open(my $fh,">",$_meter_series_file)) { print $fh $json; close($fh); }
  return '{"status":"ok","message":"Chart data cleared"}';
 }
@@ -8724,12 +9111,12 @@ sub webui_meter_settings_save (@) {
  my ($body)=@_;
  # Validate: only allow known keys. New color-science keys are additive.
  my %allowed=map {$_=>1} qw(
-	 display_type ccss_override pattern_provider target_gamut delay delay_user_set delay_explicit pattern_delay patch_size patch_insert disable_aio
+	 display_type ccss_override pattern_provider target_gamut delay delay_user_set delay_explicit adaptive_delay auto_delay_ms auto_delay_min_ms auto_delay_dark_ms auto_delay_ctx pattern_delay patch_size patch_insert disable_aio
 	  patch_insert_patch_enabled patch_insert_patch_every patch_insert_patch_duration patch_insert_patch_level
 	  patch_insert_time_enabled patch_insert_time_frequency patch_insert_time_duration patch_insert_time_level
     stabilization_pattern_enabled stabilization_pattern_stimulus stabilization_pattern_size stabilization_pattern_measurement_only
     refresh_rate ccss_file ccss_create_display_type measurement_meter_port profiling_meter_port custom_series_dirty
-    low_light_enabled low_light_mode low_light_trigger
+    low_light_enabled low_light_mode low_light_trigger low_light_converge oled_black_fast
   grey_two_point_low grey_two_point_high
   grey_ref_mode gray_world rgb_formula de_form color_de_form target_gamma
   target_white_x target_white_y custom_d65_enabled
