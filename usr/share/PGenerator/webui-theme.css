@@ -669,14 +669,19 @@ body.layout-tablet #meterSettingsGrid .field > .meter-inline-value input:not([ty
 #meterSettingsGrid > #meterHdrConfig > .meter-toggle{display:flex;align-items:center;min-height:38px}
 body.layout-tablet #meterSettingsGrid > #meterHdrConfig > .meter-toggle{min-height:44px}
 
-#meterSettingsGrid .meter-target-white-row,#meterSettingsGrid .meter-target-black-row{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-top:4px;width:max-content;max-width:calc(100vw - 70px)}
+/* Use measured goes under the field when the card is too narrow for the row (1024 px at Desktop Zoom 125 %). */
+#meterSettingsGrid .meter-target-white-row,#meterSettingsGrid .meter-target-black-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;width:max-content;max-width:calc(100vw - 70px)}
 #meterSettingsGrid .meter-target-inline-label{font-size:var(--fs-xs);color:var(--text2);flex:0 0 112px;min-width:112px;margin-right:2px;white-space:nowrap}
 #meterSettingsGrid .meter-target-white-row input[type=number],#meterSettingsGrid .meter-target-black-row input[type=number]{width:calc(8ch + 32px);min-width:calc(8ch + 32px);padding-left:8px;padding-right:8px}
-#meterSettingsGrid .meter-target-white-row input[type=number].meter-input-disabled,#meterSettingsGrid .meter-target-black-row input[type=number].meter-input-disabled{opacity:.45;background:var(--bg2,#1b1b26);cursor:not-allowed}
-#meterSettingsGrid .meter-target-measure-btn{padding:3px 8px;line-height:1.15;font-size:var(--fs-2xs);white-space:nowrap}
+/* Switched off by Use measured, the field keeps its outline (a disabled field has none elsewhere), so the unit after it has something to belong to. */
+#meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row) input[type=number]:disabled{border-color:var(--border);cursor:not-allowed}
+/* On or off, the field is as high as Measure beside it. */
+#meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row) input[type=number]{min-height:var(--control-h);box-sizing:border-box}
+/* Measure beside its field: as wide as the field. */
+#meterSettingsGrid .meter-target-measure-btn{padding:3px 8px;line-height:1.15;font-size:var(--fs-2xs);white-space:nowrap;min-width:calc(8ch + 32px);justify-content:center}
 #meterSettingsGrid .meter-target-use-measured{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-size:var(--fs-2xs)}
 #meterSettingsGrid #meterHdrDiffuseWhite.meter-input-disabled{opacity:.45;background:var(--bg2,#1b1b26)!important;cursor:not-allowed}
-#meterSeriesBtnRow .inline-select{width:15rem;max-width:100%}
+#meterSeriesBtnRow .inline-select{width:var(--meter-key-2);max-width:100%}
 /* Chart-toolbar Delta E pickers: one width for both, height from .inline-select. */
 #meterTwoPointDeltaEForm,#meterColorDeltaEForm{width:9.5rem;max-width:100%;box-sizing:border-box}
 /* LG / Resolve field grids: text inputs match the 30px select next to them. */
@@ -854,11 +859,51 @@ body.layout-tablet .btn-seg>.btn{flex:1 1 auto}
 .cec-remote .btn{justify-content:center;gap:8px;min-width:0}
 .cec-remote .cec-remote-wide{grid-column:1/-1}
 .desktop-utility-cec-actions.cec-remote{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:0}
-.meter-series-control-layout{display:flex;flex-direction:column;align-items:stretch;margin-bottom:8px;gap:8px}
+/* Series Measurements: one proximity ladder, each gap larger than the gaps inside it.
+   8 px a label to its control (as .field), 20 px a control to the next label (as the
+   settings grid's rows), 24 px between groups: the rule above, the read actions below. */
+.meter-series-heading{margin:24px 0 8px;padding-top:24px;border-top:1px solid var(--border);font-size:var(--fs-sm);font-weight:500;color:var(--text2)}
+.meter-series-control-layout{display:flex;flex-direction:column;align-items:stretch;margin-bottom:24px;gap:24px}
 .meter-series-selector-panel{display:flex;flex-direction:column;gap:8px;width:100%;min-width:0}
+/* Under the tabs, 20 px down (8 px of the panel and these 12): the tab's own controls.
+   The Series field: label over the select, as every field of the card. */
+#meterSeriesBtnRow>div{padding-top:12px}
+.meter-series-field{min-width:0;max-width:100%}
+.meter-series-field>label{min-height:18px;display:flex;align-items:center}
+.meter-series-pick{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.meter-series-loaded{font-size:var(--fs-xs);color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
 #meterSeriesBtnRow{width:100%;min-width:0}
-#meterSeriesGroupGreyscale,#meterSeriesGroupColor,#meterSeriesGroupAutoCal{min-width:0}
-#meterReadBtnRow{width:100%;justify-content:flex-end;min-width:0}
+#meterSeriesBtnRow>div,.meter-series-field{flex:1 1 100%;min-width:0}
+#meterReadBtnRow{width:100%;min-width:0}
+/* Keys of the Calibration card. Every button with its name inside is one module wide, so the
+   rows of keys share their column lines and none is sized by its label: 168 px, on a phone two
+   modules to the row, one under 360 px. A label longer than a module takes two, and the Series
+   select is two modules. Rows start on the card's left edge with the action they are for;
+   what clears data comes last. */
+:root{--meter-key:168px;--meter-key-2:344px}
+@media(max-width:600px){:root{--meter-key:calc(50% - 4px);--meter-key-2:100%}}
+@media(max-width:359px){:root{--meter-key:100%}}
+#meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow{flex-wrap:wrap;gap:8px;justify-content:flex-start;align-items:stretch}
+#meterExportRow{display:flex}
+:is(#meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow)>.btn,#meterLg3dColorControls{flex:0 0 var(--meter-key);justify-content:center}
+/* The module gives the width, so the label needs no more room at its sides than 8 px: Read Selection (999) still fits. */
+:is(#meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow) .btn{padding-left:8px;padding-right:8px}
+#meterLg3dColorControls>.btn{flex:1 1 auto;justify-content:center}
+#meterReadBtnRow>:is(#meterDvProfileMeasureUploadBtn,#meterManualPromptBtn,.meter-key-wide).btn{flex-basis:var(--meter-key-2)}
+/* The name of a loaded custom lattice: on its own line under the keys, so it moves none of them. */
+#meterCustomSeriesLoaded3dLut{flex:1 1 100%;order:1;min-width:0}
+#meterCard .session-button-wrap>.btn{flex:0 0 var(--meter-key);justify-content:center}
+@media(max-width:600px){
+ /* A session key and its help mark share a cell: two cells to the row, one under 360 px. The cells
+    stand on the module's column lines; the 12 px after the mark keep its tap area off the next key. */
+ #meterCard .session-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px}
+ #meterCard .session-button-wrap{display:flex;padding-right:12px}
+ #meterCard .session-button-wrap>.btn{flex:1 1 0;min-width:0}
+}
+@media(max-width:359px){#meterCard .session-actions{grid-template-columns:minmax(0,1fr)}}
+/* No read action shown (each child still carries its display:none): the row leaves the
+   column, so the group below is one 24 px gap away, not two. */
+#meterReadBtnRow:not(:has(> :not([style*="display:none"]):not([style*="display: none"]))){display:none}
 .btn{padding:8px 16px;border:none;border-radius:var(--r-sm);font-size:var(--fs-sm);cursor:pointer;
 font-weight:600;transition:background-color .15s ease-out,color .15s ease-out,box-shadow .15s ease-out,filter .15s ease-out,opacity .15s ease-out,transform .1s var(--ease-out);display:flex;align-items:center;gap:4px;white-space:nowrap;flex-shrink:0}
 .btn-sm{padding:4px 12px;font-size:var(--fs-xs);border-radius:var(--r-sm);min-height:var(--btn-h-sm)}

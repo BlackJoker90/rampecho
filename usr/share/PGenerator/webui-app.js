@@ -21456,6 +21456,8 @@ function meterUpdateReadButtons(){
   const showSelection=selectionCount>1&&showSeries&&!continuousUiActive&&!hideSeriesControlsForAutoCal&&!toneMapSeriesActive;
   readSelectionBtn.style.display=showSelection?'':'none';
   readSelectionBtn.innerHTML='&#9654; Read Selection ('+selectionCount+')';
+  // Four digits do not fit one key module.
+  readSelectionBtn.classList.toggle('meter-key-wide',selectionCount>999);
   readSelectionBtn.disabled=!showSelection||!meterDetected||settingsDirty||busy;
   readSelectionBtn.title=!meterDetected?noMeterTitle
    :window._configApplyPending?'Applying settings…'
@@ -22359,6 +22361,36 @@ function meter3dLutChartsBlocked(){
  return meterShouldSuppressMeterCharts();
 }
 
+// Leaving Tone Map / 3D LUT empty shell: restore charts if another series is live.
+// The empty 3D LUT tab hides them with or without a meter, and the export row and
+// the patch strip with them, so leaving it brings all three back either way;
+// the export row only with readings to export (Clear Chart Data hides it).
+function meterRestoreSeriesViewsAfterTab(previousTab){
+ try{
+  const leftLut=previousTab==='3dlut';
+  if(meterSeriesTab!=='3dlut'&&meterActiveSeriesType&&(meterDetected||leftLut)){
+   if(leftLut){
+    const exportRow=document.getElementById('meterExportRow');
+    if(exportRow&&meterReadings&&meterReadings.length) exportRow.style.display='';
+    if(meterSeriesSteps&&meterSeriesSteps.length) meterSetThumbsVisible(meterSeriesUiCaps(meterSeriesSteps.length).thumbs);
+   }
+   if(typeof meterSetMeterChartsVisible==='function') meterSetMeterChartsVisible(true);
+   else{
+    const charts=document.getElementById('meterCharts');
+    if(charts) charts.style.display='';
+   }
+   const grey=document.getElementById('chartsGreyscaleWrap');
+   const color=document.getElementById('chartsColorWrap');
+   if(meterActiveSeriesType==='greyscale'){
+    if(grey) grey.style.display='';
+    if(color) color.style.display='none';
+   } else if(meterActiveSeriesType==='colors'||meterActiveSeriesType==='saturations'){
+    if(grey) grey.style.display='none';
+    if(color) color.style.display='';
+   }
+  }
+ }catch(e){}
+}
 function meterSetSeriesTab(tab,skipAutoSelect){
  const previousTab=meterNormalizeSeriesTab(meterSeriesTab);
  meterSeriesTab=meterNormalizeSeriesTab(tab);
@@ -22377,9 +22409,15 @@ function meterSetSeriesTab(tab,skipAutoSelect){
   if(skipAutoSelect) return;
   return;
  }
- if(skipAutoSelect) return;
+ // The ways out below that return early leave the 3D LUT tab as well.
+ const leftLut=previousTab==='3dlut';
+ if(skipAutoSelect){
+  if(leftLut) meterRestoreSeriesViewsAfterTab(previousTab);
+  return;
+ }
  if(meterSeriesTab==='autocal'){
   meterSelectAutoCalGreyscale();
+  if(leftLut) meterRestoreSeriesViewsAfterTab(previousTab);
   return;
  }
  // An imported CHC session owns a linked grayscale/ColorChecker/Sat Sweep
@@ -22395,6 +22433,7 @@ function meterSetSeriesTab(tab,skipAutoSelect){
   };
   if(typeof window.requestAnimationFrame==='function') window.requestAnimationFrame(()=>setTimeout(selectImportedDefault,0));
   else setTimeout(selectImportedDefault,0);
+  if(leftLut) meterRestoreSeriesViewsAfterTab(previousTab);
   return;
  }
  if(previousTab===meterSeriesTab&&meterActiveSeriesType
@@ -22402,6 +22441,7 @@ function meterSetSeriesTab(tab,skipAutoSelect){
   &&!meterActiveSeriesIsIccWorkflow()) return;
  if(meterSeriesTab==='color'){
   meterSelectBuiltinColorChecker();
+  if(leftLut) meterRestoreSeriesViewsAfterTab(previousTab);
   return;
  }
  // preserveTab: this IS meterSetSeriesTab, and the tab UI is already in sync.
@@ -22413,25 +22453,7 @@ function meterSetSeriesTab(tab,skipAutoSelect){
   const match=defaultBtn?String(defaultBtn.dataset.series||'').match(/^([^-]+)-(\d+)$/):null;
   if(match) meterSelectSeries(match[1],parseInt(match[2],10),{quiet:true});
  }
- // Leaving Tone Map / 3D LUT empty shell: restore charts if another series is live.
- try{
-  if(meterSeriesTab!=='3dlut'&&meterActiveSeriesType&&meterDetected){
-   if(typeof meterSetMeterChartsVisible==='function') meterSetMeterChartsVisible(true);
-   else{
-    const charts=document.getElementById('meterCharts');
-    if(charts) charts.style.display='';
-   }
-   const grey=document.getElementById('chartsGreyscaleWrap');
-   const color=document.getElementById('chartsColorWrap');
-   if(meterActiveSeriesType==='greyscale'){
-    if(grey) grey.style.display='';
-    if(color) color.style.display='none';
-   } else if(meterActiveSeriesType==='colors'||meterActiveSeriesType==='saturations'){
-    if(grey) grey.style.display='none';
-    if(color) color.style.display='';
-   }
-  }
- }catch(e){}
+ meterRestoreSeriesViewsAfterTab(previousTab);
 }
 
 function meterSelectAutoCalGreyscale(){
