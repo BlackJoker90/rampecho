@@ -4750,6 +4750,14 @@ sub webui_meter_read (@) {
   }
  }
  $display_type=&webui_meter_projector_display_type($display_type_key,$display_type,$ccss_file,$measurement_meter_usb_id,$measurement_meter_port);
+ # Simulated Meter (port 99): meter_session.sh / pgen_meter_session.py clear
+ # CCSS, refresh override and USB ID before writing CONFIG_FILE. Clear them
+ # here too so $want_config matches the session config instead of timing out.
+ if($measurement_meter_port eq "99") {
+  $ccss_file="";
+  $refresh_rate="";
+  $measurement_meter_usb_id="";
+ }
  my $require_device_ready=0;
  $require_device_ready=1 if($body=~/"require_device_ready"\s*:\s*true/i);
  $require_device_ready=1 if(!$require_device_ready && &webui_meter_port_is_spectro($measurement_meter_port));
