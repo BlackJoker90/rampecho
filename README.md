@@ -607,7 +607,7 @@ Served on **port 80** at `http://rampecho.local`. It has a **Desktop** layout wi
 - Calman G1 plates (favourites Basic Alignment, Warm-Up, Granger Rainbow, plus all others; Basic Alignment doubles as an overscan check: numbered rings 1 to 5 % in from each edge, so the outermost ring still visible shows how much the display crops)
 - The test images Range Check (sub-black codes show whether the display decodes the signal as Limited or Full, next to the range on the cable; an EDID check from the display's EDID and the Pi's AVI infoframe says whether the display on Auto should match), White Clipping and Black Clipping
 - In HDR10 **HDR Steps** (PQ bars up to the applied Max Luma: the last bar you can tell from its neighbour is where the display clips) and the **HDR Metadata Cycle** (the mastering peak and MaxCLL on the cable change every 6 s under an unchanged picture: a display that follows the metadata changes its tone mapping with each step; it ends by itself after 30 minutes)
-- Your own uploaded images and videos (browser-prepared renderer previews or the 8-bit SDR Pi video player; see limits below)
+- Your own uploaded images and videos — single files, multi-file and folder bulk uploads, drag and drop, or `.zip` archives, with a once-per-batch choice between direct Pi video player playback (8-bit SDR; see limits below) and browser-prepared renderer previews, plus a file manager with filter, search, quick playback, bulk delete and SCP/SFTP directory support (`/var/lib/PGenerator/video`, `/var/lib/PGenerator/images`)
 - **Playlists** you step through with the TV remote; "Show menu on TV" opens the on-screen pattern menu
 
 **Calibration**
@@ -944,6 +944,9 @@ All endpoints are on port 80 and return JSON.
 - **GET** `/api/cec/status`: HDMI-CEC TV power status
 - **GET** `/api/cec/{cmd}`: Send a CEC command (`wake`, `on`, `off`, `as`)
 - **POST** `/api/pattern`: Display a test pattern (refused with the reason while signal settings are refused). `hdr_steps` and `hdr_metadata_cycle` are drawn for the signal on the cable and only in HDR10; `hdr_steps` needs a Max Luma from 1 to 10000; the cycle is refused while calibration software that sets the signal is connected and ends when such software connects (its timer posts the steps to `/api/hdr-cycle/step`, loopback only). `uploaded_diag_video` with `"match_frame_rate":true` plays the clip at its own frame rate and names the mode in `video_mode`
+- **GET** `/api/diagnostic/videos` · `/api/diagnostic/images`: List custom diagnostic clips or images (`files`, per-item `items` metadata including size, sequence frames and Pi-player filename compatibility, `dir` and `disk_free_bytes`)
+- **POST** `/api/diagnostic/upload-chunk` · `/api/diagnostic/upload-abort`: Stream binary chunks for custom diagnostic videos, images (`kind=auto|video|image`) or `.zip` archives (`kind=zip`) with conflict policies (`overwrite`, `skip`, `rename`) and disk-space checks; `upload-abort` cleans up cancelled partial uploads
+- **POST** `/api/diagnostic/delete` · `/api/diagnostic/delete-bulk`: Delete one or multiple custom diagnostic clips and images (and any cached renderer preview frames)
 - **POST** `/api/resolve/connect` · `/disconnect`: Resolve client mode
 - **GET** `/api/resolve/status`: Resolve connection status
 - **GET** `/api/update/check`: Check this fork's releases for an OTA package

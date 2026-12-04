@@ -3516,6 +3516,16 @@ sub webui_handle_request (@) {
      my $len=length($result);
      print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
     }
+    elsif($path eq "/api/diagnostic/upload-chunk" && $method eq "POST") {
+     my $result=&webui_diag_asset_upload_chunk($request_query,$body);
+     my $len=length($result);
+     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
+    }
+    elsif($path eq "/api/diagnostic/upload-abort" && $method eq "POST") {
+     my $result=&webui_diag_asset_upload_abort($body);
+     my $len=length($result);
+     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
+    }
      elsif($path eq "/api/diagnostic/video-sequence" && $method eq "POST") {
       my $result=&webui_diag_video_sequence_upload($body);
       my $len=length($result);
@@ -3523,6 +3533,11 @@ sub webui_handle_request (@) {
      }
      elsif($path eq "/api/diagnostic/delete" && $method eq "POST") {
       my $result=&webui_diag_asset_delete($body);
+      my $len=length($result);
+      print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
+     }
+     elsif($path eq "/api/diagnostic/delete-bulk" && $method eq "POST") {
+      my $result=&webui_diag_asset_delete_bulk($body);
       my $len=length($result);
       print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$result";
      }
@@ -9587,8 +9602,16 @@ sub webui_system_backup_import_chunk (@) {
  return '{"status":"error","message":"System backup import failed"}';
 }
 
-my $_diag_video_sequence_root="$video_dir/.diagseq";
+our $WEBUI_DIAG_ZIP_HELPER="/usr/bin/pgen_diag_zip_import.py";
+our $WEBUI_DIAG_MIN_FREE_BYTES=64*1024*1024;
+our $WEBUI_DIAG_STALE_PART_AGE=6*3600;
+our $WEBUI_DIAG_MAX_ZIP_BYTES=512*1024*1024;
+our $WEBUI_DIAG_MAX_BULK_DELETE=500;
 my $_DIAG_VIDEO_SEQUENCE_MAX_FRAMES=24;
+
+sub _webui_diag_video_sequence_root (@) {
+ return ($video_dir // "")."/.diagseq";
+}
 
 sub _webui_diag_asset_sequence_key (@) {
  my $name=lc("".shift);
@@ -9603,7 +9626,7 @@ sub _webui_diag_asset_video_sequence_dir (@) {
  my $fname=shift;
  my $safe_name=&_webui_diag_asset_safe_filename($fname,"video");
  return "" if($safe_name eq "");
- return "$_diag_video_sequence_root/".&_webui_diag_asset_sequence_key($safe_name);
+ return &_webui_diag_video_sequence_root()."/".&_webui_diag_asset_sequence_key($safe_name);
 }
 
 sub _webui_diag_asset_sequence_frame_count (@) {
@@ -9623,7 +9646,8 @@ sub _webui_diag_asset_sequence_frame_count (@) {
 
 sub _webui_diag_asset_reset_dir (@) {
  my $dir="".shift;
- return 0 if($dir eq "" || $dir !~ /^\Q$_diag_video_sequence_root\E(?:\/|$)/);
+ my $seq_root=&_webui_diag_video_sequence_root();
+ return 0 if($dir eq "" || $dir !~ /^\Q$seq_root\E(?:\/|$)/);
  system("/bin/rm","-rf",$dir);
  return !-e $dir ? 1 : 0;
 }
@@ -9636,15 +9660,16 @@ sub _webui_diag_asset_write_base64_file (@) {
  my $dir=$path;
  $dir=~s{/[^/]+$}{};
  if($dir ne "" && !-d $dir) {
-  system("/bin/mkdir","-p",$dir);
+  require File::Path;
+  eval { File::Path::make_path($dir); };
  }
  return 0 if($dir ne "" && !-d $dir);
  my $tmp="$path.tmp";
  if(open(my $fh,">",$tmp)) {
   binmode($fh);
-  print $fh $raw;
-  close($fh);
-  return 1 if(rename($tmp,$path));
+  my $ok=(print $fh $raw) ? 1 : 0;
+  $ok=0 if(!close($fh));
+  return 1 if($ok && rename($tmp,$path));
   unlink($tmp) if(-f $tmp);
  }
  return 0;
@@ -9666,6 +9691,19 @@ sub _webui_diag_asset_extension_allowed (@) {
  return 0;
 }
 
+sub _webui_diag_asset_detect_kind (@) {
+ my ($name)=@_;
+ return "" if(!defined($name) || $name eq "");
+ $name=~s{\\}{/}g;
+ $name=~s{^.*/}{};
+ my $ext="";
+ $ext=lc($1) if($name =~ /(\.[^.]{1,10})\z/);
+ return "" if($ext eq "");
+ return "video" if(&_webui_diag_asset_extension_allowed("video",$ext));
+ return "image" if(&_webui_diag_asset_extension_allowed("image",$ext));
+ return "";
+}
+
 sub _webui_diag_asset_safe_filename (@) {
  my ($name,$kind)=@_;
  my ($resolved_kind,undef,$default_base)=&_webui_diag_asset_kind_info($kind);
@@ -9681,40 +9719,247 @@ sub _webui_diag_asset_safe_filename (@) {
  my $base=$name;
  $base=~s/\.[^.]+$//;
  $base=~s/[^a-zA-Z0-9._\- ]//g;
+ $base=~s/^\.+//;
+ $base=~s/\.+$//;
  $base=~s/\s+/_/g;
+ $base=~s/\.{2,}/_/g;
  $base=~s/_+/_/g;
+ $base=~s/^\.+//;
+ $base=~s/\.+$//;
  $base=substr($base,0,80) if(length($base) > 80);
+ $base=~s/\.+$//;
  $base=$default_base if($base eq "");
  return $base.$ext;
+}
+
+sub _webui_diag_asset_pick_unique_name (@) {
+ my ($dir,$safe_name)=@_;
+ return $safe_name if(!-e "$dir/$safe_name");
+ my ($base,$ext)=($safe_name,"");
+ if($safe_name =~ /^(.*)(\.[^.]+)\z/) {
+  ($base,$ext)=($1,$2);
+ }
+ for(my $i=2; $i <= 999; $i++) {
+  my $suffix="_$i";
+  my $max_base=80 - length($suffix);
+  $max_base=1 if($max_base < 1);
+  my $cand=substr($base,0,$max_base).$suffix.$ext;
+  return $cand if(!-e "$dir/$cand");
+ }
+ return "";
+}
+
+sub _webui_diag_path_stays_inside (@) {
+ my ($dir,$path)=@_;
+ return 0 if(!defined($dir) || !defined($path) || !-f $path);
+ return 1 if(!-l $path);
+ require Cwd;
+ my $real_dir=Cwd::realpath($dir);
+ my $real_path=Cwd::realpath($path);
+ return 0 if(!defined($real_dir) || !defined($real_path));
+ $real_dir=~s{/+\z}{};
+ return (index($real_path,$real_dir."/") == 0) ? 1 : 0;
 }
 
 sub _webui_diag_asset_resolve_path (@) {
  my ($kind,$fname)=@_;
  my ($resolved_kind,$dir)=&_webui_diag_asset_kind_info($kind);
- return ("","") if($resolved_kind eq "" || $dir eq "");
- my $safe_name=&_webui_diag_asset_safe_filename($fname,$resolved_kind);
- return ("","") if($safe_name eq "");
- my $path="$dir/$safe_name";
- return ("","") if(!-f $path);
- return ($safe_name,$path);
+ return ("","") if($resolved_kind eq "" || $dir eq "" || !defined($fname) || $fname eq "");
+ my $raw=$fname;
+ utf8::encode($raw) if(utf8::is_utf8($raw));
+ # Exact plain basename match only (no sanitized fallback, so deleting or
+ # selecting a missing/traversal name can never hit an unrelated existing file).
+ return ("","") if(length($raw) > 240 || $raw =~ m{[/\\\x00-\x1f\x7f]} || $raw =~ /^\./ || $raw eq "..");
+ my $ext=($raw =~ /(\.[^.]+)\z/) ? $1 : "";
+ return ("","") if(!&_webui_diag_asset_extension_allowed($resolved_kind,$ext));
+ my $direct="$dir/$raw";
+ return ($raw,$direct) if(&_webui_diag_path_stays_inside($dir,$direct));
+ return ("","");
+}
+
+sub _webui_diag_extract_filename (@) {
+ my ($body)=@_;
+ return "" if(!defined($body) || $body eq "");
+ require JSON::PP;
+ my $obj=eval { JSON::PP::decode_json($body); };
+ if(ref($obj) eq "HASH" && defined($obj->{filename}) && !ref($obj->{filename})) {
+  my $f="".$obj->{filename};
+  return (length($f) <= 240) ? $f : "";
+ }
+ return $1 if($body =~ /"filename"\s*:\s*"([^"\\]{1,240})"/);
+ return "";
+}
+
+sub _webui_diag_disk_free_bytes (@) {
+ my ($dir)=@_;
+ return -1 if(!defined($dir) || $dir eq "");
+ my $probe=$dir;
+ while($probe ne "" && !-d $probe) {
+  last if($probe eq "/");
+  $probe=~s{/[^/]+\z}{};
+  $probe="/" if($probe eq "");
+ }
+ return -1 if($probe eq "" || !-d $probe);
+ my $out="";
+ if(open(my $pipe,"-|","df","-Pk",$probe)) {
+  local $/;
+  $out=<$pipe>;
+  close($pipe);
+ }
+ return -1 if(!defined($out) || $out eq "");
+ my @lines=grep { /\S/ } split(/\r?\n/,$out);
+ return -1 if(@lines < 2);
+ my @cols=split(/\s+/,$lines[-1]);
+ return -1 if(@cols < 4 || $cols[3] !~ /^\d+\z/);
+ return int($cols[3]) * 1024;
+}
+
+sub _webui_diag_cleanup_stale_parts (@) {
+ my ($dir)=@_;
+ return if(!defined($dir) || $dir eq "" || !-d $dir);
+ my $now=time();
+ if(opendir(my $dh,$dir)) {
+  while(my $f=readdir($dh)) {
+   next if($f !~ /^\.WEBUI_DIAG_(?:video|image|zip)_[A-Za-z0-9_-]{1,80}\.part\z/);
+   my $p="$dir/$f";
+   next if(!-f $p || -l $p);
+   my $mtime=(stat($p))[9] || 0;
+   unlink($p) if($mtime > 0 && ($now - $mtime) > $WEBUI_DIAG_STALE_PART_AGE);
+  }
+  closedir($dh);
+ }
+}
+
+sub _webui_diag_parse_query (@) {
+ my ($q)=@_;
+ my %p;
+ return \%p if(!defined($q) || $q eq "");
+ for my $pair (split(/&/,$q)) {
+  next if($pair eq "");
+  my ($k,$v)=split(/=/,$pair,2);
+  $k="" if(!defined($k));
+  $v="" if(!defined($v));
+  $k=~tr/+/ /;
+  $k=~s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+  $v=~tr/+/ /;
+  $v=~s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+  $p{$k}=$v if($k ne "");
+ }
+ return \%p;
+}
+
+sub _webui_diag_ensure_dir (@) {
+ my ($dir)=@_;
+ return 0 if(!defined($dir) || $dir eq "");
+ return 1 if(-d $dir);
+ require File::Path;
+ eval { File::Path::make_path($dir); };
+ return (-d $dir) ? 1 : 0;
+}
+
+sub _webui_diag_python3_bin (@) {
+ return "/usr/bin/python3" if(-x "/usr/bin/python3");
+ my $p=`command -v python3 2>/dev/null`;
+ chomp($p) if(defined($p));
+ return ($p && -x $p) ? $p : "";
+}
+
+sub _webui_diag_run_zip_import (@) {
+ my ($zip_path,$target_kind,$conflict)=@_;
+ my $helper=$WEBUI_DIAG_ZIP_HELPER;
+ return '{"status":"error","message":"ZIP import helper is unavailable"}' if(!defined($helper) || $helper eq "" || !-f $helper);
+ my $py=&_webui_diag_python3_bin();
+ return '{"status":"error","message":"Python 3 is unavailable for ZIP import"}' if($py eq "");
+ &_webui_diag_ensure_dir($video_dir);
+ &_webui_diag_ensure_dir($pattern_images);
+ my @cmd=(
+  $py,$helper,
+  "--zip",$zip_path,
+  "--video-dir",$video_dir,
+  "--image-dir",$pattern_images,
+  "--target-kind",$target_kind,
+  "--conflict",$conflict,
+  "--min-free-bytes",int($WEBUI_DIAG_MIN_FREE_BYTES),
+ );
+ my $output="";
+ my $ok=0;
+ my $pid=open(my $pipe,"-|");
+ if(defined($pid)) {
+  if($pid == 0) {
+   open(STDERR,">&STDOUT");
+   exec(@cmd);
+   exit 127;
+  }
+  local $/;
+  $output=<$pipe>;
+  close($pipe);
+  $ok=($? == 0) ? 1 : 0;
+ }
+ $output="" if(!defined($output));
+ $output=~s/^\s+|\s+$//g;
+ if($output =~ /(\{.*\})\z/s) {
+  my $json_part=$1;
+  require JSON::PP;
+  my $decoded=eval { JSON::PP::decode_json($json_part); };
+  return $json_part if(ref($decoded) eq "HASH" && defined($decoded->{status}));
+ }
+ return '{"status":"error","message":"ZIP import failed"}';
 }
 
 sub webui_diag_asset_list (@) {
  my ($kind)=@_;
+ require JSON::PP;
+ my $enc=JSON::PP->new->utf8(1)->canonical(1);
  my ($resolved_kind,$dir)=&_webui_diag_asset_kind_info($kind);
- return '{"files":[]}' if($resolved_kind eq "" || $dir eq "" || !-d $dir);
- my @out;
+ if($resolved_kind eq "" || $dir eq "") {
+  return '{"files":[],"items":[]}';
+ }
+ my $free=&_webui_diag_disk_free_bytes($dir);
+ if(!-d $dir) {
+  return $enc->encode({
+   files => [],
+   items => [],
+   dir => $dir,
+   disk_free_bytes => ($free >= 0 ? $free + 0 : undef),
+  });
+ }
+ my @raw_files;
  if(opendir(my $dh,$dir)) {
   while(my $f=readdir($dh)) {
    next if($f =~ /^\./);
-   next if(!-f "$dir/$f");
+   next if(!&_webui_diag_path_stays_inside($dir,"$dir/$f"));
    next if(!_webui_diag_asset_extension_allowed($resolved_kind,($f =~ /(\.[^.]+)$/ ? $1 : "")));
-   push @out, '"'.&_webui_json_escape($f).'"';
+   push @raw_files, $f;
   }
   closedir($dh);
  }
- @out=sort { lc($a) cmp lc($b) } @out;
- return '{"files":['.join(',',@out).']}';
+ @raw_files=sort { lc($a) cmp lc($b) || $a cmp $b } @raw_files;
+ my (@files_out,@items);
+ for my $f (@raw_files) {
+  my @st=stat("$dir/$f");
+  my $disp=$f;
+  utf8::decode($disp);
+  push @files_out, $disp;
+  my $entry={
+   filename => $disp,
+   size => defined($st[7]) ? int($st[7]) : 0,
+   mtime => defined($st[9]) ? int($st[9]) : 0,
+  };
+  if($resolved_kind eq "video") {
+   my $seq_dir=&_webui_diag_asset_video_sequence_dir($f);
+   my $frames=($seq_dir ne "") ? &_webui_diag_asset_sequence_frame_count($seq_dir) : 0;
+   $entry->{has_sequence}=($frames > 0) ? JSON::PP::true : JSON::PP::false;
+   $entry->{seq_frames}=int($frames);
+   $entry->{playable_pi}=($f =~ /^[A-Za-z0-9 _.\-()]+\z/ && $f !~ /\.\./) ? JSON::PP::true : JSON::PP::false;
+  }
+  push @items, $entry;
+ }
+ return $enc->encode({
+  files => \@files_out,
+  items => \@items,
+  dir => $dir,
+  disk_free_bytes => ($free >= 0 ? $free + 0 : undef),
+ });
 }
 
 sub webui_diag_asset_upload (@) {
@@ -9743,29 +9988,39 @@ sub webui_diag_asset_upload (@) {
  my $safe_name=&_webui_diag_asset_safe_filename($orig_filename,$resolved_kind);
  return '{"status":"error","message":"Unsupported file type"}' if($safe_name eq "");
 
- if(!-d $dir) {
-  system("mkdir -p '$dir' >/dev/null 2>&1");
+ return '{"status":"error","message":"Diagnostic storage unavailable"}' if(!&_webui_diag_ensure_dir($dir));
+ if($offset == 0) {
+  &_webui_diag_cleanup_stale_parts($dir);
+  my $free=&_webui_diag_disk_free_bytes($dir);
+  return '{"status":"error","message":"Not enough free disk space on the Pi"}' if($free >= 0 && ($free - $total_size) < $WEBUI_DIAG_MIN_FREE_BYTES);
  }
- return '{"status":"error","message":"Diagnostic storage unavailable"}' if(!-d $dir);
  my $tmp_path="$dir/.WEBUI_DIAG_".$resolved_kind."_".$upload_id.".part";
  unlink($tmp_path) if($offset == 0 && -f $tmp_path);
  my $current_size=(-f $tmp_path) ? (-s $tmp_path) : 0;
  return '{"status":"error","message":"Upload offset mismatch"}' if($current_size != $offset);
  $content_b64 =~ s/.*;base64,//;
- &upload_file($safe_name,$tmp_path,$content_b64);
+ if(!&upload_file($safe_name,$tmp_path,$content_b64)) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Upload write failed"}';
+ }
  my $written=(-f $tmp_path) ? (-s $tmp_path) : 0;
  return '{"status":"error","message":"Upload failed"}' if($written <= 0);
- return '{"status":"error","message":"Uploaded data exceeds size limit"}' if($written > $max_size);
+ if($written > $max_size || $written > $total_size) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Uploaded data exceeds size limit"}';
+ }
 
  if(!$is_final) {
   return '{"status":"ok","received":'.$written.',"filename":"'.&_webui_json_escape($safe_name).'"}';
  }
 
- return '{"status":"error","message":"Upload incomplete"}' if($written != $total_size);
+ if($written != $total_size) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Upload incomplete"}';
+ }
  my $dest_path="$dir/$safe_name";
- unlink($dest_path) if(-f $dest_path);
  if(!rename($tmp_path,$dest_path)) {
-  unlink($tmp_path);
+  unlink($tmp_path) if(-f $tmp_path);
   return '{"status":"error","message":"Failed to save upload"}';
  }
  if($resolved_kind eq "video") {
@@ -9774,6 +10029,188 @@ sub webui_diag_asset_upload (@) {
  }
  &log("WebUI: custom diagnostic $resolved_kind uploaded: $safe_name");
  return '{"status":"ok","filename":"'.&_webui_json_escape($safe_name).'","message":"Uploaded '.($resolved_kind eq "video" ? 'diagnostic video' : 'diagnostic image').'"}';
+}
+
+sub webui_diag_asset_upload_chunk (@) {
+ my ($query,$body)=@_;
+ require JSON::PP;
+ my $enc=JSON::PP->new->utf8(1)->canonical(1);
+ my $p=&_webui_diag_parse_query($query);
+ my $req_kind=lc($p->{kind} // "");
+ my $target_kind=lc($p->{target_kind} // "auto");
+ $target_kind="auto" if($target_kind !~ /^(?:auto|video|image)\z/);
+ my $upload_id=$p->{upload_id} // "";
+ my $orig_filename=$p->{filename} // "";
+ my $offset_raw=$p->{offset} // "";
+ my $total_raw=$p->{total_size} // "";
+ my $is_final=(lc($p->{is_final} // "") =~ /^(?:1|true)\z/) ? 1 : 0;
+ my $conflict=lc($p->{conflict} // "overwrite");
+ $conflict="overwrite" if($conflict !~ /^(?:overwrite|skip|rename)\z/);
+
+ return '{"status":"error","message":"Upload metadata required"}'
+  if($upload_id !~ /^[A-Za-z0-9_-]{1,80}\z/
+     || $orig_filename eq "" || length($orig_filename) > 240
+     || $offset_raw !~ /^\d+\z/ || $total_raw !~ /^\d+\z/);
+ my $offset=int($offset_raw);
+ my $total_size=int($total_raw);
+ return '{"status":"error","message":"Upload metadata required"}' if($total_size <= 0);
+
+ my $resolved_kind="";
+ my $dir="";
+ my $max_size=0;
+ my $safe_name="";
+ if($req_kind eq "zip") {
+  return '{"status":"error","message":"Select a .zip archive"}' if($orig_filename !~ /\.zip\z/i);
+  $resolved_kind="zip";
+  $dir=$video_dir;
+  $max_size=$WEBUI_DIAG_MAX_ZIP_BYTES;
+  $safe_name="archive.zip";
+ } else {
+  if($req_kind eq "auto") {
+   $resolved_kind=&_webui_diag_asset_detect_kind($orig_filename);
+   return '{"status":"error","message":"Unsupported file type"}' if($resolved_kind eq "");
+  } else {
+   my $detected=&_webui_diag_asset_detect_kind($orig_filename);
+   return '{"status":"error","message":"Unsupported file type"}' if($detected ne $req_kind);
+   $resolved_kind=$req_kind;
+  }
+  ($resolved_kind,$dir,undef,$max_size)=&_webui_diag_asset_kind_info($resolved_kind);
+  return '{"status":"error","message":"Invalid asset type"}' if($resolved_kind eq "" || $dir eq "");
+  $safe_name=&_webui_diag_asset_safe_filename($orig_filename,$resolved_kind);
+  return '{"status":"error","message":"Unsupported file type"}' if($safe_name eq "");
+ }
+
+ return '{"status":"error","message":"File exceeds size limit"}' if($total_size > $max_size);
+ return '{"status":"error","message":"Diagnostic storage unavailable"}' if(!&_webui_diag_ensure_dir($dir));
+
+ my $tmp_path="$dir/.WEBUI_DIAG_".$resolved_kind."_".$upload_id.".part";
+ if($offset == 0) {
+  &_webui_diag_cleanup_stale_parts($dir);
+  if($resolved_kind ne "zip" && $conflict eq "skip" && -e "$dir/$safe_name") {
+   unlink($tmp_path) if(-f $tmp_path);
+   return $enc->encode({
+    status => "ok",
+    skipped => JSON::PP::true,
+    kind => $resolved_kind,
+    filename => $safe_name,
+    message => "Already exists, skipped",
+   });
+  }
+  my $free=&_webui_diag_disk_free_bytes($dir);
+  return '{"status":"error","message":"Not enough free disk space on the Pi"}'
+   if($free >= 0 && ($free - $total_size) < $WEBUI_DIAG_MIN_FREE_BYTES);
+  unlink($tmp_path) if(-f $tmp_path);
+ }
+
+ my $current_size=(-f $tmp_path) ? (-s $tmp_path) : 0;
+ return '{"status":"error","message":"Upload offset mismatch"}' if($current_size != $offset);
+ return '{"status":"error","message":"Upload chunk is empty"}' if(!defined($body) || length($body) <= 0);
+ if($offset + length($body) > $total_size || $offset + length($body) > $max_size) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Uploaded data exceeds declared size"}';
+ }
+
+ if(open(my $fh,">>:raw",$tmp_path)) {
+  my $ok=(print $fh $body) ? 1 : 0;
+  $ok=0 if(!close($fh));
+  if(!$ok) {
+   unlink($tmp_path) if(-f $tmp_path);
+   return '{"status":"error","message":"Could not write upload chunk"}';
+  }
+ } else {
+  return '{"status":"error","message":"Could not open upload storage"}';
+ }
+
+ my $written=(-f $tmp_path) ? (-s $tmp_path) : 0;
+ if($written <= 0) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Upload failed"}';
+ }
+
+ if(!$is_final) {
+  return $enc->encode({
+   status => "ok",
+   received => int($written),
+   kind => $resolved_kind,
+   filename => $safe_name,
+  });
+ }
+
+ if($written != $total_size) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Upload incomplete"}';
+ }
+
+ if($resolved_kind eq "zip") {
+  my $result=&_webui_diag_run_zip_import($tmp_path,$target_kind,$conflict);
+  unlink($tmp_path) if(-f $tmp_path);
+  &log("WebUI: diagnostic ZIP import finished ($orig_filename)");
+  return $result;
+ }
+
+ my $final_name=$safe_name;
+ if(-e "$dir/$final_name") {
+  if($conflict eq "skip") {
+   unlink($tmp_path) if(-f $tmp_path);
+   return $enc->encode({
+    status => "ok",
+    skipped => JSON::PP::true,
+    kind => $resolved_kind,
+    filename => $final_name,
+    message => "Already exists, skipped",
+   });
+  } elsif($conflict eq "rename") {
+   $final_name=&_webui_diag_asset_pick_unique_name($dir,$safe_name);
+   if($final_name eq "") {
+    unlink($tmp_path) if(-f $tmp_path);
+    return '{"status":"error","message":"Could not assign unique filename"}';
+   }
+  }
+ }
+
+ my $dest_path="$dir/$final_name";
+ if(!rename($tmp_path,$dest_path)) {
+  unlink($tmp_path) if(-f $tmp_path);
+  return '{"status":"error","message":"Failed to save upload"}';
+ }
+ if($resolved_kind eq "video") {
+  my $seq_dir=&_webui_diag_asset_video_sequence_dir($final_name);
+  &_webui_diag_asset_reset_dir($seq_dir) if($seq_dir ne "");
+ }
+ &log("WebUI: custom diagnostic $resolved_kind uploaded: $final_name ($written bytes)");
+ return $enc->encode({
+  status => "ok",
+  kind => $resolved_kind,
+  filename => $final_name,
+  size => int($written),
+  message => "Uploaded ".($resolved_kind eq "video" ? "diagnostic video" : "diagnostic image"),
+ });
+}
+
+sub webui_diag_asset_upload_abort (@) {
+ my ($body)=@_;
+ require JSON::PP;
+ my $obj=eval { JSON::PP::decode_json($body || '{}'); };
+ my $upload_id=(ref($obj) eq "HASH" && defined($obj->{upload_id}) && !ref($obj->{upload_id})) ? "".$obj->{upload_id} : "";
+ $upload_id=$1 if($upload_id eq "" && defined($body) && $body =~ /"upload_id"\s*:\s*"([A-Za-z0-9_-]{1,80})"/);
+ return '{"status":"error","message":"Invalid upload id"}' if($upload_id !~ /^[A-Za-z0-9_-]{1,80}\z/);
+ my $kind=(ref($obj) eq "HASH" && defined($obj->{kind}) && !ref($obj->{kind})) ? lc("".$obj->{kind}) : "auto";
+ my @targets;
+ if($kind eq "video" || $kind eq "zip") {
+  push @targets, "$video_dir/.WEBUI_DIAG_${kind}_${upload_id}.part";
+ } elsif($kind eq "image") {
+  push @targets, "$pattern_images/.WEBUI_DIAG_image_${upload_id}.part";
+ } else {
+  push @targets,
+   "$video_dir/.WEBUI_DIAG_video_${upload_id}.part",
+   "$video_dir/.WEBUI_DIAG_zip_${upload_id}.part",
+   "$pattern_images/.WEBUI_DIAG_image_${upload_id}.part";
+ }
+ my $removed=0;
+ for my $p (@targets) {
+  if(-f $p && !-l $p && unlink($p)) { $removed++; }
+ }
+ return JSON::PP->new->utf8(1)->canonical(1)->encode({status => "ok",removed => $removed});
 }
 
 sub webui_diag_video_sequence_upload (@) {
@@ -9799,8 +10236,8 @@ sub webui_diag_video_sequence_upload (@) {
  if($frame_index == 0) {
   &_webui_diag_asset_reset_dir($tmp_dir);
  }
- system("/bin/mkdir","-p",$_diag_video_sequence_root);
- system("/bin/mkdir","-p",$tmp_dir);
+ &_webui_diag_ensure_dir(&_webui_diag_video_sequence_root());
+ &_webui_diag_ensure_dir($tmp_dir);
  return '{"status":"error","message":"Sequence storage unavailable"}' if(!-d $tmp_dir);
  my $existing=&_webui_diag_asset_sequence_frame_count($tmp_dir);
  return '{"status":"error","message":"Sequence frame order mismatch"}' if($existing != $frame_index);
@@ -9820,26 +10257,71 @@ sub webui_diag_video_sequence_upload (@) {
   return '{"status":"ok","filename":"'.&_webui_json_escape($safe_name).'","frame_total":'.$frame_total.',"message":"Prepared diagnostic video renderer sequence"}';
 }
 
-sub webui_diag_asset_delete (@) {
- my ($body)=@_;
- my $kind="";
- $kind=lc($1) if($body =~ /"kind"\s*:\s*"(video|image)"/i);
- my $fname="";
- $fname=$1 if($body =~ /"filename"\s*:\s*"([^"]{1,240})"/);
+sub _webui_diag_delete_one (@) {
+ my ($kind,$fname)=@_;
  my ($resolved_kind,$dir)=&_webui_diag_asset_kind_info($kind);
- return '{"status":"error","message":"Invalid asset type"}' if($resolved_kind eq "" || $dir eq "");
- my $safe_name=&_webui_diag_asset_safe_filename($fname,$resolved_kind);
- return '{"status":"error","message":"Invalid filename"}' if($safe_name eq "");
- my $path="$dir/$safe_name";
- return '{"status":"error","message":"File not found"}' if(!-f $path);
+ return (0,"","Invalid asset type") if($resolved_kind eq "" || $dir eq "");
+ my ($resolved_name,$path)=&_webui_diag_asset_resolve_path($resolved_kind,$fname);
+ return (0,"","File not found") if($resolved_name eq "" || $path eq "" || !-f $path);
  my $deleted=unlink($path) ? 1 : 0;
  if($resolved_kind eq "video") {
-  my $seq_dir=&_webui_diag_asset_video_sequence_dir($safe_name);
+  my $seq_dir=&_webui_diag_asset_video_sequence_dir($resolved_name);
   &_webui_diag_asset_reset_dir($seq_dir) if($seq_dir ne "");
  }
- return '{"status":"error","message":"Delete failed"}' if(!$deleted);
- &log("WebUI: custom diagnostic $resolved_kind deleted: $safe_name");
- return '{"status":"ok","filename":"'.&_webui_json_escape($safe_name).'"}';
+ return (0,$resolved_name,"Delete failed") if(!$deleted);
+ &log("WebUI: custom diagnostic $resolved_kind deleted: $resolved_name");
+ return (1,$resolved_name,"");
+}
+
+sub webui_diag_asset_delete (@) {
+ my ($body)=@_;
+ require JSON::PP;
+ my $enc=JSON::PP->new->utf8(1)->canonical(1);
+ my $obj=eval { JSON::PP::decode_json($body || '{}'); };
+ my $kind=(ref($obj) eq "HASH" && defined($obj->{kind}) && !ref($obj->{kind})) ? lc("".$obj->{kind}) : "";
+ my $fname=(ref($obj) eq "HASH" && defined($obj->{filename}) && !ref($obj->{filename})) ? "".$obj->{filename} : "";
+ $kind=lc($1) if($kind eq "" && defined($body) && $body =~ /"kind"\s*:\s*"(video|image)"/i);
+ $fname=$1 if($fname eq "" && defined($body) && $body =~ /"filename"\s*:\s*"([^"]{1,240})"/);
+ my ($ok,$resolved_name,$err)=&_webui_diag_delete_one($kind,$fname);
+ return $enc->encode({status => "error",message => $err}) if(!$ok);
+ my $disp=$resolved_name;
+ utf8::decode($disp);
+ return $enc->encode({status => "ok",filename => $disp});
+}
+
+sub webui_diag_asset_delete_bulk (@) {
+ my ($body)=@_;
+ require JSON::PP;
+ my $enc=JSON::PP->new->utf8(1)->canonical(1);
+ my $obj=eval { JSON::PP::decode_json($body || ''); };
+ return '{"status":"error","message":"Invalid request body"}' if(ref($obj) ne "HASH" || ref($obj->{items}) ne "ARRAY");
+ my $items=$obj->{items};
+ return '{"status":"error","message":"No files selected"}' if(!@$items);
+ return '{"status":"error","message":"Too many files in one delete request"}' if(@$items > $WEBUI_DIAG_MAX_BULK_DELETE);
+ my (@deleted,@failed);
+ for my $it (@$items) {
+  if(ref($it) ne "HASH") {
+   push @failed, {kind => "",filename => "",message => "Invalid item"};
+   next;
+  }
+  my $kind=(defined($it->{kind}) && !ref($it->{kind})) ? lc("".$it->{kind}) : "";
+  my $fname=(defined($it->{filename}) && !ref($it->{filename})) ? "".$it->{filename} : "";
+  my ($ok,$resolved_name,$err)=&_webui_diag_delete_one($kind,$fname);
+  if($ok) {
+   my $disp=$resolved_name;
+   utf8::decode($disp);
+   push @deleted, {kind => $kind,filename => $disp};
+  } else {
+   push @failed, {kind => $kind,filename => $fname,message => $err};
+  }
+ }
+ return $enc->encode({
+  status => "ok",
+  deleted => \@deleted,
+  failed => \@failed,
+  deleted_count => scalar(@deleted),
+  failed_count => scalar(@failed),
+ });
 }
 
 sub _webui_ccss_meta (@) {
@@ -16895,8 +17377,7 @@ sub webui_pattern_uploaded_diag_video_sequence_pattern (@) {
 # Decided once per request: the range step and the drawing use the same answer.
 sub webui_uploaded_diag_video_request_sequence (@) {
  my $body=shift;
- my $filename="";
- $filename=$1 if($body =~ /"filename"\s*:\s*"([^"]{1,240})"/);
+ my $filename=&_webui_diag_extract_filename($body);
  my ($name,undef)=&_webui_diag_asset_resolve_path("video",$filename);
  return "" if($name eq "");
  return &webui_pattern_uploaded_diag_video_sequence_pattern($name,$w_s || 1920,$h_s || 1080);
@@ -18421,16 +18902,14 @@ elsif($pat eq "" && $name eq "tv_menu") {
  $pat_bits=&webui_pattern_effective_bits("IMAGE",$signal_mode);
 }
 elsif($pat eq "" && $name eq "uploaded_diag_image") {
- my $requested_filename="";
- $requested_filename=$1 if($body =~ /"filename"\s*:\s*"([^"]{1,240})"/);
+ my $requested_filename=defined(&_webui_diag_extract_filename) ? &_webui_diag_extract_filename($body) : ($body =~ /"filename"\s*:\s*"([^"]{1,240})"/ ? $1 : "");
  my (undef,$requested_path)=&_webui_diag_asset_resolve_path("image",$requested_filename);
  return '{"status":"error","message":"Diagnostic image not found"}' if($requested_path eq "");
  $pat=&webui_pattern_image_pattern($w,$h,$requested_path);
  $pat_bits=&webui_pattern_effective_bits("IMAGE",$signal_mode);
 }
 elsif($pat eq "" && $name eq "uploaded_diag_video") {
- my $requested_filename="";
- $requested_filename=$1 if($body =~ /"filename"\s*:\s*"([^"]{1,240})"/);
+ my $requested_filename=defined(&_webui_diag_extract_filename) ? &_webui_diag_extract_filename($body) : ($body =~ /"filename"\s*:\s*"([^"]{1,240})"/ ? $1 : "");
  my ($requested_name,undef)=&_webui_diag_asset_resolve_path("video",$requested_filename);
  return '{"status":"error","message":"Diagnostic video not found"}' if($requested_name eq "");
  my $diag_sequence=$diag_video_sequence;
