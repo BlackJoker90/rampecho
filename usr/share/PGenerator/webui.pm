@@ -13306,7 +13306,7 @@ sub webui_logs_bundle_patch_logs (@) {
 sub webui_logs_bundle_selftest (@) {
  my %o=@_;
  my $state=$o{state} || $_selftest_state_file;
- my $log=$o{log} || "/tmp/pgen-selftest.log";
+ my $log=$o{log} || $_selftest_log_file;
  my $probe=$o{probe} || sub { return &sudo("SCANOUT_PROBE",0,0,1,1); };
  my @out;
  push @out, "", "--- Signal Self-Test (last result, $state) ---";
@@ -15874,6 +15874,7 @@ sub webui_tvmenu_boot (@) {
 #
 our $_selftest_state_file="/tmp/pgen-selftest.json";
 our $_selftest_cancel_file="/tmp/pgen-selftest.cancel";
+our $_selftest_log_file="/tmp/pgen-selftest.log";
 # Held by the maintainer's signal tests (signal_audit, pi_scale_check,
 # dv_vsif_ab) and deploy.sh: a directory with the holder's pid. They refuse
 # while the self-test runs; the self-test refuses while they hold one.
@@ -15933,6 +15934,13 @@ sub webui_selftest_running (@) {
 }
 
 sub webui_selftest_status_json (@) {
+ # A finished run of another user (from a root shell) cannot be replaced by
+ # a new one: say so instead of showing it as the latest, also when the file
+ # is empty or unreadable. A live one still shows its progress and Stop.
+ my $owner=(lstat($_selftest_state_file))[4];
+ if(defined($owner) && $owner != $> && !&webui_selftest_running()) {
+  return '{"state":"error","message":"'.&_webui_json_escape("The last self-test result ($_selftest_state_file) belongs to another user, so a new run cannot replace it. Remove it on the Pi as root, then run the self-test again.").'"}';
+ }
  my $json=&webui_selftest_read_state();
  return '{"state":"idle"}' if($json eq "");
  if($json=~/"state"\s*:\s*"running"/ && !&webui_selftest_running()) {
@@ -16038,14 +16046,40 @@ sub webui_selftest_start (@) {
  return '{"status":"error","message":"'.&_webui_json_escape($foreign).'"}' if($foreign ne "");
  return '{"status":"error","message":"No display is connected. Connect a display first."}' if(!&webui_hdmi_connected());
  my $set=($body=~/"set"\s*:\s*"quick"/) ? "quick" : "full";
- unlink($_selftest_cancel_file);
- if(open(my $fh,">",$_selftest_state_file)) {
-  print $fh '{"state":"running","message":"Starting the self-test.","set":"'.$set.'","step":0,"steps":0,"scenarios":[]}';
-  close($fh);
+ # Files a self-test run from a root shell left in sticky /tmp cannot be
+ # removed or replaced by the daemon: an old cancel file would stop every
+ # run, a log the launcher cannot open keeps the script from starting, an
+ # old status would show that run for every new one. Refuse and say which.
+ if(!unlink($_selftest_cancel_file)) {
+  my $err="$!";
+  return &webui_selftest_file_refused($_selftest_cancel_file,"cancel file",$err) if(-e $_selftest_cancel_file);
  }
- system("setsid /usr/bin/perl /usr/bin/pgen_selftest.pl $_selftest_state_file $set </dev/null >/tmp/pgen-selftest.log 2>&1 &");
+ my $fh;
+ # Appending: a refused start keeps the last run's log (the launcher's
+ # redirect empties it when a run starts).
+ open($fh,">>",$_selftest_log_file) && close($fh) or return &webui_selftest_file_refused($_selftest_log_file,"log","$!");
+ # The script replaces its status by a new file and rename: start writes it
+ # the same way, so what the script could not replace fails here.
+ my $tmp="$_selftest_state_file.$$.tmp";
+ if(!(open($fh,">",$tmp)
+      && print($fh '{"state":"running","message":"Starting the self-test.","set":"'.$set.'","step":0,"steps":0,"scenarios":[]}')
+      && close($fh) && rename($tmp,$_selftest_state_file))) {
+  my $err="$!";
+  unlink($tmp);
+  return &webui_selftest_file_refused($_selftest_state_file,"status file",$err);
+ }
+ system("setsid /usr/bin/perl /usr/bin/pgen_selftest.pl $_selftest_state_file $set </dev/null >$_selftest_log_file 2>&1 &");
  &log("WebUI: signal self-test started ($set)");
  return '{"status":"started","set":"'.$set.'"}';
+}
+
+sub webui_selftest_file_refused (@) {
+ my ($path,$what,$err)=@_;
+ my $msg="The self-test cannot use its $what $path ($err), so it did not start.";
+ my $owner=(lstat($path))[4];
+ $msg.=" It belongs to another user: remove it on the Pi as root, then start again." if(defined($owner) && $owner != $>);
+ &log("WebUI: $msg");
+ return '{"status":"error","message":"'.&_webui_json_escape($msg).'"}';
 }
 
 sub webui_selftest_cancel (@) {

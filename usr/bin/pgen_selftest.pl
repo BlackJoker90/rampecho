@@ -124,12 +124,17 @@ my %state=(
 sub window_count { my $sc=shift; return scalar(@{$sc->{codes} || []})+scalar(@{$sc->{codes8} || []})+scalar(@{$sc->{codes12} || []}); }
 $state{steps}+=1+&window_count($_) for(@scenarios);
 
+# 1 when the status was replaced. Otherwise the WebUI keeps showing an older
+# run: say so once on stderr (the daemon's /tmp/pgen-selftest.log).
+my $state_warned=0;
 sub write_state {
  my $tmp="$state_file.$$.tmp";
- open(my $fh,">",$tmp) or return;
- print $fh $JSON->encode(\%state);
- close($fh);
- rename($tmp,$state_file);
+ my $fh;
+ return 1 if(open($fh,">",$tmp) && print($fh $JSON->encode(\%state)) && close($fh) && rename($tmp,$state_file));
+ my $why="$!";
+ unlink($tmp);
+ print STDERR "pgen_selftest: cannot write the status file $state_file: $why\n" if(!$state_warned++);
+ return 0;
 }
 
 sub http {
@@ -695,7 +700,8 @@ $SIG{TERM}=sub { &finish("cancelled","The self-test was stopped."); };
 $SIG{PIPE}="IGNORE";
 $SIG{__DIE__}=sub { return if($^S || $finishing); &finish("error","The self-test stopped on an internal error: ".join("",@_)); };
 
-&write_state();
+# Nothing is switched yet: a run no one could follow does not start.
+exit(1) if(!&write_state());
 if(!&hdmi_connected()) {
  $state{state}="error"; $state{message}="No display is connected. Connect a display and run the self-test again.";
  $state{finished}=int(time()); &write_state(); exit(0);
