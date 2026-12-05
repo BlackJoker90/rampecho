@@ -850,9 +850,11 @@ body.layout-tablet :is(.setting-tiles>.field,.preset-bar-label)>.meter-help-tip:
 @media(pointer:coarse){body.layout-desktop :is(.setting-tiles>.field,.preset-bar-label)>.meter-help-tip::before{top:auto;bottom:0;height:36px;transform:translateX(-50%)}}
 /* Calibration card. A mark in a field label: 44 px grown upwards, from the 8 px gap under the label into
    the 20 px above it, so the select under the label keeps its taps. A mark after a session button: grown
-   sideways into the room behind it (20 px to the next button), never over its own button. */
+   sideways into the room behind it (20 px to the next button), never over its own button: 4 px before the
+   mark, its 20 px, the 20 px behind it. The ::before is placed from the padding box, inside the mark's 1 px
+   border, so 4 px before the mark is left:-5px (at -4px the area ended 1 px inside the next button). */
 body.layout-tablet #meterCard label>.meter-help-tip::before{top:auto;bottom:-8px;transform:translateX(-50%)}
-body.layout-tablet .session-button-wrap>.meter-help-tip::before{left:-4px;transform:translateY(-50%)}
+body.layout-tablet .session-button-wrap>.meter-help-tip::before{left:-5px;transform:translateY(-50%)}
 body.layout-tablet .session-actions{column-gap:20px}
 @media(pointer:coarse){
  /* A touch screen in the Desktop layout: the card's marks are drawn at 20 px as in the Tablet layout, so the same areas fit. */
@@ -860,7 +862,7 @@ body.layout-tablet .session-actions{column-gap:20px}
  body.layout-desktop #meterCard label>.meter-help-tip::before{top:auto;bottom:-8px;transform:translateX(-50%)}
  /* The 3D view's label has 4 px to its chart, not the 8 px of a field label. */
  body.layout-desktop #meterCard #meterCie3dViewLabel>.meter-help-tip::before{bottom:-4px}
- body.layout-desktop .session-button-wrap>.meter-help-tip::before{left:-4px;transform:translateY(-50%)}
+ body.layout-desktop .session-button-wrap>.meter-help-tip::before{left:-5px;transform:translateY(-50%)}
  body.layout-desktop .session-actions{column-gap:20px}
 }
 /* The tile whose tip is open lights as with an open dropdown, so a full-width card on the phone points back to it. */
