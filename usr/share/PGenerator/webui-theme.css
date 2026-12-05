@@ -848,6 +848,8 @@ body.layout-tablet .btn-seg>.btn{flex:1 1 auto}
    JS rewrites the label (textContent would drop an inline svg). Same 16px box, same gap. */
 .btn-ico{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .btn:has(>.btn-ico),.btn[class*=" ico-"]{gap:8px}
+/* A press on the mark is a press on its button, also when the page rewrites the label meanwhile. */
+.btn>.btn-ico{pointer-events:none}
 .btn[class*=" ico-"]::before{content:'';width:16px;height:16px;flex:0 0 16px;background:currentColor;-webkit-mask:var(--ico) center/16px 16px no-repeat;mask:var(--ico) center/16px 16px no-repeat}
 .ico-refresh{--ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 0 0-14.6-4.5L4 8'/%3E%3Cpath d='M4 4v4h4'/%3E%3Cpath d='M4 13a8 8 0 0 0 14.6 4.5L20 16'/%3E%3Cpath d='M20 20v-4h-4'/%3E%3C/svg%3E")}
 .ico-install{--ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v8'/%3E%3Cpath d='M8.5 12l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E")}
@@ -886,10 +888,18 @@ body.layout-tablet .btn-seg>.btn{flex:1 1 auto}
 #meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow{flex-wrap:wrap;gap:8px;justify-content:flex-start;align-items:stretch}
 #meterExportRow{display:flex}
 :is(#meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow)>.btn,#meterLg3dColorControls{flex:0 0 var(--meter-key);justify-content:center}
-/* The module gives the width, so the label needs no more room at its sides than 8 px: Read Selection (999) still fits. */
-:is(#meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow) .btn{padding-left:8px;padding-right:8px}
+/* The module gives the width, so the label needs no more room at its sides than 4 px: Read Selection (999) with its mark still fits. */
+:is(#meterSeriesTabRow,#meterSeriesGroup3dLut,#meterSeriesGroupAutoCal,#meterReadBtnRow,#meterExportRow) .btn{padding-left:4px;padding-right:4px}
 #meterLg3dColorControls>.btn{flex:1 1 auto;justify-content:center}
 #meterReadBtnRow>:is(#meterDvProfileMeasureUploadBtn,#meterManualPromptBtn,.meter-key-wide).btn{flex-basis:var(--meter-key-2)}
+/* On a narrow phone a label with its mark does not fit half the row and takes it whole: Read Selection (888) needs
+   163 px, which half the row has with 8 px to spare from 412 px on; Measure & Upload needs 148 px, from 384 px on.
+   Read Series takes the row with Read Selection, so neither stands beside a gap. */
+@media(max-width:411px){
+#meterReadBtnRow>#meterReadSelectionBtn.btn,
+#meterReadBtnRow:has(>#meterReadSelectionBtn:not([style*="display:none"]):not([style*="display: none"]))>#meterReadSeriesBtn.btn{flex-basis:var(--meter-key-2)}
+}
+@media(max-width:383px){#meterReadBtnRow>#meterToneMapMeasureUploadBtn.btn{flex-basis:var(--meter-key-2)}}
 /* The name of a loaded custom lattice: on its own line under the keys, so it moves none of them. */
 #meterCustomSeriesLoaded3dLut{flex:1 1 100%;order:1;min-width:0}
 #meterCard .session-button-wrap>.btn{flex:0 0 var(--meter-key);justify-content:center}

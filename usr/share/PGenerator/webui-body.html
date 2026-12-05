@@ -900,7 +900,7 @@ __PG_LOGO_DARK__
       <button class="btn btn-sm btn-secondary btn-push-end" id="meterLutToolsBtn" onclick="meterOpenLutTools()" title="View, import and download 3D LUTs">LUT Tools</button>
      </div>
      <div id="meterSeriesGroupAutoCal" style="display:none">
-      <button class="btn btn-sm btn-secondary" id="meterFullAutoCalBtn" onclick="meterStartFullAutoCal()" style="display:none">&#9654; Full Auto Cal</button>
+      <button class="btn btn-sm btn-secondary" id="meterFullAutoCalBtn" onclick="meterStartFullAutoCal()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Full Auto Cal</button>
       <button class="btn btn-sm btn-secondary" data-autocal-series="greyscale" onclick="meterSelectAutoCalGreyscale()">Greyscale</button>
       <button class="btn btn-sm btn-secondary" data-autocal-series="3d-lut" onclick="meterSelectAutoCal3dLut()">3D LUT</button>
       <!-- Dolby Vision replaces the 3D LUT stage with a panel-profile
@@ -939,17 +939,17 @@ __PG_LOGO_DARK__
     </div>
    </div>
    <div class="btn-row" id="meterReadBtnRow" style="margin:0">
-    <button class="btn btn-sm btn-secondary" id="meterReadSeriesBtn" onclick="meterReadSeriesPrimaryAction()" style="display:none">&#9654; Read Series</button>
-    <button class="btn btn-sm btn-secondary" id="meterReadSelectionBtn" onclick="meterRunSelectedPatches()" style="display:none">&#9654; Read Selection</button>
-    <button class="btn btn-sm btn-secondary" id="meterReadOnce" onclick="meterReadOnce()" style="display:none" disabled>&#9679; Read Once</button>
-    <button class="btn btn-sm btn-secondary" id="meterContinuous" onclick="meterToggleContinuous()" style="display:none" disabled>&#8635; Continuous</button>
-    <button class="btn btn-sm btn-primary" id="meterAutoCalBtn" onclick="meterStartAutoCal()" style="display:none">&#9654; Auto Cal</button>
+    <button class="btn btn-sm btn-secondary" id="meterReadSeriesBtn" onclick="meterReadSeriesPrimaryAction()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Read Series</button>
+    <button class="btn btn-sm btn-secondary" id="meterReadSelectionBtn" onclick="meterRunSelectedPatches()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Read Selection</button>
+    <button class="btn btn-sm btn-secondary" id="meterReadOnce" onclick="meterReadOnce()" style="display:none" disabled><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Read Once</button>
+    <button class="btn btn-sm btn-secondary" id="meterContinuous" onclick="meterToggleContinuous()" style="display:none" disabled><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20v-4h-4"/></svg>Continuous</button>
+    <button class="btn btn-sm btn-primary" id="meterAutoCalBtn" onclick="meterStartAutoCal()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Auto Cal</button>
     <span id="meterLg3dColorControls" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
-     <button class="btn btn-sm btn-primary" id="meterLg3dAutoCalBtn" onclick="meterOpenLg3dAutoCalModal()" style="display:none">&#9654; 3D LUT AutoCal</button>
+     <button class="btn btn-sm btn-primary" id="meterLg3dAutoCalBtn" onclick="meterOpenLg3dAutoCalModal()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>3D LUT AutoCal</button>
     </span>
-    <button class="btn btn-sm btn-primary" id="meterToneMapMeasureUploadBtn" onclick="meterStartToneMapMeasureUpload()" style="display:none" title="Measure 100% white peak and upload the HDR tone map">&#9654; Measure &amp; Upload</button>
-    <button class="btn btn-sm btn-primary" id="meterDvProfileMeasureUploadBtn" onclick="meterStartDvProfileStandalone()" style="display:none" title="Measure the panel profile (black, white, red, green, blue) and upload the Dolby Vision configuration to the TV">&#9654; Measure &amp; Upload DV Config</button>
-    <button class="btn btn-sm btn-danger" id="meterStopBtn" onclick="meterStop()" style="display:none">&#9632; Stop</button>
+    <button class="btn btn-sm btn-primary" id="meterToneMapMeasureUploadBtn" onclick="meterStartToneMapMeasureUpload()" style="display:none" title="Measure 100% white peak and upload the HDR tone map"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Measure &amp; Upload</button>
+    <button class="btn btn-sm btn-primary" id="meterDvProfileMeasureUploadBtn" onclick="meterStartDvProfileStandalone()" style="display:none" title="Measure the panel profile (black, white, red, green, blue) and upload the Dolby Vision configuration to the TV"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Measure &amp; Upload DV Config</button>
+    <button class="btn btn-sm btn-danger" id="meterStopBtn" onclick="meterStop()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
     <button class="btn btn-sm btn-primary" id="meterDeviceReadyBtn" onclick="meterSignalDeviceReady()" style="display:none">Device Ready</button>
     <button class="btn btn-sm btn-primary" id="meterManualPromptBtn" onclick="meterSignalManualPromptReady()" style="display:none">Continue Meter Setup</button>
     <button class="btn btn-sm btn-secondary" id="meterCalibrateBtn" onclick="meterCalibrateSelectedMeter()" style="display:none" disabled>Calibrate Meter</button>
@@ -1272,7 +1272,7 @@ __PG_LOGO_DARK__
     </div>
     <div class="btn-row btn-row-end">
      <button type="button" class="btn btn-sm btn-secondary" onclick="meterCloseLg3dAutoCalModal()">Cancel</button>
-     <button type="button" class="btn btn-sm btn-primary" id="meterLg3dModalStartBtn" onclick="meterConfirmLg3dAutoCalModal()">&#9654; Start 3D LUT AutoCal</button>
+     <button type="button" class="btn btn-sm btn-primary" id="meterLg3dModalStartBtn" onclick="meterConfirmLg3dAutoCalModal()"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Start 3D LUT AutoCal</button>
     </div>
    </div>
   </div>
@@ -2052,8 +2052,8 @@ __PG_LOGO_DARK__
    </div>
   </div>
   <div class="btn-row" style="margin-top:8px">
-   <button class="btn btn-sm btn-primary" id="resolveConnectBtn" onclick="resolveConnect()">&#9654; Connect</button>
-   <button class="btn btn-sm btn-secondary" id="resolveDisconnectBtn" onclick="resolveDisconnect()" style="display:none">&#9724; Disconnect</button>
+   <button class="btn btn-sm btn-primary" id="resolveConnectBtn" onclick="resolveConnect()"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Connect</button>
+   <button class="btn btn-sm btn-secondary" id="resolveDisconnectBtn" onclick="resolveDisconnect()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Disconnect</button>
   </div>
   </section>
  </div>
@@ -2391,19 +2391,19 @@ __PG_LOGO_DARK__
 			   <button class="btn btn-sm btn-secondary" id="meterAutoCalBackBtn" onclick="meterAutoCalBackToLuminance()" style="display:none">Back</button>
 	   <button class="btn btn-sm btn-secondary" id="meterFullAutoCalCancelBtn" onclick="meterFullAutoCalResolveConfirm(false)" style="display:none">Cancel</button>
 	   <button class="btn btn-sm btn-warning" id="meterAutoCalResetBtn" onclick="meterAutoCalRunPreflightReset()" style="display:none">Reset</button>
-		   <button class="btn btn-sm btn-primary" id="meterAutoCalUseCaseContinueBtn" onclick="meterAutoCalUseCaseContinue()" style="display:none">&#9654; Continue</button>
-		   <button class="btn btn-sm btn-primary" id="meterAutoCalDisplayTypeContinueBtn" onclick="meterAutoCalDisplayTypeContinue()" style="display:none">&#9654; Continue</button>
-		   <button class="btn btn-sm btn-primary" id="meterAutoCalGammaContinueBtn" onclick="meterAutoCalGammaTargetContinue()" style="display:none">&#9654; Continue</button>
-		   <button class="btn btn-sm btn-primary" id="meterAutoCalDisclaimerContinueBtn" onclick="meterAutoCalAcceptDisclaimer()" style="display:none">&#9654; Continue</button>
-		   <button class="btn btn-sm btn-primary" id="meterAutoCalContinueBtn" onclick="meterAutoCalContinueFromLuminanceSetup()" style="display:none">&#9654; Continue</button>
-		   <button class="btn btn-sm btn-primary" id="meterAutoCalStartConfirmBtn" onclick="meterAutoCalConfirmAndStart()" style="display:none">&#9654; Start</button>
+		   <button class="btn btn-sm btn-primary" id="meterAutoCalUseCaseContinueBtn" onclick="meterAutoCalUseCaseContinue()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Continue</button>
+		   <button class="btn btn-sm btn-primary" id="meterAutoCalDisplayTypeContinueBtn" onclick="meterAutoCalDisplayTypeContinue()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Continue</button>
+		   <button class="btn btn-sm btn-primary" id="meterAutoCalGammaContinueBtn" onclick="meterAutoCalGammaTargetContinue()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Continue</button>
+		   <button class="btn btn-sm btn-primary" id="meterAutoCalDisclaimerContinueBtn" onclick="meterAutoCalAcceptDisclaimer()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Continue</button>
+		   <button class="btn btn-sm btn-primary" id="meterAutoCalContinueBtn" onclick="meterAutoCalContinueFromLuminanceSetup()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Continue</button>
+		   <button class="btn btn-sm btn-primary" id="meterAutoCalStartConfirmBtn" onclick="meterAutoCalConfirmAndStart()" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Start</button>
 	   <button class="btn btn-sm btn-secondary" id="meterFullAutoCalSkipBtn" onclick="meterFullAutoCalResolveConfirm('skip')" style="display:none">Skip Pre-Cal</button>
-		   <button class="btn btn-sm btn-primary" id="meterFullAutoCalContinueBtn" onclick="meterFullAutoCalResolveConfirm(true)" style="display:none">&#9654; Continue</button>
+		   <button class="btn btn-sm btn-primary" id="meterFullAutoCalContinueBtn" onclick="meterFullAutoCalResolveConfirm(true)" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Continue</button>
 	   <button class="btn btn-sm btn-primary" id="meterFullAutoCalPostReportBtn" onclick="meterFullAutoCalGeneratePostReport()" style="display:none">Generate Post-Cal Report</button>
 	   <button class="btn btn-sm btn-secondary" id="meterFullAutoCalSkipReportBtn" onclick="meterAutoCalCloseCompleteAction()" style="display:none">Close</button>
 	   <button class="btn btn-sm btn-secondary" id="meterAutoCalUploadRetryCloseBtn" onclick="meterCloseLg3dUploadRetry()" style="display:none">Close</button>
 	   <button class="btn btn-sm btn-primary" id="meterAutoCalUploadRetryBtn" onclick="meterRetryLg3dUpload()" style="display:none">Retry upload</button>
-	   <button class="btn btn-sm btn-danger" id="meterAutoCalStopOverlayBtn" onclick="meterStopAutoCal()">&#9632; Stop</button>
+	   <button class="btn btn-sm btn-danger" id="meterAutoCalStopOverlayBtn" onclick="meterStopAutoCal()"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
 	  </div>
  </div>
 </div>

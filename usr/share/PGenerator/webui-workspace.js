@@ -4859,7 +4859,7 @@ function meterAutoCalSetOverlay(active,status){
  if(displayTypeBtn) displayTypeBtn.style.display=showDisplayType?'':'none';
  if(startBtn){
   startBtn.style.display=(showConfirm||showOptions)?'':'none';
-  startBtn.textContent=showOptions?'\u25B6 Continue':'\u25B6 Start';
+  startBtn.innerHTML=PG_BTN_ICO_PLAY+(showOptions?'Continue':'Start');
  }
  if(backBtn) backBtn.style.display=(showConfirm&&meterAutoCalRequiresLuminanceSetup())?'':'none';
  if(fullCancelBtn) fullCancelBtn.style.display='none';
@@ -6294,7 +6294,7 @@ function meterFullAutoCalPromptDefaults(){
 	  lead:lead,
 	  stages:stages,
 	  message:lead+' '+stages.map((s,i)=>(i+1)+'. '+s).join(' '),
-  continueText:'\u25B6 Continue',
+  continueText:'Continue',continueIcon:'play',
   skipText:'',
   cancelText:'Cancel',
   statusText:'Review the workflow before starting.'
@@ -6598,6 +6598,7 @@ function meterShowChoiceModal(options){
   // interrupting a running read) uses the amber outline role instead.
   acceptBtn.className='btn btn-sm '+(opts.tone==='caution'?'btn-warning':(opts.destructive?'btn-danger':'btn-primary'));
   acceptBtn.textContent=String(opts.acceptLabel||'OK');
+  pgBtnIcon(acceptBtn,opts.acceptIcon);
   row.appendChild(cancelBtn);
   row.appendChild(acceptBtn);
   card.appendChild(title);
@@ -6787,7 +6788,7 @@ async function meterAutoCalPromptHdrToneMapUpload(status,source,options){
  const choice=await meterShowChoiceModal({
   title:'Upload HDR tone map',
   body,
-  acceptLabel:'\u25B6 Upload ('+Number(measuredPeak).toFixed(0)+' nits)',
+  acceptLabel:'Upload ('+Number(measuredPeak).toFixed(0)+' nits)',acceptIcon:'play',
   cancelLabel:'Skip'
  });
  let choiceRecord=null;
@@ -7439,6 +7440,9 @@ function meterFullAutoCalConfirmDialog(options){
 	  if(!Object.prototype.hasOwnProperty.call(provided,'lead')) opts.lead=provided.message;
 	  if(!Object.prototype.hasOwnProperty.call(provided,'stages')) opts.stages=null;
 	 }
+ // The mark belongs to the label: a caller's own label has the default's mark
+ // only when it names one.
+ if(Object.prototype.hasOwnProperty.call(provided,'continueText')&&!Object.prototype.hasOwnProperty.call(provided,'continueIcon')) opts.continueIcon='';
  meterFullAutoCalConfirmOptions=opts;
  const overlay=document.getElementById('meterAutoCalOverlay');
  const text=document.getElementById('meterAutoCalStatusText');
@@ -7545,6 +7549,7 @@ function meterFullAutoCalConfirmDialog(options){
  if(continueBtn){
   continueBtn.style.display='';
   continueBtn.textContent=opts.continueText;
+  pgBtnIcon(continueBtn,opts.continueIcon);
  }
  document.body.classList.add('meter-autocal-active');
  if(overlay) overlay.setAttribute('aria-hidden','false');
@@ -8010,7 +8015,7 @@ async function meterStartFullAutoCal(){
  const preChoice=await meterFullAutoCalConfirmDialog({
   title:'Pre-Cal Report Measurements',
   message:'Before calibration, rampecho will measure '+meterFullAutoCalReportSeries().map(item=>item.label).join(', ')+' and save those readings as the before side of the Full AutoCal report. Make any final pre-cal picture adjustments now, then continue to start the reads.',
-  continueText:'\u25B6 Measure Pre-Cal',
+  continueText:'Measure Pre-Cal',continueIcon:'play',
   skipText:'Skip Pre-Cal',
   statusText:'Capture the before measurements for the Full AutoCal report.'
  });
@@ -11451,7 +11456,7 @@ function meterSeriesIs3dLutBuild(){
  return !!(typeof meterActiveVolumeProfileSeries==='function'&&meterActiveVolumeProfileSeries());
 }
 function meterReadSeriesButtonLabel(){
- return meterSeriesIs3dLutBuild()?'Build 3D LUT':'&#9654; Read Series';
+ return meterSeriesIs3dLutBuild()?'Build 3D LUT':PG_BTN_ICO_PLAY+'Read Series';
 }
 function meterReadSeriesPrimaryAction(){
  if(meterSeriesIs3dLutBuild()) return meterBuild3dLutSeries();
@@ -11865,7 +11870,7 @@ async function meterRunSeries(options){
  document.getElementById('meterExportRow').style.display='';
  document.getElementById('meterProgress').style.display='';
  document.getElementById('meterProgressLabel').textContent='Connecting to meter…';
- document.getElementById('meterReadSeriesBtn').innerHTML=meterBuild3dLutPending?'&#9209; Building 3D LUT…':(meterSeriesSelectionRunActive?'&#9209; Reading Selection':'&#9209; Reading Series');
+ document.getElementById('meterReadSeriesBtn').innerHTML=meterBuild3dLutPending?'Building 3D LUT…':(meterSeriesSelectionRunActive?'Reading Selection…':'Reading Series…');
  document.getElementById('meterReadSeriesBtn').classList.remove('btn-secondary');
  document.getElementById('meterReadSeriesBtn').classList.add('btn-success');
  // Raise the shared spectro setup modal in 'Working…' mode immediately so
