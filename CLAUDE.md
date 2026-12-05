@@ -54,6 +54,33 @@ only implemented, or tested locally but not on the Pi, stays open with the
 level it reached. Before ending a session, check every open box against
 git log and the code. In a worktree, TASKS.md is the main checkout's copy.
 
+## Open work lives in OpenBoard, and in step everywhere
+
+The maintainer tracks work in OpenBoard, project `RAM` (MCP server
+`openboard`; without it, the CLI
+`/Applications/OpenBoard.app/Contents/Helpers/openboard`). OpenBoard,
+TASKS.md and GitHub issues describe the same work: a change at one place is
+made at the others in the same step.
+
+| Event | OpenBoard | TASKS.md | GitHub issue |
+|---|---|---|---|
+| New open work (finding, follow-up, step for the maintainer) | `search_tasks` first, then `create_task`: short title, evidence and source in the notes, type, priority, existing labels | the section names the card id (`RAM-12`) | – |
+| New issue | a card with the issue URL in its notes | – | – |
+| Work starts | `doing` | – | – |
+| A sub-step is proven | `append_notes` with evidence | tick the line by the rule above | – |
+| Done (ticked by the rule above) | `append_notes` with evidence, then `done`; the card stays in Done | every line of the card ticked, with evidence and card id | comment the evidence, close |
+| Dropped or duplicate | reason via `append_notes`, then `archive_task` | tick the line with the reason | comment the reason, close as not planned |
+
+- Priority: `urgent` = broken now for users of a release with serious effect
+  (device unusable, data loss, reachable security hole); `high` = a bug users
+  of a release hit, a security finding with a realistic path, a release
+  blocker, or blocks other cards; `medium` = limited impact, acceptance of
+  shipped fixes; `low` = optional, parked, cosmetic, internal.
+- Labels: `Braucht Hardware` for Pi/TV/meter work, `Entscheidung` for
+  maintainer decisions. Only the maintainer creates labels. Never delete.
+- Before ending a session, reconcile: every card, TASKS.md line and issue the
+  session touched shows the same state at all three places.
+
 ## Verify after a change
 
 - `bash <main checkout>/tools/run-tests.sh`, run from the checkout under
