@@ -7,6 +7,19 @@ let caps=null;
 // set by loadBluetooth, read by the device info tiles.
 var pgBtPowered=null;
 
+// The drawn marks of button labels (inline <svg class="btn-ico">, as in the
+// markup). A mark is part of the label, so a label written without it has none.
+const PG_BTN_ICO={
+ play:'<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>',
+ stop:'<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+ once:'<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>'
+};
+const PG_BTN_ICO_PLAY=PG_BTN_ICO.play;
+// Puts a mark before a label that was written as text.
+function pgBtnIcon(btn,icon){
+ if(btn&&Object.prototype.hasOwnProperty.call(PG_BTN_ICO,String(icon))) btn.insertAdjacentHTML('afterbegin',PG_BTN_ICO[icon]);
+}
+
 // A motion token from :root (".15s" or "150ms") in milliseconds, for a timer
 // that has to end together with a CSS transition. The fallback stands in
 // when the token is missing or unreadable.
@@ -20919,7 +20932,7 @@ async function meterFinishSingleRead(){
  // the POST-throws-before-poll path (e.g. /api/meter/read connection error)
  // skips the poll entirely and would otherwise leave the modal visible.
  meterSpectroSetupApply(null);
- document.getElementById('meterReadOnce').innerHTML='&#9679; Read Once';
+ document.getElementById('meterReadOnce').innerHTML=PG_BTN_ICO.once+'Read Once';
  meterUpdateReadButtons();
  document.getElementById('meterDot').style.background=meterDetected?'var(--green)':'var(--text2)';
  meterHideProgressIfIdle();
@@ -21149,7 +21162,7 @@ async function meterReadOnce(){
  meterUpdateReadButtons();
  document.getElementById('meterStopBtn').style.display='none';
  document.getElementById('meterReadOnce').disabled=true;
- document.getElementById('meterReadOnce').textContent='\u23F3 Reading\u2026';
+ document.getElementById('meterReadOnce').textContent='Reading\u2026';
  document.getElementById('meterDot').style.background='var(--orange)';
  // Pulse ONLY the thumb we're reading (selected patch), clear any stale state
  // from a previous series on all other thumbs.
@@ -21547,7 +21560,7 @@ async function meterStop(){
  if(hadSeriesStop||hadContinuousStop||hadManualStop){
   meterStopModalShow(hadSeriesStop?'series':(hadContinuousStop?'continuous':'meter'));
  }
- document.getElementById('meterReadOnce').innerHTML='&#9679; Read Once';
+ document.getElementById('meterReadOnce').innerHTML=PG_BTN_ICO.once+'Read Once';
  document.getElementById('meterReadSeriesBtn').innerHTML=meterReadSeriesButtonLabel();
  document.getElementById('meterReadSeriesBtn').classList.add('btn-secondary');
  document.getElementById('meterReadSeriesBtn').classList.remove('btn-success');
@@ -22296,7 +22309,7 @@ function meterUpdateReadButtons(){
   const selectionCount=meterSelectedPatchCount();
   const showSelection=selectionCount>1&&showSeries&&!continuousUiActive&&!hideSeriesControlsForAutoCal&&!toneMapSeriesActive;
   readSelectionBtn.style.display=showSelection?'':'none';
-  readSelectionBtn.innerHTML='&#9654; Read Selection ('+selectionCount+')';
+  readSelectionBtn.innerHTML=PG_BTN_ICO_PLAY+'Read Selection ('+selectionCount+')';
   // Four digits do not fit one key module.
   readSelectionBtn.classList.toggle('meter-key-wide',selectionCount>999);
   readSelectionBtn.disabled=!showSelection||!meterDetected||settingsDirty||busy;
@@ -23727,7 +23740,7 @@ async function meterStartToneMapMeasureUpload(){
   toast('Couldn\u2019t measure the 100% white peak. Check that the meter is connected and placed on the screen, then try again.',true);
   meterToneMapSetStatus('Measurement failed: check meter placement and try again.',true);
   window._meterToneMapBusy=false;
-  if(btn){ btn.disabled=false; btn.textContent='\u25B6 Measure & Upload'; }
+  if(btn){ btn.disabled=false; btn.innerHTML=PG_BTN_ICO_PLAY+'Measure &amp; Upload'; }
   try{ meterUpdateReadButtons(); }catch(e){}
   return;
  }
@@ -23768,7 +23781,7 @@ async function meterStartToneMapMeasureUpload(){
   meterToneMapSetStatus(msg,true);
  }
  window._meterToneMapBusy=false;
- if(btn){ btn.disabled=false; btn.textContent='\u25B6 Measure & Upload'; }
+ if(btn){ btn.disabled=false; btn.innerHTML=PG_BTN_ICO_PLAY+'Measure &amp; Upload'; }
  try{ meterUpdateReadButtons(); }catch(e){}
 }
 
