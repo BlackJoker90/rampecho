@@ -1210,18 +1210,8 @@ sub pitpg_edid (@) {
 
 # Display monitor name descriptor (tag 0xFC) of the base block.
 sub pitpg_edid_name (@) {
- my $raw=shift;
- return "" if(length($raw) < 128);
- for(my $o=54;$o<=108;$o+=18) {
-  my $d=substr($raw,$o,18);
-  next if(substr($d,0,3) ne "\x00\x00\x00" || ord(substr($d,3,1)) != 0xfc);
-  my $n=substr($d,5,13);
-  $n=~s/\x0a.*//s;
-  $n=~s/[^\x20-\x7e]//g;
-  $n=~s/\s+$//;
-  return substr($n,0,15);
- }
- return "";
+ require PGEdidCaps;
+ return PGEdidCaps::edid_monitor_name(shift);
 }
 
 # Peaks the display declares: (dv max, dv min, hdr max, hdr min) in cd/m2.

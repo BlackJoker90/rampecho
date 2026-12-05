@@ -231,6 +231,20 @@ sub _dv_alternatives {
  return \@alt;
 }
 
+# Dolby Vision refused for a display without a Dolby Vision block: which
+# display (an AV receiver in the chain declares its own EDID), and the modes
+# it does take, as the client has to choose one itself.
+sub _no_dv_reason {
+ my ($d)=@_;
+ my $name=(defined $d->{name} && $d->{name} ne "") ? " ($d->{name})" : "";
+ my @take=("SDR");
+ push(@take,"HDR10") if($d->{has_hdr_st2084});
+ push(@take,"HLG") if($d->{has_hdr_hlg});
+ my $take=(@take == 1) ? "It takes SDR only: choose SDR."
+                       : "It takes ".join(", ",@take[0..$#take-1])." and $take[-1]: choose one of them.";
+ return "The display$name does not declare Dolby Vision in its EDID. $take";
+}
+
 sub _is_2160p_above30 {
  my ($req)=@_;
  return 0 if(!$req->{height} || $req->{height} < 2160 || $req->{interlaced});
@@ -300,7 +314,7 @@ sub signal_check {
   if($dv) {
    my $v=$opt{dv_vsvdb};
    if(!$d->{has_dv} && !($v && !$v->{error})) {
-    return $refuse->("dv","The display does not declare Dolby Vision in its EDID.");
+    return $refuse->("dv",_no_dv_reason($d));
    }
    if($v && !$v->{error}) {
     if($lldv && defined $v->{low_latency} && !$v->{low_latency}) {

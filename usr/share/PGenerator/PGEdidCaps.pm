@@ -11,12 +11,29 @@ use strict;
 use warnings;
 use Exporter qw(import);
 
-our @EXPORT_OK=qw(edid_caps_from_raw edid_caps_unknown);
+our @EXPORT_OK=qw(edid_caps_from_raw edid_caps_unknown edid_monitor_name);
 
 # Caps for "no EDID read": every display-side check is skipped, the board
 # limits still apply.
 sub edid_caps_unknown {
  return {known=>0};
+}
+
+# Display product name descriptor (tag 0xFC) of the base block, printable
+# ASCII up to the line feed, at most 15 characters; "" without one.
+sub edid_monitor_name {
+ my ($raw)=@_;
+ return "" if(!defined $raw || length($raw) < 128);
+ for(my $o=54;$o<=108;$o+=18) {
+  my $d=substr($raw,$o,18);
+  next if(substr($d,0,3) ne "\x00\x00\x00" || ord(substr($d,3,1)) != 0xfc);
+  my $n=substr($d,5,13);
+  $n=~s/\x0a.*//s;
+  $n=~s/[^\x20-\x7e]//g;
+  $n=~s/\s+$//;
+  return substr($n,0,15);
+ }
+ return "";
 }
 
 # Raw EDID bytes -> hashref. {known=>0} when there is no usable base block.
@@ -28,6 +45,7 @@ sub edid_caps_from_raw {
  return edid_caps_unknown() if(join(",",@b[0..7]) ne "0,255,255,255,255,255,255,0");
  my %c=(
   known=>1,
+  name=>edid_monitor_name($edid),
   digital=>($b[20] & 0x80) ? 1 : 0,
   hdmi=>0,                 # HDMI 1.4 VSDB present (else DVI: RGB 8-bit only)
   has_ycbcr444=>0, has_ycbcr422=>0,

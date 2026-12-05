@@ -193,7 +193,7 @@ Press **OK or Menu on the TV remote** and a menu of every pattern appears on the
 
 ### 🚫 Refused settings, with the reason
 
-A setting the Pi or the display cannot carry is **refused instead of quietly changed**: 10-bit RGB at 4K 60 Hz needs 742.5 MHz on the link and the Pi 4 sends at most 600 MHz; a YCbCr format, a bit depth or an HDR mode missing from the display's EDID; TV-led Dolby Vision at 4K 60 Hz or low-latency DV in RGB where the display's Dolby block does not list it. The output stays as it was, the WebUI says why and what works instead, and **patches are refused until working settings arrive** (Calman gets a NAK).
+A setting the Pi or the display cannot carry is **refused instead of quietly changed**: 10-bit RGB at 4K 60 Hz needs 742.5 MHz on the link and the Pi 4 sends at most 600 MHz; a YCbCr format, a bit depth or an HDR mode missing from the display's EDID; TV-led Dolby Vision at 4K 60 Hz or low-latency DV in RGB where the display's Dolby block does not list it. The output stays as it was, the WebUI says why and what works instead, and **patches are refused until working settings arrive** (Calman gets a NAK). Dolby Vision asked for on a display without Dolby Vision names the display from its EDID and the modes it takes, so an AV receiver in the chain shows up by name (ColourSpace shows it in its dialog): "The display (DENON-AVRHD) does not declare Dolby Vision in its EDID. It takes SDR, HDR10 and HLG: choose one of them."
 
 <details>
 <summary>More detail</summary>
