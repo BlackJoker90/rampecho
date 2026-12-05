@@ -79,7 +79,10 @@ made at the others in the same step.
 - Labels: `Braucht Hardware` for Pi/TV/meter work, `Entscheidung` for
   maintainer decisions. Only the maintainer creates labels. Never delete.
 - Before ending a session, reconcile: every card, TASKS.md line and issue the
-  session touched shows the same state at all three places.
+  session touched shows the same state at all three places. The proof is
+  `~/Scripts/openboard-sync-check RAM` (outside the Bash sandbox, read-only)
+  ending with exit 0; exit 2 means "could not check", not "clean". Look at
+  each of its hints. Without the script, reconcile by hand and say so.
 
 ## Verify after a change
 
