@@ -75,7 +75,12 @@ body.layout-desktop #meterCard.meter-two-point-active #meterThumbsRow{flex:0 1 3
 body.layout-desktop #meterCard.meter-two-point-active .meter-thumbs-nav{display:none}
 body.layout-desktop #chartsGreyscaleTwoPointWrap{width:min(680px,100%);margin-left:auto;margin-right:auto}
 body.layout-desktop #chartsGreyscaleTwoPointWrap>div:first-child{grid-template-columns:repeat(2,minmax(0,1fr))!important}
-body.layout-desktop .diag-pattern-layout{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}
+/* Patterns on Desktop: the window's width goes to more pictures in a row, not to wider controls. "Your files" keeps a third of the card, 280 px at least and 384 px at most (a 344 px field and its delete key), and goes under the pictures where they would have less than 316 px beside it (a card with less than 608 px inside: Desktop Zoom 125 % in a narrow window, Live Information open; the 280 px left them 58 px each at 1024 px and 125 %, and nothing with the drawer open). A picture is 200 px or a third of its column and never under 100 px, and the grid adds a column for every 208 px more; the plate select is one field wide. */
+body.layout-desktop .diag-pattern-layout{display:flex;flex-wrap:wrap}
+body.layout-desktop .diag-pattern-layout > .diag-pattern-column{flex:1 1 316px}
+body.layout-desktop .diag-pattern-layout > #diagCustomAssetsCol{flex:0 1 clamp(280px,calc(33.333% - 4px),384px)}
+body.layout-desktop .pat-grid-16x9{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(100px,min(200px,calc((100% - 16px) / 3)))),1fr))}
+body.layout-desktop .diag-g1-more{width:min(100%,var(--meter-key-2))}
 body.layout-desktop .card[data-desktop-workspace="connectivity"] .info-grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 body.layout-desktop .card[data-widget="wifi"] .wifi-list{width:min(680px,100%)}
 body.layout-desktop .settings-card .card-section-head{max-width:680px}
@@ -308,11 +313,27 @@ body.layout-desktop.desktop-utility-open .desktop-utility-drawer{box-shadow:-12p
 .ui-settings-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;width:min(460px,100%)}
 body.layout-desktop #uiSettingsCard .ui-settings-sections{width:min(460px,100%);gap:16px}
 .ui-settings-zoom{display:none}
-/* Desktop: the section grid uses the four theme-swatch columns, so Desktop Zoom spans exactly one swatch column. */
-body.layout-desktop #uiSettingsCard .ui-settings-sections{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 8px;width:100%}
+/* Desktop: the sections stand on the theme swatches' columns (the same tracks and gap). A section takes two of them, and Desktop Zoom's field is one swatch wide. */
+body.layout-desktop #uiSettingsCard .ui-settings-sections{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px 8px;width:100%;container-type:inline-size}
 body.layout-desktop #uiSettingsCard .theme-swatch-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-body.layout-desktop #uiSettingsCard .ui-zoom-select{max-width:none;box-sizing:border-box}
+body.layout-desktop #uiSettingsCard .ui-settings-group:not(.ui-settings-theme){grid-column:span 2}
+body.layout-desktop #uiSettingsCard .ui-zoom-select{width:calc((100% - 8px)/2);max-width:none;box-sizing:border-box}
 body.layout-desktop #uiSettingsCard .ui-settings-zoom{display:block}
+/* One column (under 308 px = 2 x 150 + 8, Live Information open at Desktop Zoom 125 %): a section takes it, and so does the field. */
+@container (max-width:307.98px){
+body.layout-desktop #uiSettingsCard .ui-settings-group:not(.ui-settings-theme){grid-column:1 / -1}
+body.layout-desktop #uiSettingsCard .ui-zoom-select{width:100%}
+}
+/* Five columns (782 px = 5 x 150 + 4 x 8): Desktop Zoom takes one, so the three sections keep one row. */
+@container (min-width:782px) and (max-width:939.98px){
+body.layout-desktop #uiSettingsCard .ui-settings-group.ui-settings-zoom{grid-column:span 1}
+body.layout-desktop #uiSettingsCard .ui-zoom-select{width:100%}
+}
+/* Four columns of 164 px or more (680 px = 4 x 164 + 3 x 8) hold the widest heading (161 px) and the layout switch (158 px): one column each. */
+@container (min-width:680px) and (max-width:781.98px){
+body.layout-desktop #uiSettingsCard .ui-settings-group:not(.ui-settings-theme){grid-column:span 1}
+body.layout-desktop #uiSettingsCard .ui-zoom-select{width:100%}
+}
 .ui-zoom-select{width:100%;max-width:130px;min-height:var(--control-h);padding:8px 24px 8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--surface-field);color:var(--text-primary);font-size:var(--fs-sm);cursor:pointer}
 .ui-settings-group{min-width:0}
 .ui-settings-group h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--fs-sm);color:var(--text-primary)}
@@ -927,8 +948,14 @@ body.layout-tablet .tablet-jump-nav:not([hidden]){left:8px;right:8px;bottom:calc
 .conn-badge{box-shadow:none}
 .card-section-icon{color:var(--text-muted)}
 /* Device facts: three to a row. A Pi with both interfaces up shows nine, which closes
-   the grid; four to a row left the ninth tile alone beside three empty cells. */
+   the grid; four to a row left the ninth tile alone beside three empty cells.
+   Where the card has 1272 px for them, six to a row (nine tiles: six and three),
+   the step Output's settings take; readouts, facts and Software Update end at
+   2556 px, six tiles of 416 px. So a tile and the select in it stop growing with
+   the window, and a readout stands over one tile, from that step on over two. */
 body.layout-desktop .devinfo-facts:not(.update-facts){grid-template-columns:repeat(3,minmax(0,1fr))}
+@container facts (min-width:1272px){body.layout-desktop .devinfo-facts:not(.update-facts){grid-template-columns:repeat(6,minmax(0,1fr))}}
+body.layout-desktop .devinfo-card :is(.devinfo-vitals,.devinfo-facts:not(.update-facts),#updateContent){max-width:2556px}
 /* One field height in a row of fields. */
 :is(#apSsid,#apPass,#lgManualIp,#lgPictureMode,#resolveIp,#resolvePort,#resolvePatchSize,#meterPatternDelay,input.meter-input-disabled,.lg-current-input-value){min-height:var(--control-h);box-sizing:border-box}
 /* A warning or a parting action is a key with its colour in the word, not a drawn outline. */
@@ -1239,6 +1266,15 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] .signal-overview > .preset-bar:not(.is-empty){display:flex;flex-direction:column}
 :root[data-skin="glow"][data-theme] .preset-bar:not(.is-empty) .preset-row{margin-top:auto}
 :root[data-skin="glow"][data-theme] .preset-bar:not(.is-empty) .preset-row > select{max-width:none}
+/* Desktop: the preset select is one field wide (344 px) and Save and Delete follow it; the name field of
+   the save form is one field wide too, so the two end on one edge once both have their 344 px. In a
+   Display Settings card with 520 px or less inside (the container these rules ask) the select and the
+   name field keep their own line, whole (the rule beside .preset-save-row in webui-theme.css): Live
+   Information open beside a narrow window. */
+@container (min-width:520.02px){
+ :root[data-skin="glow"][data-theme] body.layout-desktop .preset-bar:not(.is-empty) .preset-row > select,
+ :root[data-skin="glow"][data-theme] body.layout-desktop .preset-bar .preset-save-row .ccss-input{max-width:var(--meter-key-2)}
+}
 /* On the desktop the panel is as tall as the ports or the Calman settings beside it: between the filter and the list it says what the
    fields hold, the chosen preset's chips or that none is chosen, instead of an empty band (audit 2026-11-16). */
 :root[data-skin="glow"][data-theme] body.layout-desktop .signal-overview > .preset-bar:not(.is-empty) > .preset-chips{order:1;margin:auto 0}
@@ -1459,7 +1495,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 /* In the narrow column the verdict stacks: words, then the two actions. */
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-verdict{grid-template-columns:auto minmax(0,1fr);gap:12px 16px;padding:16px 16px}
 :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-actions{grid-column:1 / -1;justify-content:stretch}
-:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-actions .btn{flex:1 1 0;justify-content:center}
+:root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash > #selftestCard .selftest-actions .btn{flex:1 1 0;max-width:var(--meter-key);justify-content:center}
 /* On a row of its own the two actions stand beside the words, where the card has the room for both. */
 @container (min-width:520px){
  :root[data-skin="glow"][data-theme] body.layout-desktop .dashboard.glow-dash.glow-test-wide > #selftestCard .selftest-verdict{grid-template-columns:auto minmax(0,1fr) auto}
@@ -1509,6 +1545,8 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 @media(max-width:900px){.glow-pls{grid-template-columns:minmax(0,1fr)}}
 /* A narrow card (phone, drawer open, Desktop Zoom): a list is a row (name, what it holds, Start); the description stays on the wider ones. */
 .glow-lists{container:glowlists / inline-size}
+/* Desktop: a playlist card is 304 px or a third of the row, and the row adds a column for every 316 px more, so a card and its Start key stop growing with the window. */
+@container glowlists (min-width:600px){body.layout-desktop .glow-pls{grid-template-columns:repeat(auto-fill,minmax(min(304px,calc((100% - 24px) / 3)),1fr))}}
 @container glowlists (max-width:599px){
  .glow-pls{grid-template-columns:minmax(0,1fr);gap:8px}
  .glow-pl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 12px 12px 16px}
@@ -1534,6 +1572,12 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] body.layout-tablet #updateContent > .btn-grid > .btn{min-height:44px}
 :root[data-skin="glow"][data-theme] #updateContent > :is(.update-status,.update-notes,.update-section){grid-column:1 / -1}
 :root[data-skin="glow"][data-theme] #updateContent > :is(.update-status,.update-notes){margin-top:0}
+/* Wide card (1272 px inside, the step of the facts above): the grid has their six columns and keeps its shape, the three facts on the first three and the actions under them. */
+@container facts (min-width:1272px){
+ :root[data-skin="glow"][data-theme] body.layout-desktop #updateContent{grid-template-columns:repeat(6,minmax(0,1fr))}
+ :root[data-skin="glow"][data-theme] body.layout-desktop #updateContent > .update-facts > .info-item{grid-row:1}
+ :root[data-skin="glow"][data-theme] body.layout-desktop #updateContent > .btn-grid > .btn{grid-row:2}
+}
 /* Narrow card (phone, half-width column): three columns leave a date or a
    button name no room, so facts and actions stand in one column, full width. */
 @container facts (max-width:560px){

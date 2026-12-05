@@ -909,6 +909,7 @@
       "**Do** put long explanations behind a help mark, and show what the cable carries in the field it concerns."
     ],
     "donts": [
+      "**Don't** let a select, field or button take a share of the window on Desktop (`width:100%` in a fixed number of `1fr` columns): give it its module, or let the grid add columns.",
       "**Don't** use monospace, typewriter, stencil or lettering faces for UI text, or anything retro or manual-like (the rejected \"Service Manual\" direction).",
       "**Don't** draw 1 px frames around tiles, tabs or panels, beyond the lines the Glow look names for cards, tiles and keys.",
       "**Don't** add a second accent colour or a gradient to the chrome.",
