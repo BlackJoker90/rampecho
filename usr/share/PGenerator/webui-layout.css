@@ -116,6 +116,8 @@ body.layout-desktop.desktop-utility-open .desktop-utility-drawer{transform:trans
 .signal-alert-dismiss{display:block;margin:8px 0 0 auto}
 .signal-alert[data-tone="owner"]{border-color:color-mix(in srgb,var(--status-calibration) 45%,var(--border));background:color-mix(in srgb,var(--status-calibration) 8%,var(--warn-base))}
 .signal-alert[data-tone="owner"] strong{color:var(--status-calibration)}
+/* Light themes: the orange lead is under 4.5:1 on the alert's ground; the warning text tone reads (as #hdmiWarnBadge). */
+[data-theme="light"] :is(.signal-alert:not([data-tone]),.desktop-utility-alert) strong{color:var(--warning-text)}
 /* Signal field groups (Display Settings, HDR, DV): a fieldset, so the lock
    while calibration software owns the signal overrides each field's own
    disabled state without touching it (pgSignalOwnerSync). */
