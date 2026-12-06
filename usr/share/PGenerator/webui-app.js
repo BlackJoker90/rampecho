@@ -19422,7 +19422,7 @@ function meterLiveWireRgbCodes(src){
 function meterLiveWireRgbMarkup(src){
  const wire=meterLiveWireRgbCodes(src);
  if(!wire) return '--';
- return '<span class="meter-live-rgb-triplet">'+meterLiveRgbMarkup(wire.codes)+'</span> <span style="color:var(--text-muted);font-size:.85em">('+wire.bits+')</span>';
+ return '<span class="meter-live-rgb-triplet">'+meterLiveRgbMarkup(wire.codes)+'</span> <span style="color:var(--text-muted);font-size:max(.85em,var(--fs-2xs));white-space:nowrap">('+wire.bits+')</span>';
 }
 
 function meterUpdateLiveReadingDetails(src,isMeasured){

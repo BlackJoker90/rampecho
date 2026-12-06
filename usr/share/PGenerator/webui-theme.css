@@ -750,6 +750,8 @@ body.layout-desktop [data-widget="lg"] .grid>.field>input:not([type=checkbox]),b
 .meter-live-tgt{font-size:var(--fs-xs);color:var(--text2);font-weight:400;white-space:nowrap}
 .meter-live-detail-label{color:var(--text2);white-space:nowrap}
 .meter-live-rgb-triplet{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Live Information's Wire codes may put their bit depth on a line of its own: four-digit codes do not fit a phone's readout on one. */
+#meterLiveRgbWire{white-space:normal}
 .meter-live-rgb-triplet .r{color:var(--chart-rgb-r)}.meter-live-rgb-triplet .g{color:var(--chart-rgb-g)}.meter-live-rgb-triplet .b{color:var(--chart-rgb-b)}
 .meter-live-desktop-details{display:none}
 body.layout-tablet .meter-live-primary-values{flex-wrap:nowrap!important;overflow-x:auto;padding-bottom:2px}

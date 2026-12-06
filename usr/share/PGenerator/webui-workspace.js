@@ -12421,13 +12421,19 @@ function meterSeriesThumbsUseScroll(stepCount){
  return !!(mobile && count>11);
 }
 
+// Colour patches are wide enough for the 12 px labels of the ColorChecker,
+// SG and saturation series (the widths of the 11 px labels before, grown with
+// the type; the shortest step also holds "Magenta"); longer names, such as
+// lattice codes or "(out of gamut)" marks, can still be cut. Steps, not
+// measured widths: the colour ΔE chart spaces its bars evenly, and widths
+// that vary per label move the bars further from their patches.
 function meterSeriesThumbWidth(step){
  const isColorSeries=(meterActiveSeriesType==='colors'||meterActiveSeriesType==='saturations');
  if(isColorSeries){
   const name=String((step&&step.name)||'').trim();
-  if(name.length>12) return 60;
-  if(name.length>8) return 54;
-  return 46;
+  if(name.length>12) return 64;
+  if(name.length>8) return 59;
+  return 52;
  }
  return 34;
 }
@@ -12852,7 +12858,7 @@ function meterBuildPatchThumbs(sortedSteps,completedIres,currentIre){
 	  const isGrey=meterSeriesStepIsGreyscale(step);
 	  const label=isGrey?meterGreyscaleStepLabel(step):(step.name||'');
 	  const thumbWidth=scrollMode?String(distributedGreyThumbWidth(index)||meterSeriesThumbWidth(step)):'';
-	  const fontSize='11px';
+	  const fontSize='12px'; // the patch is drawn in px (28 px high), its label too
 	  const border=(isGrey&&customGreyscaleThumbs)?'1px solid var(--border)':'0';
 	  const colorKey=[step.r,step.g,step.b,step.preview_r,step.preview_g,step.preview_b].join(',');
 	  return [meterStepNameKey(step),label,thumbWidth,fontSize,border,colorKey,overPeak[index]?'1':'0'].join('\x1f');
@@ -12869,7 +12875,7 @@ function meterBuildPatchThumbs(sortedSteps,completedIres,currentIre){
    const textColor=meterContrastTextColor(bgColor);
   const label=isGrey?meterGreyscaleStepLabel(step):(step.name||'');
   const thumbWidth=scrollMode?(distributedGreyThumbWidth(index)||meterSeriesThumbWidth(step)):0;
-  const fontSize='11px';
+  const fontSize='12px';
   const border=(isGrey&&customGreyscaleThumbs)?'1px solid var(--border)':'0';
   const padX=isGrey?'2px':'1px';
   const flexStyle=scrollMode?('flex:0 0 '+thumbWidth+'px;min-width:'+thumbWidth+'px;'):'flex:1 1 0;min-width:0;';
@@ -15855,11 +15861,11 @@ function showColorReadingDetail(rd,opts){
  h+='<span style="display:inline-block;width:18px;height:18px;border-radius:3px;background:'+targetColor+';vertical-align:middle;margin-right:8px"></span>';
  h+='<span style="color:var(--text-primary);font-weight:700;font-size:14px">'+pgHtmlEsc(view.name||'')+'</span></div>';
  h+='<div style="display:flex;gap:8px;margin-bottom:12px;justify-content:center">';
- h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+targetColor+'"></div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">Target</div></div>';
- h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+measuredColor+';'+(hasMeasuredXYZ?'':'opacity:.35')+'"></div><div style="font-size:11px;color:var(--text-muted);margin-top:2px">Measured'+(isUnread?' (none)':'')+'</div></div></div>';
+ h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+targetColor+'"></div><div style="font-size:var(--fs-2xs);color:var(--text-muted);margin-top:2px">Target</div></div>';
+ h+='<div style="text-align:center"><div style="width:52px;height:32px;border-radius:4px;border:1px solid var(--border);background:'+measuredColor+';'+(hasMeasuredXYZ?'':'opacity:.35')+'"></div><div style="font-size:var(--fs-2xs);color:var(--text-muted);margin-top:2px">Measured'+(isUnread?' (none)':'')+'</div></div></div>';
  h+='<table style="width:100%;font-size:12px;border-collapse:collapse">';
  const chartAxis=meterCieChartAxis();
- h+='<tr><td style="padding:3px 0;color:var(--text-muted);white-space:nowrap" title="The exact per-channel codes the renderer emits for this patch, in the transport bit depth">Wire RGB</td><td style="text-align:right;padding:3px 0;color:var(--text-primary);white-space:nowrap">'+((typeof meterLiveWireRgbMarkup==='function')?meterLiveWireRgbMarkup(view):'--')+'</td></tr>';
+ h+='<tr><td style="padding:3px 0;color:var(--text-muted);white-space:nowrap" title="The exact per-channel codes the renderer emits for this patch, in the transport bit depth">Wire RGB</td><td style="text-align:right;padding:3px 0;color:var(--text-primary)">'+((typeof meterLiveWireRgbMarkup==='function')?meterLiveWireRgbMarkup(view):'--')+'</td></tr>';
  h+='<tr><td style="padding:3px 0;color:var(--text-muted)">Target '+chartAxis.x+'</td><td style="text-align:right;padding:3px 0;color:var(--text-primary)">'+(tgt?tgt.x.toFixed(4):'--')+'</td></tr>';
  h+='<tr><td style="padding:3px 0;color:var(--text-muted)">Measured '+chartAxis.x+'</td><td style="text-align:right;padding:3px 0;color:var(--text-primary)">'+(mx!=null?mx.toFixed(4):'--')+'</td></tr>';
  h+='<tr style="border-top:1px solid var(--divider)"><td style="padding:3px 0;color:var(--text-muted)">Target '+chartAxis.y+'</td><td style="text-align:right;padding:3px 0;color:var(--text-primary)">'+(tgt?tgt.y.toFixed(4):'--')+'</td></tr>';
