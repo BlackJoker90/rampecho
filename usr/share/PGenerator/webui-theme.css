@@ -1893,10 +1893,9 @@ background:linear-gradient(135deg,var(--sw-bg) 0 50%,var(--sw-card) 50% 100%)}
 .playlist-rail{display:flex;gap:12px;margin:16px -4px 12px;padding:4px 4px 8px;list-style:none;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 4px;scrollbar-width:thin}
 .playlist-rail-step{flex:1 1 112px;min-width:96px;max-width:168px;scroll-snap-align:center}
 .playlist-rail-step button{position:relative;display:flex;flex-direction:column;gap:8px;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:var(--r-md)}
-.playlist-rail-step .pat-thumb{width:100%;border-radius:var(--r-sm);transition:box-shadow .2s ease-out,opacity .2s ease-out}
-.playlist-rail-step.is-done .pat-thumb{opacity:.45}
+.playlist-rail-step .pat-thumb{width:100%;border-radius:var(--r-sm);transition:box-shadow .2s ease-out}
 .playlist-rail-step.is-current .pat-thumb{box-shadow:0 0 0 2px var(--deck)}
-.playlist-rail-step button:hover .pat-thumb{opacity:1;box-shadow:0 0 0 2px color-mix(in srgb,var(--deck) 55%,transparent)}
+.playlist-rail-step button:hover .pat-thumb{box-shadow:0 0 0 2px color-mix(in srgb,var(--deck) 55%,transparent)}
 .playlist-rail-step button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}
 .playlist-rail-num{position:absolute;top:5px;left:5px;min-width:18px;height:18px;padding:0 4px;border-radius:var(--r-md);font-size:var(--fs-2xs);font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;color:#fff;background:rgba(0,0,0,.62)}
 .playlist-rail-step.is-current .playlist-rail-num{background:var(--accent-fill);color:var(--on-accent)}
