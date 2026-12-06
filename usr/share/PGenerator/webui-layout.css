@@ -260,7 +260,7 @@ body.meter-stop-active.layout-desktop .desktop-sidebar{filter:grayscale(.25);opa
 [data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(:disabled),
 [data-theme="light"] select:not(:disabled),[data-theme="light"] textarea:not(:disabled),[data-theme="light"] .meter-card-header-select,
 [data-theme="light"] .inline-select,[data-theme="light"] .pat-btn,[data-theme="light"] .meter-chart-inline-input,
-[data-theme="light"] .meter-inline-value input{background-color:var(--surface-field)!important;color:var(--text-primary)!important}
+[data-theme="light"] .meter-inline-value input:not([type=checkbox]):not(:disabled){background-color:var(--surface-field)!important;color:var(--text-primary)!important}
 [data-theme="light"] #meterSettingsGrid #meterHdrDiffuseWhite.meter-input-disabled{background-color:var(--surface-field)!important;color:var(--text-primary)!important}
 [data-theme="light"] .mode-select-wrap select{color:transparent!important}
 [data-theme="light"] .meter-card-header-select option,[data-theme="light"] .meter-card-header-select optgroup,
@@ -1217,6 +1217,9 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 /* A ticked box is a chosen option too (two radios carry the accent inline, hence !important). */
 :root[data-skin="glow"][data-theme] input:is([type=checkbox],[type=radio]){accent-color:var(--text-primary)!important}
 
+/* The box draws itself (appearance:none above), so accent-color does not reach it: it is lit as the chosen keys are. A disabled one keeps its own look. */
+:root[data-skin="glow"][data-theme] input[type=checkbox]:not(.pg-switch *):checked:not(:disabled){background:var(--glow-pressed);border-color:var(--text-primary)}
+:root[data-skin="glow"][data-theme] input[type=checkbox]:not(.pg-switch *):checked:not(:disabled)::after{border-color:var(--glow-lit)}
 /* ---- Phone and tablet dock ---- */
 :root[data-skin="glow"][data-theme] body.layout-tablet .tablet-jump-nav:not([hidden]){background:var(--glow-raised);border-radius:22px;box-shadow:inset 0 0 0 1px var(--glow-line2),0 34px 0 12px var(--surface-page)}
 :root[data-skin="glow"][data-theme] .tablet-nav-btn{border-radius:17px}
