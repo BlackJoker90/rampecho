@@ -2099,14 +2099,6 @@ our $_lut_native_success_key="";
 our $_lut_native_success_packed="";
 our $_lut_native_success_size=0;
 
-sub _lut_native_reset_run_cache {
- %_lut_native_failures=();
- @_lut_native_failure_order=();
- $_lut_native_success_key="";
- $_lut_native_success_packed="";
- $_lut_native_success_size=0;
-}
-
 sub _lut_native_helper_build_id {
  my ($path)=@_;
  my @st=stat($path);
@@ -4412,71 +4404,6 @@ sub reset_3d_lut_to_unity_before_profile {
 # PGMath owns the shared ST 2084, ICtCp and delta-E implementations used by
 # both AutoCal workers. The code below owns only the 3D correction policy.
 
-# Taper for the HDR20 post-cal shadow correction. 0 at index 0 (true
-# black pinned); linear 0->1 for 0 < i < 14 (ramp up from black;
-# protects sub-1.4% IRE); 1.0 for 14 <= i <= band_top; linear 1->0 for
-# band_top < i <= taper_top (tapering back to 0); 0 beyond taper_top.
-# band_top / taper_top are 1024-point DPG-domain indices mapping to
-# the spec's band_top_ire / taper_top_ire knobs (defaults 25 / 30 IRE
-# -> indices 257 / 308). The band START is fixed at idx 14 (1.4% IRE)
-# -- that anchor is a hard constraint of the HDR20 26-pt ladder and
-# must not move with the band/taper knobs.
-sub hdr20_postcal_taper {
- my ($i,$band_top,$taper_top)=@_;
- $band_top=257 if(!defined($band_top) || $band_top+0 <= 0);
- $band_top=$band_top+0;
- $taper_top=308 if(!defined($taper_top) || $taper_top+0 <= 0);
- $taper_top=$taper_top+0;
- $i=int($i+0) if(defined($i));
- return 0 if(!defined($i) || $i <= 0);
- return 0 if($i > $taper_top);
- my $band_start=14;
- if($i < $band_start) { return ($i+0)/$band_start; }
- if($i <= $band_top) { return 1.0; }
- my $denom=$taper_top-$band_top;
- return ($denom <= 0) ? 0 : (1.0 - (($i-$band_top)+0)/$denom);
-}
-
-# Build the corrected 3x1024 DPG array from the committed base + magnitude
-# M (in DPG counts, luminance-neutral: same subtraction on R, G, B).
-# DPG_base is the array the 3D worker received from the WebUI in
-# full_workflow_dpg_data (or hdr20_1d_dpg_data). The output keeps the
-# base's index 0 = 0 (true black pinned) and stays ascending by the
-# caller's choice of monotone-clamp afterwards.
-sub hdr20_postcal_apply_correction {
- # DPG_base is the planar 3072-element array committed by the worker:
- # R = [0..1023], G = [1024..2047], B = [2048..3071]. This matches the
- # identity build in usr/sbin/pgenerator-lg (channel-major push) and the
- # readback checks that key off my $base = $channel*1024.
- # Apply the same magnitude `sub` to R/G/B (luminance-neutral) and
- # return a NEW 3072-element planar array; do not mutate the input.
- # The loop walks channel-major so the output ordering matches the
- # spec: out[0..1023] = R block, out[1024..2047] = G block,
- # out[2048..3071] = B block. The taper is per-index `k` (a single
- # channel-independent shadow band), so we compute `sub` once per k and
- # apply it to all three channels.
- my ($dpg_base,$M,$band_top,$taper_top)=@_;
- return undef if(ref($dpg_base) ne "ARRAY" || scalar(@{$dpg_base}) != 3072);
- $M=0 if(!defined($M));
- $M=$M+0;
- my @out=(0) x 3072;
- for(my $channel=0;$channel<3;$channel++) {
-  my $base=$channel*1024;
-  for(my $k=0;$k<1024;$k++) {
-   my $t=($k == 0) ? 0 : hdr20_postcal_taper($k,$band_top,$taper_top);
-   my $sub=int($M*$t+0.5);
-   my $v=$dpg_base->[$base+$k]-$sub;
-   $v=0 if($v < 0);
-   $out[$base+$k]=$v;
-  }
- }
- # Pin true black at index 0 of EACH channel block.
- $out[0]=0;
- $out[1024]=0;
- $out[2048]=0;
- return \@out;
-}
-
 # Monotone-clamp each channel block of a planar 3072-element DPG
 # array ascending, floor at 0, and pin block index 0 = 0 (true black).
 # Block layout: R = [0..1023], G = [1024..2047], B = [2048..3071].
@@ -4503,8 +4430,7 @@ sub hdr20_postcal_monotone_clamp {
 }
 
 # Build the corrected 3x1024 DPG array from the committed base + a list
-# of per-anchor counts. Replaces the single-M flat-taper
-# (hdr20_postcal_apply_correction) approach with a PER-ANCHOR piecewise
+# of per-anchor counts. Replaces a single-M flat taper with a PER-ANCHOR piecewise
 # correction: each anchor's measured lift drives its OWN magnitude of
 # roll-down, so mids don't get over-corrected when only the 5% anchor
 # was lifted. Luminance-neutral: same sub on R, G, B (PQ-lifted panels
@@ -5182,7 +5108,12 @@ sub run_hdr20_postcal_shadow_correction {
      next if($error || !$reading);
      my $xyz=reading_xyz($reading);
      my $y=(ref($xyz) eq "ARRAY") ? ($xyz->[1]+0) : 0;
-     next if($y <= 0);
+     # A zero read_step confirmed (the patch read all-zero again after a 25%
+     # neutral health check proved the meter responds) means the shelf
+     # crushed this anchor; it is no failed read. Skipping it left the anchor
+     # unresolved and re-read on every later shelf, each time through the
+     # full zero re-read sequence.
+     next if($y <= 0 && !$reading->{"zero_confirmed_by_reference"});
      if($y < 0.88*$probe_base_y{$ai}) {
       $resolved{$ai}=$X;
       $bracket_lo{$ai}=$lo_prev;
@@ -5524,6 +5455,15 @@ if($signal_mode eq "hdr10" && $method ne "matrix" && $method ne "imported") {
  $method="matrix";
  $config->{"solve_matrix_only"}=1 if($config->{"solve_only"});
 }
+# HDR10 has no post-check here. The cube is solved in the 2.2 calibration
+# domain (PQ processing off, as LG HDR is calibrated), the post-check would
+# measure after CAL_END with PQ on, and its targets fit neither. HDR is
+# verified by the Web UI's post-cal series, measured in ST 2084.
+my $post_check_unavailable=($signal_mode eq "hdr10" && $config->{"post_check"}) ? "hdr10" : "";
+if($post_check_unavailable ne "") {
+ log_line("HDR10 has no 3D post-check; post_check ignored");
+ $config->{"post_check"}=0;
+}
 $config->{"method"}=$method;
 $config->{"target_gamut"}=sanitize_target_gamut($config->{"target_gamut"},$signal_mode);
 $config->{"target_gamma"}=sanitize_target_gamma($config->{"target_gamma"},$signal_mode);
@@ -5604,6 +5544,11 @@ my $state={
  target_gamma => $config->{"target_gamma"},
  calibration_target_context => {%{$run_target_context}},
  observer => (($config->{"observer"}||"") =~ /^(?:1931_2|1964_10|2015_2|2015_10)$/ ? $config->{"observer"} : "1931_2"),
+ # The post-check this run asks for, after the HDR10 refusal. The gate after
+ # the upload reads this key; it also needs no fixture, and a verified upload
+ # when one was requested.
+ post_check => json_bool($config->{"post_check"}),
+ ($post_check_unavailable ne "" ? (post_check_unavailable => $post_check_unavailable) : ()),
 };
 if($retry_upload_only) {
  $state->{"retry_upload_only"}=json_true();
@@ -6194,7 +6139,7 @@ eval {
  $config->{"low_light_expected_black_y"}=$model->{"black"}[1]+0
   if(ref($model) eq "HASH" && ref($model->{"black"}) eq "ARRAY" && defined($model->{"black"}[1]) && ($model->{"black"}[1]+0) >= 0);
 
- if($config->{"post_check"} && !$config->{"fixture_mode"}
+ if($state->{"post_check"} && !$config->{"fixture_mode"}
    && (!$upload_requested || $state->{"upload_verified"})) {
   my @post=post_check_steps($config);
   $state->{"phase"}="post_check";

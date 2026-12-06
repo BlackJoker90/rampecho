@@ -61,17 +61,6 @@ our $LG_AUTOCAL_SDR26_DPG_SEED_IDXES = [21];
 my $_target_white_override = undef;
 my $_target_black_override = undef;
 
-# Test/runtime hook: set the Target White / Target Black overrides
-# explicitly (numeric to override, undef to use measured). Returns the
-# effective (white,black) tuple.
-sub autocal_set_target_overrides {
- my ($white,$black)=@_;
- $_target_white_override = (defined($white) && $white =~ /^[0-9.]+$/ && $white+0 > 0) ? ($white+0) : undef;
- $_target_black_override = (defined($black) && $black =~ /^[0-9.]+$/ && $black+0 >= 0) ? ($black+0) : undef;
- return ($_target_white_override, $_target_black_override);
-}
-sub autocal_target_overrides { return ($_target_white_override, $_target_black_override); }
-
 $SIG{TERM} = sub { $cancelled = 1; };
 $SIG{INT} = sub { $cancelled = 1; };
 
@@ -240,7 +229,68 @@ sub decode_json_safe {
  return defined($data) ? $data : $fallback;
 }
 
+# Wall-clock accounting, written to the log so a real run shows where its
+# time goes: one line per meter read (requested settle and the whole read,
+# failed and timed-out reads included), one per Web UI call (uploads,
+# patterns, TV settings) and a summary at exit. Meter calls are only summed;
+# read_step_once logs the read as a whole. Only a run started as a script
+# sets enabled.
+our %_autocal_timing=(enabled=>0, started=>time(), reads=>0, read_ms=>0, settle_ms=>0, failed_reads=>0, failed_read_ms=>0, api=>{});
+
+sub _autocal_timing_ms { return int((time()-$_[0])*1000+0.5); }
+
 sub api_json {
+ my ($method,$path)=@_;
+ my $started=time();
+ my $result=_api_json_request(@_);
+ my $ms=_autocal_timing_ms($started);
+ (my $key=defined($path) ? $path : "")=~s/\?.*//s;
+ my $entry=($_autocal_timing{api}{($method||"GET")." $key"}||={ calls=>0, ms=>0, max_ms=>0 });
+ $entry->{calls}++;
+ $entry->{ms}+=$ms;
+ $entry->{max_ms}=$ms if($ms > $entry->{max_ms});
+ log_line("timing: ".($method||"GET")." $key $ms ms") if($_autocal_timing{enabled} && $key !~ m{^/api/meter/read});
+ return $result;
+}
+
+# The run summary, written once: by a finished run before its log goes into
+# the run record, by any other run at exit.
+sub autocal_timing_summary {
+ return if(!$_autocal_timing{enabled} || $_autocal_timing{summary_written});
+ $_autocal_timing{summary_written}=1;
+ log_line(sprintf("timing summary: run %d ms, %d meter reads %d ms (settle requested %d ms), %d failed reads %d ms",
+  _autocal_timing_ms($_autocal_timing{started}),$_autocal_timing{reads},$_autocal_timing{read_ms},$_autocal_timing{settle_ms},
+  $_autocal_timing{failed_reads},$_autocal_timing{failed_read_ms}));
+ my $api=$_autocal_timing{api};
+ foreach my $key (sort { $api->{$b}{ms} <=> $api->{$a}{ms} } keys %{$api}) {
+  log_line(sprintf("timing summary: %s %d calls %d ms (max %d ms)",$key,$api->{$key}{calls},$api->{$key}{ms},$api->{$key}{max_ms}));
+ }
+}
+
+END { autocal_timing_summary(); }
+
+# A finished run's record: the timing summary goes into the log first, so the
+# grey-log.txt snapshot carries it.
+sub autocal_record_run {
+ my ($config,$state)=@_;
+ autocal_timing_summary();
+ return if(!$PGAC_LOADED);
+ eval {
+  my $rid = (ref($config) eq 'HASH' ? $config->{'run_id'} : '') || PGAutoCalRun::current();
+  if(defined($rid) && $rid ne '') {
+   PGAutoCalRun::run_snapshot($rid, 'grey-state.json', $state_file, 0);
+   PGAutoCalRun::run_snapshot($rid, 'grey-log.txt', '/tmp/meter_lg_autocal.log', 0);
+   PGAutoCalRun::run_stage($rid, '1d_generate', {
+    ok           => (($state->{'status'}||'') eq 'complete') ? JSON::PP::true : JSON::PP::false,
+    tv_message   => $state->{'message'} || '',
+    worker_status=> $state->{'status'} || '',
+   });
+  }
+  1;
+ };
+}
+
+sub _api_json_request {
  my ($method,$path,$payload,$timeout)=@_;
  $method ||= "GET";
  $timeout ||= 30;
@@ -595,11 +645,6 @@ sub ddc_target_for_step {
  return undef;
 }
 
-sub autocal_skip_duplicate_ddc_slot {
- my ($step)=@_;
- return 0;
-}
-
 sub lg_autocal_26_full_ddc_spine_enabled {
  my ($config)=@_;
  return 0 if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"} || !$config->{"lg_autocal_26_full_ddc_spine"});
@@ -846,21 +891,10 @@ sub apply_post_commit_verify_gate {
  }
 }
 
-sub high_low_stride_steps {
- my (@steps)=@_;
- @steps=sort { ($a->{"ire"}||0) <=> ($b->{"ire"}||0) } grep { ref($_) eq "HASH" } @steps;
- my @ordered;
- while(@steps) {
-  push @ordered,pop(@steps) if(@steps);
-  push @ordered,shift(@steps) if(@steps);
- }
- return @ordered;
-}
-
 sub order_autocal_steps {
 	 my ($steps,$config)=@_;
 	 return () if(ref($steps) ne "ARRAY");
-	 my @valid=grep { ref($_) eq "HASH" && defined($_->{"ire"}) && abs(($_->{"ire"}+0)) >= 0.001 && ddc_target_for_step($_) && !autocal_skip_duplicate_ddc_slot($_) } @{$steps};
+	 my @valid=grep { ref($_) eq "HASH" && defined($_->{"ire"}) && abs(($_->{"ire"}+0)) >= 0.001 && ddc_target_for_step($_) } @{$steps};
 	 if(ref($config) eq "HASH" && lg_autocal_26_sdr_headroom_enabled($config)) {
   my %normal_ddc_slot;
   foreach my $step (@valid) {
@@ -1159,15 +1193,6 @@ sub lstar {
  $ratio=0 if(!defined($ratio) || $ratio < 0);
  return (903.2963*$ratio) if($ratio <= 0.008856451679);
  return 116*($ratio ** (1/3))-16;
-}
-
-sub clamp_unit {
- my ($value)=@_;
- $value=0 if(!defined($value));
- $value+=0;
- return 0 if($value < 0);
- return 1 if($value > 1);
- return $value;
 }
 
 my %_autocal_target_context_cache;
@@ -1580,14 +1605,6 @@ sub autocal_config_is_post_series_adjust {
 sub autocal_config_is_post_series_revert {
  my ($config)=@_;
  return (ref($config) eq "HASH" && $config->{"full_autocal_post_series_revert"}) ? 1 : 0;
-}
-
-sub lg_autocal_26_standalone_committed_cleanup_enabled {
- my ($config)=@_;
- return 0 if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"});
- return 1 if(autocal_config_is_post_3d_polish($config));
- return 0 if($config->{"full_workflow"} || autocal_config_is_touchup($config));
- return 1;
 }
 
 sub lg_autocal_26_oled_shadow_detail_compensation_enabled {
@@ -2202,13 +2219,6 @@ sub apply_peak_headroom_reference {
 	 return $$white_y_ref;
 	}
 
-sub keep_peak_headroom_white_reference {
-	 my ($config,$state)=@_;
-	 return 0 if(ref($config) ne "HASH" || !lg_autocal_26_sdr_headroom_enabled($config));
-	 return 0 if(ref($state) ne "HASH");
-	 return (defined($state->{"peak_headroom_reference"}) && ($state->{"peak_headroom_reference"}+0) > 0) ? 1 : 0;
-}
-
 sub update_white_reference_for_autocal_step {
 	 my ($config,$state,$step,$reading,$white_y)=@_;
 	 return $white_y if(
@@ -2282,51 +2292,6 @@ sub refresh_headroom_targets_after_white_reference {
  my ($state,$step,$white_y,$target_x,$target_y,$target_gamma,$signal_mode)=@_;
  return 0 if(!autocal_step_is_white($step));
  return refresh_headroom_targets_from_white_reference($state,$white_y,$target_x,$target_y,$target_gamma,$signal_mode);
-}
-
-sub headroom_reference_white_from_target {
- my ($config,$steps,$target_gamma,$signal_mode)=@_;
- return undef if(ref($config) ne "HASH");
- my $headroom_y=$LG_AUTOCAL_HEADROOM_TARGET_LUMINANCE;
- $headroom_y=$config->{"headroom_target_luminance"}+0 if((!defined($headroom_y) || $headroom_y <= 0) && defined($config->{"headroom_target_luminance"}));
- return undef if(!defined($headroom_y) || $headroom_y <= 0);
- my $peak_step=undef;
- if(ref($steps) eq "ARRAY") {
-  foreach my $candidate (@{$steps}) {
-   next if(ref($candidate) ne "HASH");
-   my $fixed=fixed_lg_autocal_step($config,$candidate);
-   next if(!autocal_step_is_peak_headroom($fixed));
-   if(!defined($peak_step) || (($fixed->{"ire"}||0)+0) > (($peak_step->{"ire"}||0)+0)) {
-    $peak_step=$fixed;
-   }
-  }
- }
- return undef if(ref($peak_step) ne "HASH");
- my $stimulus=defined($peak_step->{"stimulus"}) ? ($peak_step->{"stimulus"}+0) : (defined($peak_step->{"ire"}) ? ($peak_step->{"ire"}+0) : undef);
- return undef if(!defined($stimulus) || $stimulus <= 0);
- my $signal=$stimulus/100;
- $signal=1.1 if($signal > 1.1);
- my $linear=target_gamma_linear($signal,$target_gamma,$signal_mode);
- return undef if(!defined($linear) || $linear <= 0);
- my $white_y=$headroom_y/$linear;
- return ($white_y > 0 && $white_y < 10000) ? $white_y : undef;
-}
-
-sub committed_polish_reference_white_y {
- my ($config,$state,$steps,$target_gamma,$signal_mode,$fallback)=@_;
- my $committed_ref=(ref($state) eq "HASH" && defined($state->{"committed_polish_white_y"}) && ($state->{"committed_polish_white_y"}+0) > 0)
-  ? ($state->{"committed_polish_white_y"}+0) : undef;
- return $committed_ref if(defined($committed_ref));
- if(ref($state) eq "HASH" && defined($state->{"target_luminance"}) && ($state->{"target_luminance"}+0) > 0) {
-  return $state->{"target_luminance"}+0;
- }
- if(ref($state) eq "HASH" && defined($state->{"calibrated_white_luminance"}) && ($state->{"calibrated_white_luminance"}+0) > 0) {
-  return $state->{"calibrated_white_luminance"}+0;
- }
- if(ref($state) eq "HASH" && defined($state->{"setup_luminance_reference"}) && ($state->{"setup_luminance_reference"}+0) > 0) {
-  return $state->{"setup_luminance_reference"}+0;
- }
- return (defined($fallback) && $fallback > 0) ? $fallback : undef;
 }
 
 sub lg_extended_sdr_16_255_enabled {
@@ -2499,31 +2464,6 @@ sub mark_stimulus_probe_tried {
 	 return if(ref($tried) ne "HASH");
 	 my $key=stimulus_probe_key($step);
 	 $tried->{$key}=1 if($key ne "");
-}
-
-sub stimulus_probe_steps {
-		 my ($config,$step,$tried)=@_;
-		 return () if(ref($step) ne "HASH" || !defined($step->{"ire"}));
-		 return () if(autocal_step_is_white($step));
-		 my $base=defined($step->{"stimulus"}) ? ($step->{"stimulus"}+0) : ($step->{"ire"}+0);
-		 my $anchor=defined($step->{"expected_stimulus"}) ? ($step->{"expected_stimulus"}+0) : $base;
-		 my $headroom=lg_autocal_26_sdr_headroom_enabled($config) ? 109.5 : 100;
-		 my @offsets=($base >= 100) ? (-2,-4,-6,-8) : (($base <= 20) ? (-2,-4,-6,-8,2,4,6,8) : (2,-2,4,-4,6,-6,8,-8));
-		 my @out;
-		 my %seen;
-		 foreach my $offset (@offsets) {
-		  my $stimulus=$base+$offset;
-		  next if($stimulus < 0 || $stimulus > $headroom);
-		  next if(abs($stimulus-$base) > 8.0001);
-		  next if(abs($stimulus-$anchor) > 8.0001);
-		  my $key=format_percent($stimulus);
-		  next if($seen{$key});
-		  next if(ref($tried) eq "HASH" && $tried->{$key});
-		  $seen{$key}=1;
-		  my $probe=shifted_stimulus_step($config,$step,$stimulus);
-		  push @out,$probe if($probe);
-	 }
-	 return @out;
 }
 
 sub stimulus_scan_steps {
@@ -3210,16 +3150,6 @@ sub target_reached {
 		 return abs($lum_pct) <= luminance_tolerance_percent($step);
 }
 
-sub max_defined_delta {
- my @values=grep { defined($_) } @_;
- return undef if(!@values);
- my $max=$values[0];
- foreach my $value (@values) {
-  $max=$value if($value > $max);
- }
- return $max;
-}
-
 # A headline "final max" is the maximum of each anchor's final committed
 # best, not the first/biggest value encountered while that anchor converged.
 sub autocal_committed_max {
@@ -3236,29 +3166,6 @@ sub autocal_dpg_terminal_error {
  return "$label upload failed".($detail ne "" ? ": $detail" : "") if($upload_failed);
  return "$label white reference did not converge; the generated curve was not committed" if(!$white_converged);
  return undef;
-}
-
-sub committed_polish_far_from_target {
- my ($de,$target_delta)=@_;
- return 0 if(!defined($de));
- $target_delta=0.5 if(!defined($target_delta) || $target_delta <= 0);
- return ($de > ($target_delta*2.0)) ? 1 : 0;
-}
-
-sub committed_polish_stall_limit {
- my ($step,$de,$target_delta)=@_;
- my $limit=2;
- $limit=3 if(autocal_step_is_low_shadow($step));
- if(committed_polish_far_from_target($de,$target_delta)) {
-  $limit=autocal_step_is_low_shadow($step) ? 5 : 4;
- }
- return $limit;
-}
-
-sub committed_polish_min_iteration_limit {
- my ($step,$de,$target_delta)=@_;
- return 0 if(!committed_polish_far_from_target($de,$target_delta));
- return autocal_step_is_low_shadow($step) ? 5 : 4;
 }
 
 sub low_ire_luminance_needs_lift {
@@ -3690,36 +3597,6 @@ sub lg_autocal_26_full_ddc_spine_anchor_seed_gate {
   luminance_error_limit=>$lum_limit+0,
   reached_target=>JSON::PP::false,
  };
-}
-
-sub lg_autocal_26_is_105_step {
- my ($step)=@_;
- return 0 if(ref($step) ne "HASH" || !defined($step->{"ire"}));
- my $ire=$step->{"ire"}+0;
- return (abs($ire-105) < 0.001) ? 1 : 0;
-}
-
-sub lg_autocal_26_good_105_best_known_limit {
- my ($target_delta)=@_;
- my $limit=defined($target_delta) ? (($target_delta+0)+0.40) : 0.90;
- $limit=0.90 if($limit > 0.90);
- $limit=0.60 if($limit < 0.60);
- return $limit;
-}
-
-sub lg_autocal_26_good_105_best_known {
- my ($step,$entry,$target_delta)=@_;
- return 0 if(!lg_autocal_26_is_105_step($step));
- return 0 if(ref($entry) ne "HASH" || !defined($entry->{"delta_e"}));
- return (($entry->{"delta_e"}+0) <= lg_autocal_26_good_105_best_known_limit($target_delta)+0.0001) ? 1 : 0;
-}
-
-sub lg_autocal_26_candidate_beats_good_105_best_known {
- my ($step,$candidate_score,$entry,$target_delta)=@_;
- return 1 if(!lg_autocal_26_good_105_best_known($step,$entry,$target_delta));
- return 0 if(!defined($candidate_score));
- my $best_score=defined($entry->{"score"}) ? ($entry->{"score"}+0) : lg_autocal_26_measurement_score($step,$entry->{"delta_e"},$entry->{"luminance_error_pct"});
- return (($candidate_score+0) + 0.03 < $best_score) ? 1 : 0;
 }
 
 sub lg_autocal_26_reading_response_for_delta {
@@ -4623,11 +4500,6 @@ sub legal_white_pair_metric_rgb_imbalance {
 	 return defined($metrics->{$ire}{"rgb_imbalance"}) ? $metrics->{$ire}{"rgb_imbalance"}+0 : undef;
 }
 
-sub legal_white_pair_best_update_allowed {
-	 my ($candidate_score,$best_score,$de_a,$de_b,$best_de_a,$best_de_b,$target_delta)=@_;
-	 return defined(legal_white_pair_best_update_reason($candidate_score,$best_score,$de_a,$de_b,$best_de_a,$best_de_b,$target_delta)) ? 1 : 0;
-}
-
 sub legal_white_pair_best_update_reason {
 	 my ($candidate_score,$best_score,$de_a,$de_b,$best_de_a,$best_de_b,$target_delta)=@_;
 	 return undef if(!defined($candidate_score) || !defined($best_score));
@@ -4794,32 +4666,6 @@ sub set_state_target_step_luminance {
 	 } else {
 	  delete $state->{"target_step_luminance"};
 	 }
-}
-
-sub clear_committed_measurement_state {
- my ($state,$clear_pair)=@_;
- return if(ref($state) ne "HASH");
- foreach my $key (qw(current_delta_e current_luminance luminance_error_pct target_step_luminance)) {
-  delete $state->{$key};
- }
- if($clear_pair) {
-  foreach my $key (qw(paired_delta_e paired_luminance_error_pct paired_target_luminance paired_current_name)) {
-   delete $state->{$key};
-  }
- }
-}
-
-sub prepare_standalone_committed_off_cal_read {
- my ($config,$state,$picture_mode,$step,$reason,$settle_key,$default_ms)=@_;
- return if(!lg_autocal_26_standalone_committed_cleanup_enabled($config));
- end_calibration_mode($picture_mode);
- set_state_calibration_mode($state,0,"");
- my $settle_ms=config_positive_int($config,$settle_key||"post_commit_read_cal_off_settle_ms",defined($default_ms)?$default_ms:3500,0,30000);
- trace_109($step,"committed_read_calibration_off",{
-  reason=>defined($reason)?$reason:"",
-  settle_ms=>$settle_ms+0
- });
- select(undef,undef,undef,$settle_ms/1000) if($settle_ms > 0);
 }
 
 sub set_state_white_reference {
@@ -5399,25 +5245,6 @@ sub lg_autocal_26_lut_indexes {
  return (21,30,38,47,64,94,141,188,235,282,329,375,422,469,512,559,606,653,700,747,794,841,888,926,981,1023);
 }
 
-sub lg_autocal_26_black_lut_anchor {
- return 0;
-}
-
-sub clone_calibrated_26pt_slot_mask {
- my ($calibrated_slot_mask)=@_;
- return undef if(ref($calibrated_slot_mask) ne "ARRAY");
- return [ map { $_ ? 1 : 0 } @{$calibrated_slot_mask} ];
-}
-
-sub promote_calibrated_26pt_slot_mask {
- my ($calibrated_slot_mask,$candidate_slot_mask)=@_;
- return if(ref($calibrated_slot_mask) ne "ARRAY" || ref($candidate_slot_mask) ne "ARRAY");
- my $count=ddc_slot_count();
- for(my $idx=0;$idx<$count;$idx++) {
-  $calibrated_slot_mask->[$idx]=$candidate_slot_mask->[$idx] ? 1 : 0;
- }
-}
-
 sub mark_calibrated_26pt_slot_index {
  my ($calibrated_slot_mask,$idx)=@_;
  return if(ref($calibrated_slot_mask) ne "ARRAY");
@@ -5430,15 +5257,6 @@ sub mark_calibrated_26pt_slot {
  return if(ref($calibrated_slot_mask) ne "ARRAY" || ref($target) ne "HASH");
  my $idx=$target->{"index"};
  mark_calibrated_26pt_slot_index($calibrated_slot_mask,$idx);
-}
-
-sub mark_calibrated_26pt_candidate_slots {
- my ($calibrated_slot_mask,$candidate)=@_;
- return if(ref($calibrated_slot_mask) ne "ARRAY" || ref($candidate) ne "HASH" || ref($candidate->{"changes"}) ne "ARRAY");
- foreach my $change (@{$candidate->{"changes"}}) {
-  next if(ref($change) ne "HASH");
-  mark_calibrated_26pt_slot_index($calibrated_slot_mask,$change->{"index"});
- }
 }
 
 sub calibrated_non_black_26pt_anchor_count {
@@ -5702,7 +5520,7 @@ sub propagate_uncalibrated_26pt_slots {
 	 $default_source_slot_mask=$calibrated_slot_mask if(ref($default_source_slot_mask) ne "ARRAY");
 	 $skip_slot_mask=[] if(ref($skip_slot_mask) ne "ARRAY");
 	 my @lut_indexes=lg_autocal_26_lut_indexes();
-	 my $black_anchor=lg_autocal_26_black_lut_anchor();
+	 my $black_anchor=0;
 	 my @settings=qw(whiteBalanceRed whiteBalanceGreen whiteBalanceBlue adjustingLuminance);
 	 my %setting_knots;
 	 foreach my $setting (@settings) {
@@ -5809,15 +5627,6 @@ sub record_full_ddc_spine_seed_detail {
  return if(ref($detail) ne "HASH");
  $LG_AUTOCAL_LAST_FULL_DDC_SPINE_SEED_DETAILS=[] if(ref($LG_AUTOCAL_LAST_FULL_DDC_SPINE_SEED_DETAILS) ne "ARRAY");
  push @{$LG_AUTOCAL_LAST_FULL_DDC_SPINE_SEED_DETAILS},$detail;
-}
-
-sub full_ddc_spine_shadow_seed_links {
- return ();
-}
-
-sub apply_full_ddc_spine_shadow_seeds {
- my ($config,$arrays,$calibrated_slot_mask)=@_;
- return 0;
 }
 
 sub lg_autocal_26_legacy_low_shadow_2_3_seed_enabled {
@@ -6476,7 +6285,6 @@ sub apply_full_ddc_spine_seed_corrections {
  return 0 if(lg_autocal_26_hdr20_seed_enabled($config));
  return 0 if(ref($arrays) ne "HASH" || ref($calibrated_slot_mask) ne "ARRAY");
  my $changed=0;
- $changed+=apply_full_ddc_spine_shadow_seeds($config,$arrays,$calibrated_slot_mask);
  foreach my $ire (qw(105 99 95 90)) {
   my $idx=ddc_slot_index_for_ire($ire);
   next if(!defined($idx) || $calibrated_slot_mask->[$idx]);
@@ -9367,109 +9175,6 @@ sub low_shadow_chroma_luminance_coupled_adjustments {
  return \@out;
 }
 
-sub cap_post_commit_low_shadow_adjustment {
- my ($adj,$ire)=@_;
- return undef if(ref($adj) ne "HASH");
- my $channel=$adj->{"channel"}||"";
- my $is_lum=($channel eq "lum" || ($adj->{"setting"}||"") eq "adjustingLuminance") ? 1 : 0;
- my $cap;
- if($is_lum) {
-  $cap=($ire <= 3.1001) ? 0.25 : (($ire <= 5.1001) ? 0.5 : 1);
- } else {
-  $cap=($ire <= 4.1001) ? 0.20 : (($ire <= 5.1001) ? 0.25 : 0.5);
- }
- my $delta=$adj->{"delta"};
- if(defined($delta)) {
-  $delta+=0;
-  return undef if(abs($delta) < 0.0001);
-  if(abs($delta) > $cap) {
-   my $current=defined($adj->{"current"}) ? ($adj->{"current"}+0) : undef;
-   $current=($adj->{"next"}+0)-$delta if(!defined($current) && defined($adj->{"next"}));
-   $current=0 if(!defined($current));
-   my $next=clamp_ddc_value($current+(($delta < 0) ? -$cap : $cap));
-   return undef if(abs($next-$current) < 0.0001);
-   $adj={%{$adj}, current=>$current, next=>$next, delta=>$next-$current, capped_post_commit_low_shadow=>1};
-  }
- }
- $adj->{"post_commit_low_shadow"}=1;
- return $adj;
-}
-
-sub post_commit_low_shadow_adjustments {
- my ($adjustments,$step,$lum_pct)=@_;
- return $adjustments if(!autocal_step_is_low_shadow($step));
- return undef if(ref($adjustments) ne "ARRAY" || !@{$adjustments});
- my $ire=(ref($step) eq "HASH" && defined($step->{"ire"})) ? ($step->{"ire"}+0) : 5;
- my @lum=grep {
-  ref($_) eq "HASH" &&
-  ((($_->{"channel"}||"") eq "lum") || (($_->{"setting"}||"") eq "adjustingLuminance"))
- } @{$adjustments};
-
-	 if(@lum && low_ire_luminance_needs_tuning($step,$lum_pct)) {
-	  my @capped=grep { defined($_) } map { cap_post_commit_low_shadow_adjustment($_,$ire) } @lum;
-	  return \@capped if(@capped);
-	 }
-
- my @filtered;
- foreach my $adj (@{$adjustments}) {
-  my $capped=cap_post_commit_low_shadow_adjustment($adj,$ire);
-  push @filtered,$capped if(ref($capped) eq "HASH");
- }
- return @filtered ? \@filtered : undef;
-}
-
-sub headroom_green_luminance_adjustment {
-	 my ($arrays,$target,$luminance_err,$de,$stalls,$tried,$min_step,$max_step,$error)=@_;
-	 return undef if(ref($arrays) ne "HASH" || ref($target) ne "HASH");
-	 $luminance_err=0 if(!defined($luminance_err));
-	 return undef if(abs($luminance_err) < 0.0015);
-	 my $idx=$target->{"index"};
-	 return undef if(!defined($idx));
-	 my $setting="whiteBalanceGreen";
-	 my $arr=$arrays->{$setting};
-	 return undef if(ref($arr) ne "ARRAY" || $idx >= @{$arr});
-	 $min_step ||= 0.25;
-	 my $direction=($luminance_err > 0) ? -1 : 1;
-	 my $planned_step=neutral_luminance_step($luminance_err,$de,$stalls,$min_step,$max_step);
-	 my @magnitudes=($planned_step);
-	 push @magnitudes,1 if($planned_step > 1);
-	 push @magnitudes,0.5 if($planned_step > 0.5);
-	 push @magnitudes,0.25 if($planned_step > 0.25 && $min_step <= 0.25);
-	 push @magnitudes,0.10 if($planned_step > 0.10 && $min_step <= 0.10);
-	 my $blue_minus_green=(ref($error) eq "HASH") ? (($error->{"b"}||0)-($error->{"g"}||0)) : 0;
-	 my $balance_floor=rgb_error_floor($de,0.5,0);
-	 foreach my $mag (@magnitudes) {
-	  my @out;
-	  my ($green_scale,$luma_scale)=(1,1);
-	  if(abs($blue_minus_green) > $balance_floor) {
-	   if($direction > 0) {
-	    ($green_scale,$luma_scale)=($blue_minus_green > 0) ? (1,0.5) : (0.5,1);
-	   } else {
-	    ($green_scale,$luma_scale)=($blue_minus_green > 0) ? (0.5,1) : (1,0.5);
-	   }
-	  }
-	  my $green_mag=$mag*$green_scale;
-	  my $luma_mag=$mag*$luma_scale;
-	  $green_mag=$min_step if($green_mag < $min_step);
-	  $luma_mag=$min_step if($luma_mag < $min_step);
-	  my $current=$arr->[$idx]||0;
-	  my ($next,$damped)=next_new_headroom_value($current,$direction*$green_mag,$tried,$setting,$min_step);
-	  if(defined($next) && abs($next-$current) >= 0.0001) {
-	   push @out,{ channel=>"g", setting=>$setting, current=>$current, next=>$next, delta=>$next-$current, damped=>$damped ? 1 : 0, green_luminance=>1 };
-	  }
-	  my $luma_arr=$arrays->{"adjustingLuminance"};
-	  if(ref($luma_arr) eq "ARRAY" && $idx < @{$luma_arr}) {
-	   my $luma_current=$luma_arr->[$idx]||0;
-	   my ($luma_next,$luma_damped)=next_new_headroom_value($luma_current,$direction*$luma_mag,$tried,"adjustingLuminance",$min_step);
-	   if(defined($luma_next) && abs($luma_next-$luma_current) >= 0.0001) {
-	    push @out,{ channel=>"lum", setting=>"adjustingLuminance", current=>$luma_current, next=>$luma_next, delta=>$luma_next-$luma_current, damped=>$luma_damped ? 1 : 0, brightness_luminance=>1 };
-	   }
-	  }
-	  return \@out if(@out);
-	 }
-	 return undef;
-}
-
 sub headroom_chroma_adjustment {
 	 my ($error,$arrays,$target,$de,$stalls,$tried,$min_step,$max_step,$micro)=@_;
 	 return undef if(ref($error) ne "HASH" || ref($arrays) ne "HASH" || ref($target) ne "HASH");
@@ -10638,35 +10343,6 @@ sub headroom_chroma_luma_adjustment {
 	 return undef;
 }
 
-sub headroom_match_green_adjustment {
-	 my ($error,$arrays,$target,$de,$stalls,$tried,$min_step,$max_step)=@_;
-	 return undef if(ref($error) ne "HASH" || ref($arrays) ne "HASH" || ref($target) ne "HASH");
-	 return undef if(!defined($error->{"g"}));
-	 my $idx=$target->{"index"};
-	 return undef if(!defined($idx));
-	 $min_step ||= 0.25;
-	 my $floor=rgb_error_floor($de,0.5,0);
-	 $floor=0.00055 if($floor < 0.00055);
-	 my @channels=sort {
-	  abs(($error->{$b}||0)-($error->{"g"}||0)) <=> abs(($error->{$a}||0)-($error->{"g"}||0))
-	 } qw(r b);
-	 foreach my $ch (@channels) {
-	  my $diff=($error->{$ch}||0)-($error->{"g"}||0);
-	  next if(abs($diff) < $floor);
-	  my $setting=channel_setting($ch);
-	  my $arr=$arrays->{$setting};
-	  next if(ref($arr) ne "ARRAY" || $idx >= @{$arr});
-	  my $current=$arr->[$idx]||0;
-	  my $step=adjustment_step(abs($diff),$de,$stalls,$min_step);
-	  $step=$max_step if(defined($max_step) && $step > $max_step);
-	  my $direction=($diff > 0) ? -1 : 1;
-	  my ($next,$damped)=next_new_headroom_value($current,$direction*$step,$tried,$setting,$min_step);
-	  next if(!defined($next) || abs($next-$current) < 0.0001);
-	  return [{ channel=>$ch, setting=>$setting, current=>$current, next=>$next, delta=>$next-$current, damped=>$damped ? 1 : 0, match_green=>1 }];
-	 }
-	 return undef;
-}
-
 sub ddc_target_max_delta {
 	 my ($arrays,$baseline,$target)=@_;
 	 return 0 if(ref($arrays) ne "HASH" || ref($baseline) ne "HASH" || ref($target) ne "HASH");
@@ -10848,45 +10524,6 @@ sub probe_responsive_stimulus {
 	 $state->{"probe_score"}=$best_probe_score;
 	 write_state($state);
 	 return (undef,$reading,$restore_arrays,$picture,$write_error);
-}
-
-sub choose_headroom_single_adjustment {
-			 my ($error,$arrays,$target,$de,$min_step,$stalls,$tried,$step)=@_;
-		 return undef if(!autocal_step_is_fast_headroom($step));
-		 return undef if(ref($error) ne "HASH" || ref($arrays) ne "HASH" || ref($target) ne "HASH");
-		 $min_step ||= 0.25;
-		 $stalls=0 if(!defined($stalls));
-		 my $floor=rgb_error_floor($de,0.5,0);
-		 my @channels;
-		 if(autocal_step_is_peak_headroom($step)) {
-		  my @weakest=sort { ($error->{$a}||0) <=> ($error->{$b}||0) } qw(r g b);
-		  my $frozen=$weakest[0];
-		  my @high=sort { ($error->{$b}||0) <=> ($error->{$a}||0) } grep { $_ ne $frozen && ($error->{$_}||0) > $floor } qw(r g b);
-		  @channels=@high;
-		  if(!@channels) {
-		   @channels=sort { abs($error->{$b}||0) <=> abs($error->{$a}||0) } grep { $_ ne $frozen } qw(r g b);
-		  }
-		 } else {
-		  @channels=sort { abs($error->{$b}||0) <=> abs($error->{$a}||0) } qw(r g b);
-		 }
-		 my $ch=$channels[0];
-		 return undef if(!$ch);
-		 my $err=$error->{$ch}||0;
-		 return undef if(abs($err) < $floor);
-		 my $setting=channel_setting($ch);
-		 my $arr=$arrays->{$setting};
-		 return undef if(ref($arr) ne "ARRAY");
-		 my $idx=$target->{"index"};
-		 return undef if(!defined($idx) || $idx >= @{$arr});
-		 my $current=$arr->[$idx]||0;
-		 my $step_size=adjustment_step(abs($err),$de,$stalls,$min_step);
-		 $step_size=headroom_adjustment_step(abs($err),$stalls,$min_step,10,0);
-		 $step_size=10 if(abs($err) >= 0.08 && $step_size < 10);
-		 my $direction=($err > 0) ? -1 : 1;
-		 my ($next,$damped)=next_new_headroom_value($current,$direction*$step_size,$tried,$setting,$min_step);
-		 return undef if(!defined($next) || abs($next-$current) < 0.0001);
-		 return [{ channel=>$ch, setting=>$setting, current=>$current, next=>$next, delta=>$next-$current, damped=>$damped ? 1 : 0, headroom_single=>1, strict_furthest=>1 }];
-		 return undef;
 }
 
 sub round_ddc_quarter {
@@ -12728,64 +12365,6 @@ sub lg_write_error_is_transient {
 }
 
 
-# Thin wrapper for the SDR26 1D DPG build. The HDR20 builder is
-# layout/mode agnostic (3 channels x 1024 points, Akima spline over the
-# anchor set), so the SDR path delegates directly rather than maintaining
-# a duplicate. Kept as its own symbol so the SDR caller doesn't need to
-# import the HDR-named entry point -- the function name advertises the
-# intent, and a future HDR/SDR split only needs to swap the body, not
-# chase SDR callers.
-sub lg_autocal_26_build_sdr_1d_dpg {
- my ($current_dpg,$anchors)=@_;
- return &lg_autocal_26_build_hdr20_1d_dpg($current_dpg,$anchors);
-}
-
-# SDR26 1D DPG upload queue. Mirrors lg_autocal_26_queue_hdr20_1d_dpg_upload:
-# takes the converged 3072-value DPG from $state->{sdr_1d_dpg_data} (set by
-# the per-iter attempt_sdr_1d_dpg_upload function), uploads it via the
-# same /api/lg/1d-dpg/upload endpoint the HDR path uses, with the SDR
-# signal_mode + ddc_layout flags so the helper sends the SDR CAL_START
-# payload and the BT709 identity 3x3 matrix (instead of the HDR float
-# payload and BT2020).
-#
-# Returns 1 if the helper reported status:ok, 0 otherwise. Sets
-# $state->{sdr_1d_dpg_uploaded} / $state->{sdr_1d_dpg_upload_message} /
-# $state->{message} for diagnostic parity with the HDR queue.
-sub lg_autocal_26_queue_sdr_1d_dpg_upload {
- my ($config,$state,$picture_mode)=@_;
- return 0 unless(ref($state) eq "HASH");
- return 0 unless(($config->{"ddc_layout"}//"") eq "sdr26");
- my $dpg_data=$state->{"sdr_1d_dpg_data"};
- return 0 unless(defined $dpg_data && ref($dpg_data) eq "ARRAY" && @$dpg_data == 3072);
- my $upload_enabled=(ref($config) eq "HASH" && $config->{"lg_autocal_sdr_1d_dpg_upload_enabled"});
- $state->{"sdr_1d_dpg_upload_enabled"}=$upload_enabled ? JSON::PP::true : JSON::PP::false;
- if(!$upload_enabled) {
-  $state->{"sdr_1d_dpg_uploaded"}=JSON::PP::false;
-  $state->{"sdr_1d_dpg_upload_message"}="upload disabled: lg_autocal_sdr_1d_dpg_upload_enabled is not set";
-  $state->{"message"}="Final SDR 1D LUT computed but upload disabled (toggle via lg_autocal_sdr_1d_dpg_upload_enabled)";
-  write_state($state);
-  return 0;
- }
- my $response=api_json("POST","/api/lg/1d-dpg/upload",{
-  picture_mode=>$picture_mode,
-  ddc_layout=>"sdr26",
-  signal_mode=>"sdr",
-  dpg_data=>$dpg_data,
-  helper_timeout=>75,
- },90);
- preserve_unconfirmed_lg_calibration_session($state,$response,$picture_mode,"Final SDR 1D DPG write");
- my $uploaded=(ref($response) eq "HASH" && ($response->{status}//"") eq "ok") ? 1 : 0;
- $state->{"sdr_1d_dpg_uploaded"}=$uploaded ? JSON::PP::true : JSON::PP::false;
- $state->{"sdr_1d_dpg_upload_message"}=(ref($response) eq "HASH" && $response->{message})
-  ? $response->{message}
-  : (defined $response ? "unexpected response" : "endpoint unreachable");
- $state->{"message"}=$uploaded
-  ? "Final SDR 1D LUT computed and uploaded (3072 values)"
-  : "Final SDR 1D LUT computed but upload failed (".($state->{"sdr_1d_dpg_upload_message"}//"unknown").")";
- write_state($state);
- return $uploaded;
-}
-
 sub set_picture_values {
  my ($picture,$arrays,$target,$picture_mode,$calibration_mode_active,$state,$verify_ddc_upload,$keep_calibration_mode)=@_;
  $keep_calibration_mode=1 if(!defined($keep_calibration_mode));
@@ -13180,27 +12759,6 @@ sub lg_autocal_26_akima_interpolate {
  return akima_interpolate(@_);
 }
 
-# Build the LG HDR20 1D DPG LUT (3072 values = 3 channels x 1024 points,
-# channel-major: indices 0..1023 = R, 1024..2047 = G, 2048..3071 = B).
-# The DPG is a per-channel input->output map in the 15-bit domain
-# [0,32767]. Baseline is a linear identity ramp; calibration applies a
-# multiplicative per-channel correction at measured anchor input-indices
-# and interpolates between them with Akima cubic spline (linear fallback
-# when fewer than 5 anchors are present). Pure function: no I/O, no
-# network, no global state. Used by callers that need to project
-# calibration-time anchor corrections onto the full 1024-point ramp
-# without going through the full read/upload pipeline.
-# SDR26-specific 1D DPG build. The math is identical to the HDR20 build
-# (Akima spline across control indices for per-channel correction),
-# but the function exists separately so the SDR26 path can be modified
-# independently of the HDR20 path (per-channel gain math, anchor
-# ordering, identity-ramp formula) without affecting HDR. The shared
-# internals are factored into lg_autocal_26_build_dpg_core.
-sub lg_autocal_26_build_sdr26_1d_dpg {
- my ($current_dpg,$anchors)=@_;
- return lg_autocal_26_build_dpg_core($current_dpg,$anchors);
-}
-
 # HDR20 thin wrapper. lg_autocal_26_run_hdr20_dpg_greyscale was committed
 # before the SDR26 refactor that factored the shared internals into
 # lg_autocal_26_build_dpg_core and dropped the standalone HDR20 build fn.
@@ -13263,8 +12821,7 @@ sub lg_autocal_26_smooth_control_points {
 # identity baseline) and a list of anchor corrections (each a hash with
 # idx + r_gain/g_gain/b_gain). Returns a 3072-value array (3 channels
 # of 1024 entries) using Akima cubic spline interpolation between
-# anchors. Pure function: no I/O. This is the shared internals for
-# lg_autocal_26_build_hdr20_1d_dpg and lg_autocal_26_build_sdr26_1d_dpg.
+# anchors. Pure function: no I/O. lg_autocal_26_build_hdr20_1d_dpg wraps it.
 sub lg_autocal_26_build_dpg_core {
  my ($current_dpg,$anchors)=@_;
 	 my @gain_keys=("r_gain","g_gain","b_gain");
@@ -13716,96 +13273,6 @@ sub lg_autocal_26_sdr26_dpg_gain {
 	 return ($gain[0],$gain[1],$gain[2]);
 	}
 
-# Peak white-balance gains: SDR26 (BT.709 / D65) -- "lowest is the lock,
-# the other two are pulled to match it" per user spec. The measured XYZ
-# is projected to linear BT.709 / sRGB channel coordinates via the
-# standard sRGB inverse matrix. The first-iter LOWEST linear-BT.709
-# channel becomes the LOCK for every subsequent iter -- its gain is held
-# at 1.0 unconditionally, the DPG never touches it at the 109 legal
-# peak. The other two channels each get gain = locked_value /
-# current_measured so the post-DPG values match the locked channel.
-# Clamp to [0.5, 1.0]: the floor is 0.5 because the panel cannot pull a
-# channel below half without visibly crushing shadow detail; the
-# ceiling is 1.0 because channels above the locked value need
-# attenuation, not boosting.
-#
-# First-iter reference: the LOWEST channel + its value are captured from
-# the identity-baseline read and held constant for every subsequent iter.
-# Re-identifying the lowest on every iter would let the held channel flip
-# between iters (e.g. iter 1 holds B, iter 2 holds R as B and R converge),
-# compounding past the achievable D65 floor and never settling. Locking on
-# the first iter's choice is what makes the algorithm monotonic.
-#
-# Mirrors the HDR20 reduce-to-mean in spirit (both project measured XYZ
-# to a linear-RGB space and reduce excess channels toward a stable
-# target) but uses the BT.709 / sRGB inverse matrix because the SDR26
-# path targets BT.709 / D65, not Display-P3. The two paths are
-# independent: this fn is SDR-only and the HDR20 fn is HDR-only. No
-# shared state.
-sub lg_autocal_26_sdr26_dpg_white_balance_gain {
-	 my ($reading,$original_lowest_ref)=@_;
-	 return (1.0,1.0,1.0) unless(ref($reading) eq "HASH");
-	 my $mX=$reading->{"X"};
-	 my $mY=$reading->{"Y"};
-	 my $mZ=$reading->{"Z"};
-	 if(!(defined($mX) && defined($mY) && defined($mZ))) {
-	  my $rx=defined($reading->{"x"}) ? ($reading->{"x"}+0) : undef;
-	  my $ry=defined($reading->{"y"}) ? ($reading->{"y"}+0) : undef;
-	  my $rY=luminance($reading);
-	  if(defined($rx) && defined($ry) && defined($rY) && $ry+0 > 0 && $rY+0 > 0) {
-	   $mY=$rY+0;
-	   $mX=($rx/$ry)*$mY;
-	   $mZ=((1-$rx-$ry)/$ry)*$mY;
-	  } else {
-	   return (1.0,1.0,1.0);
-	  }
-	 } else {
-	  $mX+=0; $mY+=0; $mZ+=0;
-	 }
-	 return (1.0,1.0,1.0) if(!($mY+0 > 0));
-	 # BT.709 / sRGB inverse (D65). Same matrix as lg_autocal_26_sdr26_dpg_gain.
-	 my @mrgb=(
-	  3.2404542*$mX + -1.5371385*$mY + -0.4985314*$mZ,
-	  -0.9692660*$mX + 1.8760108*$mY +  0.0415560*$mZ,
-	  0.0556434*$mX + -0.2040259*$mY +  1.0572252*$mZ,
-	 );
-	 # Lock = first-iter lowest linear-BT.709 channel + value. Subsequent
-	 # iters reuse this ref so the held channel does not flip (which
-	 # compounded past the achievable D65 floor in the previous design).
-	 my ($lowest_idx,$lowest_target);
-	 if(ref($original_lowest_ref) eq "HASH" && defined($original_lowest_ref->{"idx"}) && defined($original_lowest_ref->{"value"})) {
-	  $lowest_idx=int($original_lowest_ref->{"idx"});
-	  $lowest_target=$original_lowest_ref->{"value"}+0;
-	 } else {
-	  $lowest_idx=0;
-	  $lowest_target=$mrgb[0]+0;
-	  for my $ch (1..2) {
-	   if($mrgb[$ch]+0 < $lowest_target+0) {
-	    $lowest_target=$mrgb[$ch]+0;
-	    $lowest_idx=$ch;
-	   }
-	  }
-	 }
-	 return (1.0,1.0,1.0) if(!($lowest_target+0 > 0));
-	 my @gain;
-	 for my $ch (0..2) {
-	  if($ch == $lowest_idx) {
-	   # Held channel: gain 1.0, no DPG change.
-	   push @gain,1.0;
-	   next;
-	  }
-	  my $m=$mrgb[$ch]+0;
-	  # Reducing channel: gain = locked_value / current_measured, so the
-	  # post-DPG value matches the locked channel.
-	  my $g=($m+0 > 0) ? ($lowest_target/$m) : 1.0;
-	  $g=0.5 if($g+0 < 0.5);
-	  $g=1.0 if($g+0 > 1.0);
-	  $g=1.0 if($g+0 != $g+0);
-	  push @gain,$g+0;
-	 }
-	 return ($gain[0],$gain[1],$gain[2]);
-	}
-
 # Peak white-balance gains for the SDR26 109% legal-peak anchor: R is
 # unconditionally held at 1.0 (no DPG change to R), G and B are pulled
 # toward R's linear-BT.709 value. The R target is captured at first iter
@@ -14123,77 +13590,6 @@ sub lg_autocal_26_hdr20_dpg_white_balance_gain {
 	  $gain[$ch]=$g+0;
 	 }
 	 return ($gain[0],$gain[1],$gain[2]);
-	}
-
-# Fine polish for 100% white after reduce-to-lowest has brought channels
-# near the lock (natural gains ~1) but residual dE remains. Hold the LOCK
-# channel (first-iter lowest -- may be R, G, or B; never hardcode G/B) and
-# touch a SINGLE other channel toward the Display-P3 mean. Small steps so
-# we can walk from ~0.7 toward 0 without the coarse mult=2 slam.
-# $tier: "fine" (~2%) or "micro" (~0.8%).
-# Returns (r,g,b,touched) touched=0/1/2 or undef.
-sub lg_autocal_26_hdr20_dpg_white_balance_fine {
-	 my ($reading,$tier,$lock_ref)=@_;
-	 $tier=lc($tier||"fine");
-	 $tier="fine" if($tier ne "fine" && $tier ne "micro");
-	 return (1.0,1.0,1.0,undef) unless(ref($reading) eq "HASH");
-	 my $mX=$reading->{"X"};
-	 my $mY=$reading->{"Y"};
-	 my $mZ=$reading->{"Z"};
-	 if(!(defined($mX) && defined($mY) && defined($mZ))) {
-	  my $rx=defined($reading->{"x"}) ? ($reading->{"x"}+0) : undef;
-	  my $ry=defined($reading->{"y"}) ? ($reading->{"y"}+0) : undef;
-	  my $rY=luminance($reading);
-	  if(defined($rx) && defined($ry) && defined($rY) && $ry+0 > 0 && $rY+0 > 0) {
-	   $mY=$rY+0; $mX=($rx/$ry)*$mY; $mZ=((1-$rx-$ry)/$ry)*$mY;
-	  } else {
-	   return (1.0,1.0,1.0,undef);
-	  }
-	 } else { $mX+=0; $mY+=0; $mZ+=0; }
-	 return (1.0,1.0,1.0,undef) if(!($mY+0 > 0));
-	 my @mrgb=(
-	  2.4934969*$mX + -0.9313836*$mY + -0.4027108*$mZ,
-	  -0.8294890*$mX + 1.7626641*$mY +  0.0236247*$mZ,
-	  0.0358458*$mX + -0.0761724*$mY +  0.9568845*$mZ,
-	 );
-	 my $sum=$mrgb[0]+$mrgb[1]+$mrgb[2];
-	 return (1.0,1.0,1.0,undef) if(!($sum+0 > 0));
-	 my $mean=$sum/3.0;
-	 # Lock channel = first-iter lowest from coarse phase (any of R/G/B).
-	 # If missing, re-find live lowest so we never assume R is the lock.
-	 my $lock_idx;
-	 if(ref($lock_ref) eq "HASH" && defined($lock_ref->{"idx"})) {
-	  $lock_idx=int($lock_ref->{"idx"});
-	  $lock_idx=0 if($lock_idx < 0);
-	  $lock_idx=2 if($lock_idx > 2);
-	 } else {
-	  $lock_idx=0;
-	  my $lt=$mrgb[0]+0;
-	  for my $ch (1..2) {
-	   if($mrgb[$ch]+0 < $lt+0) { $lt=$mrgb[$ch]+0; $lock_idx=$ch; }
-	  }
-	 }
-	 my ($reduce,$boost,$band)=($tier eq "micro")
-	  ? (0.992,1.008,0.0015)   # ~0.8% micro
-	  : (0.980,1.020,0.003);   # ~2% fine
-	 # Single worst NON-lock channel vs mean (the two that can still move).
-	 my ($worst_ch,$worst_dev);
-	 for my $ch (0..2) {
-	  next if($ch == $lock_idx);
-	  next if(!($mrgb[$ch]+0 > 0));
-	  my $dev=abs(($mrgb[$ch]/$mean)-1.0);
-	  if(!defined($worst_dev) || $dev+0 > $worst_dev+0) {
-	   $worst_dev=$dev+0; $worst_ch=$ch;
-	  }
-	 }
-	 return (1.0,1.0,1.0,undef) if(!defined($worst_ch) || $worst_dev+0 <= $band+0);
-	 my $ratio=$mrgb[$worst_ch]/$mean;
-	 my @gain=(1.0,1.0,1.0);
-	 # Lock stays at 1.0; only the worst free channel moves.
-	 if($ratio+0 > 1.0+$band) { $gain[$worst_ch]=$reduce; }
-	 elsif($ratio+0 < 1.0-$band) { $gain[$worst_ch]=$boost; }
-	 else { return (1.0,1.0,1.0,undef); }
-	 return ($gain[0],$gain[1],$gain[2],$worst_ch);
 	}
 
 sub lg_autocal_26_queue_hdr20_1d_dpg_upload {
@@ -15072,6 +14468,16 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 		# here at ~0.002 nits (under the ~0.003-nits colorimeter floor). Ramp
 		# the anchor's DPG up (gain 2,4,8,...) until the meter reads above the
 		# floor, then run the normal loop from that resolvable point.
+		#
+		# When no probe-up fires, nothing changes on the panel between the
+		# probe read and the loop's first read, so the loop's first read would
+		# measure the same patch on the same DPG again (one pattern-insertion
+		# cycle). The first iteration therefore starts from the probe read, but
+		# only to choose its first correction: a probe read inside the anchor's
+		# target still gets its own confirming read, and an anchor that needed a
+		# probe-up is always re-read. lg_autocal_hdr20_dpg_reuse_probe_read=0
+		# restores the second read.
+		my $probe_reuse_reading=undef;
 		{
 			my ($probe_rd,$probe_err)=read_step($config,$rs,$state);
 			# Log the INITIAL probe read separately from the post-probe-up read
@@ -15107,7 +14513,12 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 			$floor_margin_multiple=1000.0 if($floor_margin_multiple > 1000.0);
 			my $probeup_floor=$meter_floor*$floor_margin_multiple;
 			my $probe_lum=defined(luminance($probe_rd)) ? (luminance($probe_rd)+0) : undef;
+			my $probe_up_fired=0;
 			if(!$probe_err && ref($probe_rd) eq "HASH" && defined($probe_lum) && $probe_lum+0 < $probe_target+0 && $probe_lum+0 < $probeup_floor+0) {
+				# Set before the first candidate upload: a candidate whose read
+				# fails ends the probe-up with the panel changed and $probe_rd
+				# still the read from before it.
+				$probe_up_fired=1;
 				# Bracket-and-bisect probe-up. The old loop stopped at the FIRST
 				# doubling that exceeded target, which at steep low-IRE overshot
 				# ~5x (1.4%: one 2.0x step jumped 0.002 -> 0.31 vs target 0.06),
@@ -15187,6 +14598,10 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 				# under-target reads that don't need a probe-up.
 				log_line("HDR20 1D DPG greyscale: ".$label." probe-up skipped (initial read ".sprintf("%.5f",$probe_lum)." is below target ".sprintf("%.5f",$probe_target)." but above floor margin ".sprintf("%.5f",$probeup_floor)."; calibration will converge from here)");
 			}
+			my $reuse_probe_read=defined($config->{"lg_autocal_hdr20_dpg_reuse_probe_read"}) ? ($config->{"lg_autocal_hdr20_dpg_reuse_probe_read"} ? 1 : 0) : 1;
+			$probe_reuse_reading=$probe_rd
+			 if($reuse_probe_read && !$probe_up_fired && !$probe_err && ref($probe_rd) eq "HASH"
+			  && defined($probe_lum) && $probe_lum+0 > 0);
 		}
 		for(my $i=1;$i<=$budget;$i++) {
 			last if(cancelled() || $upload_failed);
@@ -15199,7 +14614,25 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 			set_state_active_step($state,$rs,$target);
 			clear_state_step_measurements($state) if($i==1);
 			write_state($state);
-			my ($reading,$err)=read_step($config,$rs,$state);
+			my ($reading,$err);
+			if($i==1 && ref($probe_reuse_reading) eq "HASH") {
+				# The same target and dE as computed below. Every exit that accepts
+				# an anchor (target, skip and acceptance thresholds) lies at or
+				# below the effective target, so a probe read above it can only
+				# choose the first correction, never accept the anchor. (The white
+				# stop may still end 100% at best on it, re-uploading and reading
+				# back, as it would on a second read of the same patch.)
+				my $probe_tl=$is_white ? luminance($probe_reuse_reading) : target_luminance_for_step($white_ref,$rs,"2.2","hdr10",undef);
+				$probe_tl=$white_ref if(!(defined($probe_tl) && $probe_tl+0 > 0));
+				my $probe_de=autocal_delta_e_for_step($config,$probe_reuse_reading,$rs,$white_ref,$target_x,$target_y,$probe_tl);
+				if(defined($probe_de) && $probe_de+0 > $_effective_target_de+0) {
+					$reading=$probe_reuse_reading;
+					log_line("HDR20 1D DPG greyscale: ".$label." i1 starts from the probe read (dE=".sprintf("%.4f",$probe_de)." > target ".sprintf("%.2f",$_effective_target_de)."; DPG unchanged since)");
+				} else {
+					log_line("HDR20 1D DPG greyscale: ".$label." probe read is inside the target (dE=".(defined($probe_de) ? sprintf("%.4f",$probe_de) : "n/a")."); taking a confirming read");
+				}
+			}
+			($reading,$err)=read_step($config,$rs,$state) if(!$reading);
 			if($err || ref($reading) ne "HASH") {
 				log_line("HDR20 1D DPG greyscale: read failed at ".$label." (".$i."): ".($err||"no reading"));
 				last;
@@ -16244,15 +15677,6 @@ sub lg_autocal_26_commit_sdr_1d_dpg_single_socket {
 #   - No EOTF-aware gamma refinement: gamma 2.2 is constant (the EOTF
 #     gamma fn returns 2.2 for SDR; there is no per-iter EMA blend to
 #     refine it).
-#   - White cluster reduce-to-lowest: 99/105 (and 109 when called via
-#     the @white_first path) take the BT.709/D65 reduce-to-lowest path
-#     via lg_autocal_26_sdr26_dpg_white_balance_gain (the SDR analog of
-#     the HDR20 white_balance_gain fn). At the white cluster the panel
-#     cannot boost any channel above its native max, so D65 is only
-#     reachable by attenuating the excess channel(s) -- chroma-only,
-#     measured Y captured as the white reference. The HDR20 analog
-#     uses Display-P3; this one uses the BT.709 / sRGB inverse because
-#     SDR26 targets BT.709 / D65.
 #   - Anchor budgets: 10 default body, 12 for IRE < 5%, 8 for the white
 #     cluster (99, 105).
 #   - Acceptance dE: 0.3 default. At or below this, stop immediately --
@@ -18037,714 +17461,6 @@ sub park_black_for_settle {
  select(undef,undef,undef,$settle_ms/1000) if($settle_ms > 0);
 }
 
-sub post_commit_polish_enabled {
- my ($config)=@_;
- return 0;
-}
-
-sub post_3d_committed_polish_requested {
- my ($config)=@_;
- return 0;
-}
-
-sub post_commit_verify_enabled {
- my ($config)=@_;
- return 0 if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"});
- return 0 if(exists($config->{"post_commit_verify"}) && !$config->{"post_commit_verify"});
- return 1 if(exists($config->{"post_commit_verify"}) && $config->{"post_commit_verify"});
- foreach my $key (qw(post_commit_body_verify post_commit_final_all_level_verify post_commit_final_top_window)) {
-  return 1 if(exists($config->{$key}) && $config->{$key});
- }
- return 0;
-}
-
-sub committed_top_window_score {
-		 my ($window)=@_;
-	 return { score=>9999, worst=>9999, avg=>9999, over=>9999 } if(ref($window) ne "HASH" || ref($window->{"points"}) ne "HASH");
- my @ires=grep { ref($window->{"points"}{$_}) eq "HASH" && defined($window->{"points"}{$_}{"de"}) } (109,105,99,100,95);
- return { score=>9999, worst=>9999, avg=>9999, over=>9999 } if(!@ires);
- my $sum=0;
- my $count=0;
- my $worst=0;
- my $over=0;
-	 foreach my $ire (@ires) {
-	  my $rec=$window->{"points"}{$ire};
-	  my $point_score=committed_top_window_point_score($ire,$rec);
-	  $sum+=$point_score;
-	  $count++;
-	  $worst=$point_score if($point_score > $worst);
-	  $over++ if($point_score > 1.0);
-	 }
- my $avg=$count ? ($sum/$count) : 9999;
- return {
-  score => ($over*10)+$worst+($avg*0.25),
-  worst => $worst,
-  avg => $avg,
-  over => $over,
-	 };
-}
-
-sub committed_top_window_point_score {
- my ($ire,$point)=@_;
- return 9999 if(ref($point) ne "HASH" || !defined($point->{"de"}));
- my $score=$point->{"de"}+0;
- return $score if(abs(($ire||0)-105) >= 0.001);
- return $score if(!defined($point->{"luminance_error_pct"}));
- my $excess=abs($point->{"luminance_error_pct"}+0)-luminance_tolerance_percent({ ire=>105 });
- return $score if($excess <= 0);
- my $penalty=$excess*0.35;
- $penalty=4 if($penalty > 4);
- return $score+$penalty;
-}
-
-sub committed_top_window_score_passed {
- my ($score)=@_;
- return 0 if(ref($score) ne "HASH");
- return (($score->{"over"}||0) == 0 && ($score->{"worst"}||9999) <= 1.0) ? 1 : 0;
-}
-
-sub committed_top_window_good_105_point {
- my ($window,$target_delta)=@_;
- return undef if(ref($window) ne "HASH" || ref($window->{"points"}) ne "HASH");
- my $point=$window->{"points"}{105};
- return undef if(ref($point) ne "HASH" || !defined($point->{"de"}));
- return undef if(($point->{"de"}+0) > lg_autocal_26_good_105_best_known_limit($target_delta)+0.0001);
- return $point;
-}
-
-sub committed_top_window_105_best_blocks_final {
- my ($best_window,$final_window,$target_delta)=@_;
- my $best=committed_top_window_good_105_point($best_window,$target_delta);
- return 0 if(ref($best) ne "HASH");
- return 0 if(ref($final_window) ne "HASH" || ref($final_window->{"points"}) ne "HASH");
- my $final=$final_window->{"points"}{105};
- return 0 if(ref($final) ne "HASH" || !defined($final->{"de"}));
- return (($final->{"de"}+0) > ($best->{"de"}+0)+0.03) ? 1 : 0;
-}
-
-sub committed_top_window_candidate_allowed {
- my ($candidate,$best)=@_;
- return 0 if(ref($candidate) ne "HASH" || ref($best) ne "HASH");
- my $candidate_over=defined($candidate->{"over"}) ? ($candidate->{"over"}+0) : 9999;
- my $best_over=defined($best->{"over"}) ? ($best->{"over"}+0) : 9999;
- my $candidate_worst=defined($candidate->{"worst"}) ? ($candidate->{"worst"}+0) : 9999;
- my $best_worst=defined($best->{"worst"}) ? ($best->{"worst"}+0) : 9999;
- my $candidate_score=defined($candidate->{"score"}) ? ($candidate->{"score"}+0) : 9999;
- my $best_score=defined($best->{"score"}) ? ($best->{"score"}+0) : 9999;
- return 1 if($candidate_over < $best_over);
- return 0 if($candidate_over > $best_over);
- return 1 if($candidate_worst+0.03 < $best_worst);
- return 1 if($candidate_score+0.03 < $best_score && $candidate_worst <= ($best_worst+0.06));
- return 0;
-}
-
-sub committed_top_window_protected_worsened {
- my ($candidate_window,$best_window)=@_;
- return 0 if(ref($candidate_window) ne "HASH" || ref($best_window) ne "HASH");
- return 0 if(ref($candidate_window->{"points"}) ne "HASH" || ref($best_window->{"points"}) ne "HASH");
- my $candidate_score=committed_top_window_score($candidate_window);
- my $best_score=committed_top_window_score($best_window);
- my $candidate_over=defined($candidate_score->{"over"}) ? ($candidate_score->{"over"}+0) : 9999;
- my $best_over=defined($best_score->{"over"}) ? ($best_score->{"over"}+0) : 9999;
- my $candidate_worst=defined($candidate_score->{"worst"}) ? ($candidate_score->{"worst"}+0) : 9999;
- my $best_worst=defined($best_score->{"worst"}) ? ($best_score->{"worst"}+0) : 9999;
- my $candidate_total=defined($candidate_score->{"score"}) ? ($candidate_score->{"score"}+0) : 9999;
- my $best_total=defined($best_score->{"score"}) ? ($best_score->{"score"}+0) : 9999;
- # The guard is only meant to block trading one already-bad top-end point for
- # another. If a candidate materially reduces the number of failing points, keep
- # it instead of restoring a globally worse window.
- return 0 if($candidate_over < $best_over);
- return 0 if($candidate_worst+0.25 < $best_worst && $candidate_total+1.0 < $best_total);
- foreach my $ire (95,99,100,105) {
-  my $candidate=$candidate_window->{"points"}{$ire};
-  my $best=$best_window->{"points"}{$ire};
-  next if(ref($candidate) ne "HASH" || ref($best) ne "HASH");
-  next if(!defined($candidate->{"de"}) || !defined($best->{"de"}));
-  my $candidate_de=$candidate->{"de"}+0;
-  my $best_de=$best->{"de"}+0;
-  return 1 if($candidate_de > 1.0 && $candidate_de > ($best_de+0.0001));
- }
- return 0;
-}
-
-sub committed_top_window_luma_candidate_change {
- my ($candidate)=@_;
- return undef if(ref($candidate) ne "HASH" || ref($candidate->{"changes"}) ne "ARRAY");
- return undef if(@{$candidate->{"changes"}} != 1);
- my $change=$candidate->{"changes"}[0];
- return undef if(ref($change) ne "HASH" || ($change->{"setting"}||"") ne "adjustingLuminance");
- return $change;
-}
-
-sub committed_top_window_luma_family_key {
- my ($candidate,$arrays)=@_;
- my $change=committed_top_window_luma_candidate_change($candidate);
- return undef if(ref($change) ne "HASH");
- my $ire;
- $ire=$1+0 if(($candidate->{"label"}||"") =~ /^top_([0-9.]+)_/);
- my $idx=$change->{"index"};
- my $delta=$change->{"delta"};
- return undef if(!defined($ire) || !defined($idx) || !defined($delta) || abs($delta+0) < 0.0001);
-	 my $arr=(ref($arrays) eq "HASH") ? $arrays->{"adjustingLuminance"} : undef;
-	 my $current=(ref($arr) eq "ARRAY" && defined($arr->[$idx])) ? ($arr->[$idx]+0) : 0;
-	 my $direction=($delta+0) < 0 ? -1 : 1;
-	 my $magnitude=ddc_value_key(abs($delta+0));
-	 return join("|",format_percent($ire),ddc_value_key($current),$direction,$magnitude);
-}
-
-sub committed_top_window_luma_suppressed {
- my ($bad_luma,$candidate,$arrays)=@_;
- return 0 if(ref($bad_luma) ne "HASH");
- my $key=committed_top_window_luma_family_key($candidate,$arrays);
- return 0 if(!defined($key));
- my $entry=$bad_luma->{$key};
- return 0 if(ref($entry) ne "HASH");
- return 1 if(($entry->{"severe_count"}||0) >= 1);
- return 1 if(($entry->{"count"}||0) >= 2);
- return 0;
-}
-
-sub committed_top_window_point_chroma_magnitude {
- my ($point)=@_;
- return 999 if(ref($point) ne "HASH" || ref($point->{"reading"}) ne "HASH");
- return chroma_error_magnitude(rgb_error($point->{"reading"}));
-}
-
-sub committed_top_window_luma_allowed {
- my ($window,$ire,$candidate,$arrays,$bad_luma)=@_;
- return 0 if(committed_top_window_luma_suppressed($bad_luma,$candidate,$arrays));
- return 1 if(ref($window) ne "HASH" || ref($window->{"points"}) ne "HASH");
- my $point=$window->{"points"}{$ire};
- return 1 if(ref($point) ne "HASH");
- my $chroma=committed_top_window_point_chroma_magnitude($point);
- my $de=defined($point->{"de"}) ? ($point->{"de"}+0) : 0;
- my $lum_abs=defined($point->{"luminance_error_pct"}) ? abs($point->{"luminance_error_pct"}+0) : 0;
- # 105% is a chroma/RGB headroom point; do not spend the top-window budget on
- # luma-only probes while its RGB error is still the dominant failure.
- return 0 if(abs(($ire||0)-105) < 0.001 && $de > 2.0 && $chroma >= 0.030);
- # The legal-white side should also avoid luma-only hammering when chroma is
- # clearly bad and Y is not the dominant problem for the pair.
- return 0 if((abs(($ire||0)-99) < 0.001 || abs(($ire||0)-100) < 0.001) && $chroma >= 0.035 && $lum_abs < 4.0);
- return 1;
-}
-
-sub record_committed_top_window_bad_luma {
- my ($bad_luma,$candidate,$arrays,$best_window,$candidate_window,$best_score,$candidate_score)=@_;
- return undef if(ref($bad_luma) ne "HASH");
- my $change=committed_top_window_luma_candidate_change($candidate);
- return undef if(ref($change) ne "HASH");
- my $label=$candidate->{"label"}||"";
- my $ire;
- $ire=$1+0 if($label =~ /^top_([0-9.]+)_lum_/);
- return undef if(!defined($ire));
- return undef if(ref($best_window) ne "HASH" || ref($candidate_window) ne "HASH");
- my $before=(ref($best_window->{"points"}) eq "HASH") ? $best_window->{"points"}{$ire} : undef;
- my $after=(ref($candidate_window->{"points"}) eq "HASH") ? $candidate_window->{"points"}{$ire} : undef;
- return undef if(ref($before) ne "HASH" || ref($after) ne "HASH");
- return undef if(!defined($before->{"luminance_error_pct"}) || !defined($after->{"luminance_error_pct"}));
- return undef if(!defined($before->{"de"}) || !defined($after->{"de"}));
- my $before_lum=$before->{"luminance_error_pct"}+0;
- my $after_lum=$after->{"luminance_error_pct"}+0;
- return undef if(abs($after_lum)+0.10 >= abs($before_lum));
- my $before_de=$before->{"de"}+0;
- my $after_de=$after->{"de"}+0;
- my $before_chroma=committed_top_window_point_chroma_magnitude($before);
- my $after_chroma=committed_top_window_point_chroma_magnitude($after);
- my $score_worse=0;
- $score_worse=1 if(ref($best_score) eq "HASH" && ref($candidate_score) eq "HASH" && ($candidate_score->{"score"}||9999) > (($best_score->{"score"}||9999)+0.25));
- my $de_worse=($after_de > $before_de+0.10) ? 1 : 0;
- my $chroma_worse=($after_chroma > $before_chroma+0.004) ? 1 : 0;
- return undef if(!$de_worse && !$chroma_worse && !$score_worse);
- my $key=committed_top_window_luma_family_key($candidate,$arrays);
- return undef if(!defined($key));
- my $entry=$bad_luma->{$key};
- $entry={} if(ref($entry) ne "HASH");
- my $severe=($after_de > $before_de+0.25 || $after_chroma > $before_chroma+0.008 || $score_worse) ? 1 : 0;
- $entry->{"count"}=($entry->{"count"}||0)+1;
- $entry->{"severe_count"}=($entry->{"severe_count"}||0)+($severe ? 1 : 0);
- $entry->{"label"}=$label;
- $entry->{"ire"}=$ire+0;
-	 $entry->{"index"}=$change->{"index"}+0 if(defined($change->{"index"}));
-	 $entry->{"direction"}=($change->{"delta"}+0) < 0 ? -1 : 1;
-	 $entry->{"magnitude"}=abs($change->{"delta"}+0);
-	 $entry->{"family_key"}=$key;
- $entry->{"before_delta_e"}=$before_de;
- $entry->{"after_delta_e"}=$after_de;
- $entry->{"before_luminance_error_pct"}=$before_lum;
- $entry->{"after_luminance_error_pct"}=$after_lum;
- $entry->{"before_chroma"}=$before_chroma;
- $entry->{"after_chroma"}=$after_chroma;
- $bad_luma->{$key}=$entry;
- $entry->{"suppressed"}=committed_top_window_luma_suppressed($bad_luma,$candidate,$arrays) ? JSON::PP::true : JSON::PP::false;
- return $entry;
-}
-
-sub committed_top_window_add_candidate {
- my ($out,$seen,$label,$changes)=@_;
- return if(ref($out) ne "ARRAY" || ref($seen) ne "HASH" || ref($changes) ne "ARRAY" || !@{$changes});
- my @parts;
- foreach my $change (@{$changes}) {
-  next if(ref($change) ne "HASH");
-  push @parts,join(":",$change->{"setting"}||"",defined($change->{"index"})?$change->{"index"}:"",ddc_value_key($change->{"delta"}));
- }
- return if(!@parts);
- my $key=join("|",sort @parts);
- return if($seen->{$key});
- $seen->{$key}=1;
- push @{$out},{ label=>$label, changes=>$changes };
-}
-
-sub committed_top_window_candidates {
- my ($window,$config,$arrays,$bad_luma)=@_;
- my @out;
- my %seen;
- my %influence=(
-  95 => [22],
-  99 => [23],
-  100 => [23,24],
-  105 => [24,25],
-  109 => [25],
- );
- my @ranked=sort {
-  (($window->{"points"}{$b}||{})->{"de"}||0) <=> (($window->{"points"}{$a}||{})->{"de"}||0)
- } grep { ref(($window->{"points"}{$_}||{})->{"reading"}) eq "HASH" } (95,99,100,105,109);
- my $rank_count=0;
- my $rank_limit=config_positive_int($config,"post_commit_top_window_worst_points",2,1,3);
- foreach my $ire (@ranked) {
-  last if($rank_count++ >= $rank_limit);
-	  my $reading=$window->{"points"}{$ire}{"reading"};
-	  my $err=rgb_error($reading);
-  my $lum_pct=$window->{"points"}{$ire}{"luminance_error_pct"};
-	  next if(ref($err) ne "HASH");
-  my $chroma_mag=chroma_error_magnitude($err);
-  my $de=defined($window->{"points"}{$ire}{"de"}) ? ($window->{"points"}{$ire}{"de"}+0) : 0;
-  my $rgb_first=(abs($ire-105) < 0.001 && $de > 2.0 && $chroma_mag >= 0.030) ? 1 : 0;
-  my $add_luma_candidates=sub {
-   return if(!defined($lum_pct) || abs($lum_pct) < 0.35);
-   my $dir=($lum_pct > 0) ? -1 : 1;
-   foreach my $idx (@{$influence{$ire}||[]}) {
-    foreach my $mag (0.25,0.50,0.125) {
-     my $label="top_${ire}_lum_${idx}_".ddc_value_key($dir*$mag);
-     my $changes=[{ setting=>"adjustingLuminance", index=>$idx, delta=>$dir*$mag }];
-     my $probe={ label=>$label, changes=>$changes };
-     next if(!committed_top_window_luma_allowed($window,$ire,$probe,$arrays,$bad_luma));
-     committed_top_window_add_candidate(\@out,\%seen,$label,$changes);
-    }
-   }
-  };
-  $add_luma_candidates->() if(!$rgb_first);
-  my @channels=sort { abs($err->{$b}||0) <=> abs($err->{$a}||0) } qw(r g b);
-  @channels=@channels[0,1] if(@channels > 2);
-  foreach my $ch (@channels) {
-   my $abs=abs($err->{$ch}||0);
-   next if($abs < 0.0007);
-   my $dir=($err->{$ch} > 0) ? -1 : 1;
-   my $setting=channel_setting($ch);
-   foreach my $idx (@{$influence{$ire}||[]}) {
-    foreach my $mag (0.25,0.50,0.125) {
-     committed_top_window_add_candidate(\@out,\%seen,"top_${ire}_${ch}_${idx}_".ddc_value_key($dir*$mag),[
-      { setting=>$setting, index=>$idx, delta=>$dir*$mag },
-     ]);
-    }
-	   }
-	  }
-  $add_luma_candidates->() if($rgb_first);
-	 }
-	 foreach my $ch (qw(r g b)) {
-	  my $setting=channel_setting($ch);
-	  next if(!$setting);
-	  my $err99=(ref($window->{"points"}{99}) eq "HASH" && ref($window->{"points"}{99}{"reading"}) eq "HASH") ? ((rgb_error($window->{"points"}{99}{"reading"})||{})->{$ch}) : undef;
-	  my $err100=(ref($window->{"points"}{100}) eq "HASH" && ref($window->{"points"}{100}{"reading"}) eq "HASH") ? ((rgb_error($window->{"points"}{100}{"reading"})||{})->{$ch}) : undef;
-	  my $err105=(ref($window->{"points"}{105}) eq "HASH" && ref($window->{"points"}{105}{"reading"}) eq "HASH") ? ((rgb_error($window->{"points"}{105}{"reading"})||{})->{$ch}) : undef;
-	  my $err109=(ref($window->{"points"}{109}) eq "HASH" && ref($window->{"points"}{109}{"reading"}) eq "HASH") ? ((rgb_error($window->{"points"}{109}{"reading"})||{})->{$ch}) : undef;
-	  foreach my $mag (0.125,0.25,0.50) {
-	   if(defined($err99) && defined($err100) && abs($err99) >= 0.003 && abs($err100) >= 0.003 && (($err99 > 0 && $err100 < 0) || ($err99 < 0 && $err100 > 0))) {
-	    committed_top_window_add_candidate(\@out,\%seen,"top_chain_99_100_${ch}_".ddc_value_key($mag),[
-	     { setting=>$setting, index=>23, delta=>(($err99 > 0) ? -$mag : $mag) },
-	     { setting=>$setting, index=>24, delta=>(($err100 > 0) ? -$mag : $mag) },
-	    ]);
-	   }
-	   if(defined($err100) && defined($err105) && abs($err100) >= 0.003 && abs($err105) >= 0.003 && (($err100 > 0 && $err105 < 0) || ($err100 < 0 && $err105 > 0))) {
-	    committed_top_window_add_candidate(\@out,\%seen,"top_chain_100_105_${ch}_".ddc_value_key($mag),[
-	     { setting=>$setting, index=>24, delta=>(($err100 > 0) ? -$mag : $mag) },
-	     { setting=>$setting, index=>25, delta=>(($err105 > 0) ? -$mag : $mag) },
-	    ]);
-	   }
-	   if(
-	    defined($err99) && defined($err100) && defined($err105) &&
-	    abs($err99) >= 0.003 && abs($err100) >= 0.003 && abs($err105) >= 0.003 &&
-	    (($err99 > 0 && $err100 < 0) || ($err99 < 0 && $err100 > 0)) &&
-	    (($err100 > 0 && $err105 < 0) || ($err100 < 0 && $err105 > 0))
-	   ) {
-	    committed_top_window_add_candidate(\@out,\%seen,"top_chain_99_100_105_${ch}_".ddc_value_key($mag),[
-	     { setting=>$setting, index=>23, delta=>(($err99 > 0) ? -$mag : $mag) },
-	     { setting=>$setting, index=>24, delta=>(($err100 > 0) ? -$mag : $mag) },
-	     { setting=>$setting, index=>25, delta=>(($err105 > 0) ? -$mag : $mag) },
-	    ]);
-	   }
-	   if(defined($err105) && defined($err109) && abs($err105) >= 0.003 && abs($err109) >= 0.003 && (($err105 > 0 && $err109 < 0) || ($err105 < 0 && $err109 > 0))) {
-	    committed_top_window_add_candidate(\@out,\%seen,"top_chain_105_109_${ch}_".ddc_value_key($mag),[
-	     { setting=>$setting, index=>24, delta=>(($err105 > 0) ? -$mag : $mag) },
-	     { setting=>$setting, index=>25, delta=>(($err109 > 0) ? -$mag : $mag) },
-	    ]);
-	   }
-	  }
-	 }
- if(ref($config) eq "HASH" && $config->{"post_commit_top_window_special_candidates"}) {
-	 committed_top_window_add_candidate(\@out,\%seen,"top_pair_99r_down_105g_up",[
-  { setting=>"whiteBalanceRed", index=>23, delta=>-0.25 },
-  { setting=>"whiteBalanceGreen", index=>24, delta=>0.25 },
- ]);
- committed_top_window_add_candidate(\@out,\%seen,"top_tail_105r_down_109r_up",[
-  { setting=>"whiteBalanceRed", index=>24, delta=>-0.125 },
-  { setting=>"whiteBalanceRed", index=>25, delta=>1.0 },
- ]);
- committed_top_window_add_candidate(\@out,\%seen,"top_tail_105r_down",[
-  { setting=>"whiteBalanceRed", index=>24, delta=>-0.125 },
- ]);
- committed_top_window_add_candidate(\@out,\%seen,"top_99_red_restore",[
-  { setting=>"whiteBalanceRed", index=>23, delta=>0.25 },
- ]);
- committed_top_window_add_candidate(\@out,\%seen,"top_opposed_small",[
-  { setting=>"whiteBalanceRed", index=>23, delta=>0.125 },
-  { setting=>"whiteBalanceGreen", index=>23, delta=>-0.125 },
-  { setting=>"whiteBalanceBlue", index=>23, delta=>-0.125 },
-  { setting=>"whiteBalanceRed", index=>24, delta=>-0.125 },
-  { setting=>"whiteBalanceGreen", index=>24, delta=>0.125 },
-  { setting=>"whiteBalanceBlue", index=>24, delta=>0.125 },
- ]);
- }
- return @out;
-}
-
-sub committed_top_window_apply_candidate {
- my ($arrays,$candidate)=@_;
- my $next=clone_arrays($arrays);
- return $next if(ref($next) ne "HASH" || ref($candidate) ne "HASH" || ref($candidate->{"changes"}) ne "ARRAY");
- foreach my $change (@{$candidate->{"changes"}}) {
-  next if(ref($change) ne "HASH");
-  my $setting=$change->{"setting"};
-  my $idx=$change->{"index"};
-  next if(!defined($setting) || !defined($idx) || ref($next->{$setting}) ne "ARRAY");
-  my $current=defined($next->{$setting}[$idx]) ? ($next->{$setting}[$idx]+0) : 0;
-  $next->{$setting}[$idx]=clamp_ddc_value($current+($change->{"delta"}||0));
- }
- return $next;
-}
-
-sub committed_top_window_read {
- my ($config,$state,$steps_by_ire,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$tag)=@_;
- my %points;
- my $window_white_y=(defined($white_y) && $white_y > 0) ? ($white_y+0) : $white_y;
- foreach my $ire (109,105,100,99,95) {
-  my $step=$steps_by_ire->{$ire};
-  next if(ref($step) ne "HASH");
-  my $read_step=fixed_lg_autocal_step($config,clone_picture($step));
-  $state->{"current_name"}="Committed top window";
-  $state->{"phase"}="reading";
-  $state->{"message"}="Reading committed top window $ire%".($tag ? " ($tag)" : "");
-  $state->{"active_stimulus"}=$read_step->{"stimulus"}+0 if(defined($read_step->{"stimulus"}));
-  write_state($state);
-  my ($reading,$read_error)=read_step($config,$read_step,$state);
-  return (undef,$read_error) if($read_error && $read_error ne "cancelled");
-  return (undef,"cancelled") if($read_error && $read_error eq "cancelled");
-  next if(ref($reading) ne "HASH");
-  my $target_step_y=effective_target_luminance_for_autocal_reading($window_white_y,$read_step,$reading,$target_gamma,$signal_mode);
-  annotate_reading_target($reading,$window_white_y,$target_step_y,$target_x,$target_y);
-  my $de=autocal_delta_e_for_step($config,$reading,$read_step,$window_white_y,$target_x,$target_y,$target_step_y);
-  my $lum_pct=luminance_error_percent($reading,$target_step_y);
-  $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-  $state->{"current_delta_e"}=defined($de) ? $de : undef;
-  $state->{"current_luminance"}=luminance($reading);
-  set_state_target_step_luminance($state,$target_step_y);
-  $points{$ire}={
-	   reading => clone_picture($reading),
-	   de => defined($de) ? ($de+0) : undef,
-   luminance_error_pct => defined($lum_pct) ? ($lum_pct+0) : undef,
-	   target_luminance => $target_step_y,
-	  };
-	  trace_109($read_step,"committed_top_window_read",{
-	   tag=>$tag,
-	   delta_e=>defined($de)?$de+0:undef,
-   luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-   white_y=>defined($window_white_y)?$window_white_y+0:undef,
-   target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-	   reading=>trace_reading_summary($reading)
-	  });
-  write_state($state);
- }
- my $window={ points=>\%points };
- my $score=committed_top_window_score($window);
- foreach my $key (qw(score worst avg over)) {
-  $window->{$key}=$score->{$key};
- }
- return ($window,undef);
-}
-
-sub remember_lg_autocal_26_window_best_known {
- my ($config,$state,$steps_by_ire,$window,$arrays,$reason)=@_;
- return if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"});
- return if(ref($steps_by_ire) ne "HASH" || ref($window) ne "HASH" || ref($window->{"points"}) ne "HASH");
- foreach my $ire (keys %{$window->{"points"}}) {
-  my $point=$window->{"points"}{$ire};
-  next if(ref($point) ne "HASH" || ref($point->{"reading"}) ne "HASH");
-  my $step=$steps_by_ire->{$ire};
-  next if(ref($step) ne "HASH");
-  my $target=ddc_target_for_step($step);
-  remember_lg_autocal_26_best_known(
-   $config,$state,$step,$point->{"reading"},$point->{"de"},$point->{"luminance_error_pct"},
-   $point->{"target_luminance"},$arrays,$target,$reason||"top_window"
-  );
- }
-}
-
-sub committed_top_window_polish {
- my ($config,$state,$picture,$arrays,$picture_mode,$steps,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$calibrated_slot_mask)=@_;
- return ($picture,$arrays,undef) if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"});
- my $layout=ddc_layout_for_signal_mode($signal_mode || $config->{"signal_mode"});
- return ($picture,$arrays,undef) if($layout eq "hdr20");
- return ($picture,$arrays,undef) if(exists($config->{"post_commit_top_window"}) && !$config->{"post_commit_top_window"});
- return ($picture,$arrays,undef) if(ref($steps) ne "ARRAY" || ref($arrays) ne "HASH");
- my %steps_by_ire;
- foreach my $step (@{$steps}) {
-  next if(ref($step) ne "HASH" || !defined($step->{"ire"}));
-  my $ire=$step->{"ire"}+0;
-  foreach my $wanted (95,99,100,105,109) {
-   $steps_by_ire{$wanted}=$step if(abs($ire-$wanted) < 0.001);
-  }
- }
- return ($picture,$arrays,undef) if(!defined($steps_by_ire{99}) || !defined($steps_by_ire{100}) || !defined($steps_by_ire{105}));
- my $anchor=ddc_target_for_step($steps_by_ire{99}) || ddc_target_for_step($steps_by_ire{105});
- return ($picture,$arrays,undef) if(ref($anchor) ne "HASH");
- park_black_for_settle($config,$state,"Settling before committed top-window verification",config_positive_int($config,"post_commit_top_window_settle_ms",12000,0,60000));
- my ($best_window,$read_error)=committed_top_window_read($config,$state,\%steps_by_ire,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,"base");
- return ($picture,$arrays,$read_error) if($read_error && $read_error ne "cancelled");
- return ($picture,$arrays,undef) if($read_error && $read_error eq "cancelled");
- return ($picture,$arrays,undef) if(ref($best_window) ne "HASH");
- my $best_score=committed_top_window_score($best_window);
- remember_lg_autocal_26_window_best_known($config,$state,\%steps_by_ire,$best_window,$arrays,"committed_top_window_base");
-	 trace_109($steps_by_ire{99},"committed_top_window_base",{
-	  score=>$best_score->{"score"}+0,
-	  worst=>$best_score->{"worst"}+0,
-	  over=>$best_score->{"over"}+0
-	 });
-	 if(committed_top_window_score_passed($best_score)) {
-	  $state->{"committed_top_window_passed"}=1;
-	  $state->{"committed_top_window_no_material_gain"}=0;
-	  $state->{"committed_top_window_worst"}=$best_score->{"worst"}+0;
-	  write_state($state);
-	  return ($picture,$arrays,undef);
-	 }
-	 my $best_arrays=clone_arrays($arrays);
-	 my $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($calibrated_slot_mask);
-	 my $best_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($current_calibrated_slot_mask);
-	 my $limit=config_positive_int($config,"post_commit_top_window_candidates",7,0,40);
-	 if($state->{"committed_top_window_no_material_gain"} && !(ref($config) eq "HASH" && exists($config->{"post_commit_top_window_candidates"}))) {
-	  $limit=2 if($limit > 2);
-	 }
-	 my $round_limit=config_positive_int($config,"post_commit_top_window_rounds",3,1,5);
-	 my $tested_total=0;
-	 my $accepted_total=0;
-	 my %bad_luma_candidates;
-		 $state->{"current_name"}="Committed top window";
-		 $state->{"phase"}="writing";
-		 $state->{"message"}="Committed top-window writes will use fresh LG calibration mode";
-		 write_state($state);
-		 my $top_window_calibration_mode_active=0;
-		 my $ensure_top_window_write_mode=sub {
-		  return undef if($top_window_calibration_mode_active);
-		  my $start_error=start_calibration_mode($picture_mode,$state,"Committed top-window calibration mode enabled");
-		  return $start_error if($start_error);
-		  $top_window_calibration_mode_active=1;
-		  return undef;
-		 };
-		 my $finish_top_window=sub {
-		  my ($error)=@_;
-		  if($top_window_calibration_mode_active) {
-	   end_calibration_mode($picture_mode);
-	   set_state_calibration_mode($state,0,"");
-	   $top_window_calibration_mode_active=0;
-	  }
-	  return ($picture,$arrays,$error);
-	 };
-	 for(my $round=1;$round<=$round_limit;$round++) {
-	  last if(cancelled() || $tested_total >= $limit);
-	  my @candidates=committed_top_window_candidates($best_window,$config,$best_arrays,\%bad_luma_candidates);
-	  my $round_improved=0;
-	  my $round_budget=$limit-$tested_total;
-	  $round_budget=8 if($round_budget > 8);
-	  my $tested_round=0;
-	  foreach my $candidate (@candidates) {
-	   last if(cancelled());
-	   last if($tested_total >= $limit);
-	   next if(committed_top_window_luma_suppressed(\%bad_luma_candidates,$candidate,$best_arrays));
-	   last if($tested_round++ >= $round_budget);
-	   $tested_total++;
-	   my $candidate_arrays=committed_top_window_apply_candidate($best_arrays,$candidate);
-	   my $candidate_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-	   mark_calibrated_26pt_candidate_slots($candidate_calibrated_slot_mask,$candidate);
-	   refresh_propagated_uncalibrated_26pt_slots($config,$candidate_arrays,$candidate_calibrated_slot_mask);
-	   $state->{"current_name"}="Committed top window";
-	   $state->{"phase"}="writing";
-		   $state->{"message"}="Testing top-window ".($candidate->{"label"}||"candidate")." ($tested_total/$limit)";
-		   write_state($state);
-		   my $write_error;
-		   $write_error=$ensure_top_window_write_mode->();
-		   return $finish_top_window->($write_error) if($write_error);
-	   ($picture,$write_error)=set_picture_values($picture,$candidate_arrays,$anchor,$picture_mode,1,$state,1,1);
-		   return $finish_top_window->($write_error) if($write_error);
-		   sync_state_picture($state,$picture,$picture_mode);
-		   if($top_window_calibration_mode_active) {
-		    end_calibration_mode($picture_mode);
-		    set_state_calibration_mode($state,0,"");
-		    $top_window_calibration_mode_active=0;
-		   }
-		   select(undef,undef,undef,0.6);
-		   my ($candidate_window,$candidate_error)=committed_top_window_read($config,$state,\%steps_by_ire,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$candidate->{"label"}||"candidate");
-	   return $finish_top_window->($candidate_error) if($candidate_error && $candidate_error ne "cancelled");
-	   last if($candidate_error && $candidate_error eq "cancelled");
-	   my $candidate_score=committed_top_window_score($candidate_window);
-	   my $protected_worsened=committed_top_window_protected_worsened($candidate_window,$best_window);
-	   my $bad_luma_candidate=record_committed_top_window_bad_luma(
-	    \%bad_luma_candidates,$candidate,$best_arrays,$best_window,$candidate_window,$best_score,$candidate_score
-	   );
-	   trace_109($steps_by_ire{99},"committed_top_window_candidate",{
-	    label=>$candidate->{"label"},
-	    round=>$round+0,
-	    score=>$candidate_score->{"score"}+0,
-	    worst=>$candidate_score->{"worst"}+0,
-	    over=>$candidate_score->{"over"}+0,
-	    best_score=>$best_score->{"score"}+0,
-	    best_worst=>$best_score->{"worst"}+0,
-	    best_over=>$best_score->{"over"}+0,
-	    protected_worsened=>$protected_worsened?1:0,
-	    bad_luma_candidate=>$bad_luma_candidate
-	   });
-	   if(!$protected_worsened && committed_top_window_candidate_allowed($candidate_score,$best_score)) {
-	    $best_score=$candidate_score;
-	    $best_window=$candidate_window;
-	    $best_arrays=clone_arrays($candidate_arrays);
-	    $arrays=clone_arrays($candidate_arrays);
-	    $best_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-	    $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-	    promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-	    remember_lg_autocal_26_window_best_known($config,$state,\%steps_by_ire,$candidate_window,$candidate_arrays,"committed_top_window_candidate_accepted");
-	    $round_improved=1;
-	    $accepted_total++;
-	    trace_109($steps_by_ire{99},"committed_top_window_candidate_accepted",{
-	     label=>$candidate->{"label"},
-	     round=>$round+0,
-	     accepted_total=>$accepted_total+0,
-	     score=>$best_score->{"score"}+0,
-	     worst=>$best_score->{"worst"}+0,
-	     over=>$best_score->{"over"}+0
-	    });
-	    last if(committed_top_window_score_passed($best_score));
-	   } else {
-	    trace_109($steps_by_ire{99},"committed_top_window_candidate_rejected",{
-	     label=>$candidate->{"label"},
-	     round=>$round+0,
-	     score=>$candidate_score->{"score"}+0,
-	     worst=>$candidate_score->{"worst"}+0,
-	     over=>$candidate_score->{"over"}+0,
-	     best_score=>$best_score->{"score"}+0,
-	     best_worst=>$best_score->{"worst"}+0,
-	     best_over=>$best_score->{"over"}+0,
-	     protected_worsened=>$protected_worsened?1:0,
-	     bad_luma_candidate=>$bad_luma_candidate
-	    });
-	    $state->{"phase"}="writing";
-	    $state->{"message"}="Restoring top-window best";
-	    write_state($state);
-		    my $restore_error;
-		    $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-		    refresh_propagated_uncalibrated_26pt_slots($config,$best_arrays,$current_calibrated_slot_mask);
-		    promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-		    $restore_error=$ensure_top_window_write_mode->();
-		    return $finish_top_window->($restore_error) if($restore_error);
-	    ($picture,$restore_error)=set_picture_values($picture,$best_arrays,$anchor,$picture_mode,1,$state,1,1);
-		    return $finish_top_window->($restore_error) if($restore_error);
-	    sync_state_picture($state,$picture,$picture_mode);
-	    trace_109($steps_by_ire{99},"committed_top_window_restored",{
-	     label=>$candidate->{"label"},
-	     round=>$round+0,
-	     score=>$best_score->{"score"}+0,
-	     worst=>$best_score->{"worst"}+0,
-	     over=>$best_score->{"over"}+0
-	    });
-	   }
-	  }
-	  last if(committed_top_window_score_passed($best_score));
-	  last if(!$round_improved);
-	 }
-	 if(ref($best_arrays) eq "HASH") {
-	  $arrays=clone_arrays($best_arrays);
-	  $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-	  refresh_propagated_uncalibrated_26pt_slots($config,$arrays,$current_calibrated_slot_mask);
-		  promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-		  my $restore_error;
-		  $restore_error=$ensure_top_window_write_mode->();
-		  return $finish_top_window->($restore_error) if($restore_error);
-		  ($picture,$restore_error)=set_picture_values($picture,$arrays,$anchor,$picture_mode,1,$state,1,1);
-	  return $finish_top_window->($restore_error) if($restore_error);
-	  sync_state_picture($state,$picture,$picture_mode);
-	  if($top_window_calibration_mode_active) {
-	   end_calibration_mode($picture_mode);
-	   set_state_calibration_mode($state,0,"");
-	   $top_window_calibration_mode_active=0;
-	  }
-	  park_black_for_settle($config,$state,"Settling after committed top-window restore",config_positive_int($config,"post_commit_top_window_final_settle_ms",6000,0,60000));
-	  my ($final_window,$final_error)=committed_top_window_read($config,$state,\%steps_by_ire,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,"post_cal_final");
-	  return $finish_top_window->($final_error) if($final_error && $final_error ne "cancelled");
-	   if(ref($final_window) eq "HASH") {
-	    my $final_score=committed_top_window_score($final_window);
-	    remember_lg_autocal_26_window_best_known($config,$state,\%steps_by_ire,$final_window,$arrays,"committed_top_window_post_cal_final");
-	    my $good_105_best_blocks_final=committed_top_window_105_best_blocks_final($best_window,$final_window,undef);
-	    if(!committed_top_window_candidate_allowed($final_score,$best_score) && ($final_score->{"score"}||9999) > (($best_score->{"score"}||9999)+0.03)) {
-	     trace_109($steps_by_ire{99},"committed_top_window_post_cal_drift",{
-	     final_score=>$final_score->{"score"}+0,
-	     final_worst=>$final_score->{"worst"}+0,
-	     final_over=>$final_score->{"over"}+0,
-	     best_score=>$best_score->{"score"}+0,
-	     best_worst=>$best_score->{"worst"}+0,
-	     best_over=>$best_score->{"over"}+0,
-	     accepted_total=>$accepted_total+0
-	    });
-	   }
-	   if($good_105_best_blocks_final) {
-	    my $best_105=(ref($best_window->{"points"}) eq "HASH") ? $best_window->{"points"}{105} : undef;
-	    my $final_105=(ref($final_window->{"points"}) eq "HASH") ? $final_window->{"points"}{105} : undef;
-	    trace_109($steps_by_ire{105},"committed_top_window_105_best_known_guard",{
-	     reason=>"post_cal_final_did_not_beat_good_105_best_known",
-	     best_delta_e=>(ref($best_105) eq "HASH" && defined($best_105->{"de"})) ? ($best_105->{"de"}+0) : undef,
-	     best_luminance_error_pct=>(ref($best_105) eq "HASH" && defined($best_105->{"luminance_error_pct"})) ? ($best_105->{"luminance_error_pct"}+0) : undef,
-	     final_delta_e=>(ref($final_105) eq "HASH" && defined($final_105->{"de"})) ? ($final_105->{"de"}+0) : undef,
-	     final_luminance_error_pct=>(ref($final_105) eq "HASH" && defined($final_105->{"luminance_error_pct"})) ? ($final_105->{"luminance_error_pct"}+0) : undef,
-	     best_score=>$best_score->{"score"}+0,
-	     final_score=>$final_score->{"score"}+0
-	    });
-	   } else {
-	    $best_window=$final_window;
-	    $best_score=$final_score;
-	   }
-	  }
-	 }
-	 ($picture,$arrays,undef)=$finish_top_window->(undef);
- if(ref($best_window) eq "HASH" && ref($best_window->{"points"}) eq "HASH") {
-  foreach my $ire (keys %{$best_window->{"points"}}) {
-   my $reading=$best_window->{"points"}{$ire}{"reading"};
-   $state->{"readings"}=merge_reading($state->{"readings"},$reading) if(ref($reading) eq "HASH");
-  }
-  $state->{"current_delta_e"}=$best_score->{"worst"};
-  $state->{"committed_top_window_passed"}=committed_top_window_score_passed($best_score) ? 1 : 0;
-  $state->{"committed_top_window_no_material_gain"}=(!$state->{"committed_top_window_passed"} && !$accepted_total) ? 1 : 0;
-  $state->{"committed_top_window_worst"}=$best_score->{"worst"}+0;
-  $state->{"message"}="Committed top window best kept (worst ".sprintf("%.2f",$best_score->{"worst"}).")";
-  write_state($state);
- }
- return ($picture,$arrays,undef);
-}
-
 sub start_calibration_mode {
  my ($picture_mode,$state,$message)=@_;
  $message||="LG calibration mode enabled.";
@@ -18766,281 +17482,6 @@ sub start_calibration_mode {
  return $error;
 }
 
-sub committed_body_verify_step {
- my ($step)=@_;
- return 0 if(ref($step) ne "HASH" || !defined($step->{"ire"}));
- return 0 if(autocal_step_is_low_shadow($step) || autocal_step_is_fast_headroom($step) || autocal_step_is_white($step));
- my $ire=$step->{"ire"}+0;
- return ($ire >= 24.999 && $ire <= 75.0001) ? 1 : 0;
-}
-
-sub committed_body_verify_luminance_adjustment {
- my ($arrays,$target,$step,$de,$lum_pct,$target_delta)=@_;
- return undef if(!committed_body_verify_step($step));
- return undef if(!has_luminance_channel($arrays,$target));
- return undef if(!defined($lum_pct));
- my $abs=abs($lum_pct);
- my $threshold=0.80;
- $threshold=0.50 if(defined($de) && defined($target_delta) && $target_delta > 0 && $de > $target_delta);
- return undef if($abs < $threshold);
- my $idx=$target->{"index"};
- return undef if(!defined($idx) || ref($arrays->{"adjustingLuminance"}) ne "ARRAY");
- my $current=$arrays->{"adjustingLuminance"}[$idx]||0;
- my $direction=($lum_pct > 0) ? -1 : 1;
- my $mag=0.25;
- $mag=0.50 if($abs >= 1.0);
- $mag=0.75 if($abs >= 2.0);
- $mag=1.00 if($abs >= 3.0);
- my $cap=body_luminance_response_cap($step);
- $cap=1.0 if(!defined($cap) || $cap > 1.0);
- $mag=$cap if($mag > $cap);
- my $next=round_ddc_quarter($current+($direction*$mag));
- return undef if(abs($next-$current) < 0.0001);
- return [{ channel=>"lum", setting=>"adjustingLuminance", current=>$current, next=>$next, delta=>$next-$current, committed_body_verify=>1 }];
-}
-
-sub committed_body_verify_candidate_kept {
- my ($de,$lum_pct,$best_de,$best_lum_pct,$step)=@_;
- return 0 if(!defined($de));
- return 1 if(!defined($best_de));
- my $best_lum_abs=defined($best_lum_pct) ? abs($best_lum_pct) : undef;
- my $lum_abs=defined($lum_pct) ? abs($lum_pct) : undef;
- return 1 if(($de+0) < ($best_de+0)-0.0001 && (!defined($best_lum_abs) || !defined($lum_abs) || $lum_abs <= $best_lum_abs+0.05));
- return 1 if(($de+0) <= ($best_de+0)+0.0001 && defined($best_lum_abs) && defined($lum_abs) && $lum_abs+0.05 < $best_lum_abs);
- return 0;
-}
-
-sub committed_body_verify_off_cal {
- my ($config,$state,$picture,$arrays,$picture_mode,$steps,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$target_delta,$calibrated_slot_mask)=@_;
- return ($picture,$arrays,undef) if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"});
- return ($picture,$arrays,undef) if(ref($steps) ne "ARRAY" || ref($arrays) ne "HASH");
- return ($picture,$arrays,undef) if(exists($config->{"post_commit_body_verify"}) && !$config->{"post_commit_body_verify"});
- return ($picture,$arrays,undef) if(!defined($white_y) || $white_y <= 0);
- my @body=sort { ($b->{"ire"}||0) <=> ($a->{"ire"}||0) } grep {
-  ref($_) eq "HASH" &&
-  committed_body_verify_step($_) &&
-  ddc_target_for_step($_)
-	 } @{$steps};
-	 return ($picture,$arrays,undef) if(!@body);
-	 my $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($calibrated_slot_mask);
-	 my $body_total=scalar(@body);
-	 my ($body_index,$body_touches,$body_kept,$body_restored)=(0,0,0,0);
-	 $state->{"current_name"}="Committed body verify";
-	 $state->{"phase"}="reading";
-	 $state->{"message"}="Starting committed body verify with calibration mode off";
-	 $state->{"committed_body_verify"}={ status=>"running", total=>$body_total+0, current_index=>0, touches=>0, kept=>0, restored=>0 };
-	 set_state_calibration_mode($state,0,"");
-	 write_state($state);
-	 foreach my $step (@body) {
-  last if(cancelled());
-  my $target=ddc_target_for_step($step);
-  next if(ref($target) ne "HASH" || !has_luminance_channel($arrays,$target));
-	  my $read_step=fixed_lg_autocal_step($config,$step);
-	  next if(!committed_body_verify_step($read_step));
-	  my $label=$target->{"label"};
-	  $body_index++;
-	  $state->{"committed_body_verify"}={ status=>"running", total=>$body_total+0, current_index=>$body_index+0, current=>$label, touches=>$body_touches+0, kept=>$body_kept+0, restored=>$body_restored+0 };
-	  $state->{"current_name"}="Committed body verify $label";
-	  $state->{"phase"}="reading";
-	  $state->{"message"}="Reading committed body $label with calibration mode off";
-  prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$read_step,"committed_body_verify_read");
-  clear_committed_measurement_state($state,1) if(lg_autocal_26_standalone_committed_cleanup_enabled($config));
-  $state->{"active_stimulus"}=$read_step->{"stimulus"}+0 if(defined($read_step->{"stimulus"}));
-  write_state($state);
-  my ($reading,$read_error)=read_step($config,$read_step,$state);
-  return ($picture,$arrays,$read_error) if($read_error && $read_error ne "cancelled");
-  last if($read_error && $read_error eq "cancelled");
-  next if(ref($reading) ne "HASH");
-  my $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
-  annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
-  my $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-  my $lum_pct=luminance_error_percent($reading,$target_step_y);
-  $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-  $state->{"current_delta_e"}=defined($de) ? $de : undef;
-  $state->{"current_luminance"}=luminance($reading);
-  set_state_target_step_luminance($state,$target_step_y);
-  $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
-  trace_109($read_step,"committed_body_verify_off_cal_read",{
-   label=>$label,
-   calibration_mode_active=>JSON::PP::false,
-   delta_e=>defined($de)?$de+0:undef,
-   luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-   target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-   values=>trace_target_values($arrays,$target),
-   reading=>trace_reading_summary($reading)
-	  });
-	  remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"committed_body_verify_read");
-	  write_state($state);
-	  my %verify_tried;
-	  mark_tried_values(\%verify_tried,$arrays,$target,$de);
-	  my $body_cap=body_luminance_response_cap($read_step);
-	  $body_cap=1.0 if(!defined($body_cap) || $body_cap > 1.0);
-	  my $adjustments=lg_autocal_26_learned_luminance_adjustment($state,$arrays,$target,$read_step,$lum_pct,\%verify_tried,$body_cap,"committed_body_verify_luminance");
-	  $adjustments=committed_body_verify_luminance_adjustment($arrays,$target,$read_step,$de,$lum_pct,$target_delta) if(!$adjustments);
-	  next if(ref($adjustments) ne "ARRAY" || @{$adjustments} != 1);
-  my $best_arrays=clone_arrays($arrays);
-  my $best_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($current_calibrated_slot_mask);
-  my $best_reading=clone_picture($reading);
-  my $best_de=$de;
-  my $best_lum_pct=$lum_pct;
-  my $candidate_arrays=clone_arrays($arrays);
-  foreach my $adj (@{$adjustments}) {
-   next if(ref($adj) ne "HASH");
-   $candidate_arrays->{$adj->{"setting"}}[$target->{"index"}]=$adj->{"next"};
-  }
-  my $candidate_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-  mark_calibrated_26pt_slot($candidate_calibrated_slot_mask,$target);
-  refresh_propagated_uncalibrated_26pt_slots($config,$candidate_arrays,$candidate_calibrated_slot_mask);
-  $state->{"phase"}="writing";
-  $state->{"message"}="Committed body verify $label ".describe_adjustments($adjustments)." with calibration mode off";
-  trace_109($read_step,"committed_body_verify_off_cal_adjustment",{
-   label=>$label,
-   calibration_mode_active=>JSON::PP::false,
-   delta_e=>defined($de)?$de+0:undef,
-   luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-   adjustments=>trace_adjustments_summary($adjustments),
-   values_after=>trace_target_values($candidate_arrays,$target)
-  });
-	  write_state($state);
-	  my $write_error;
-	  $body_touches++;
-	  $state->{"committed_body_verify"}={ status=>"running", total=>$body_total+0, current_index=>$body_index+0, current=>$label, touches=>$body_touches+0, kept=>$body_kept+0, restored=>$body_restored+0 };
-	  ($picture,$write_error)=set_picture_values($picture,$candidate_arrays,$target,$picture_mode,0,$state,0,1);
-	  return ($picture,$arrays,$write_error) if($write_error);
-  set_state_calibration_mode($state,0,"");
-  sync_state_picture($state,$picture,$picture_mode);
-  my $read_settle_ms=config_positive_int($config,"post_commit_body_verify_read_settle_ms",2000,0,20000);
-  select(undef,undef,undef,$read_settle_ms/1000) if($read_settle_ms > 0 && !lg_autocal_26_standalone_committed_cleanup_enabled($config));
-  $state->{"phase"}="reading";
-  $state->{"message"}="Reading committed body $label after off-CAL verify adjustment";
-  prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$read_step,"committed_body_verify_after_adjustment","post_commit_body_verify_read_settle_ms",2000);
-  clear_committed_measurement_state($state,1) if(lg_autocal_26_standalone_committed_cleanup_enabled($config));
-  write_state($state);
-  ($reading,$read_error)=read_step($config,$read_step,$state);
-  return ($picture,$arrays,$read_error) if($read_error && $read_error ne "cancelled");
-  last if($read_error && $read_error eq "cancelled");
-  if(ref($reading) eq "HASH") {
-   $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
-   annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
-   $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-   $lum_pct=luminance_error_percent($reading,$target_step_y);
-   $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-   $state->{"current_delta_e"}=defined($de) ? $de : undef;
-   $state->{"current_luminance"}=luminance($reading);
-   set_state_target_step_luminance($state,$target_step_y);
-   $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
-   my $kept=committed_body_verify_candidate_kept($de,$lum_pct,$best_de,$best_lum_pct,$read_step);
-   trace_109($read_step,"committed_body_verify_off_cal_measurement",{
-    label=>$label,
-    calibration_mode_active=>JSON::PP::false,
-    kept=>$kept?1:0,
-    delta_e=>defined($de)?$de+0:undef,
-    luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-    best_delta_e=>defined($best_de)?$best_de+0:undef,
-    best_luminance_error_pct=>defined($best_lum_pct)?$best_lum_pct+0:undef,
-    values=>trace_target_values($candidate_arrays,$target),
-    reading=>trace_reading_summary($reading)
-	   });
-	   if($kept) {
-	   $body_kept++;
-	   $state->{"committed_body_verify"}={ status=>"running", total=>$body_total+0, current_index=>$body_index+0, current=>$label, touches=>$body_touches+0, kept=>$body_kept+0, restored=>$body_restored+0 };
-	   $arrays=clone_arrays($candidate_arrays);
-	   $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-	   promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-   remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$candidate_arrays,$target,"committed_body_verify_keep");
-   write_state($state);
-   next;
-  }
-  }
-  $arrays=clone_arrays($best_arrays);
-  $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-	  $state->{"phase"}="writing";
-	  $state->{"message"}="Restoring committed body $label verify best with calibration mode off";
-	  write_state($state);
-	  my $restore_error;
-	  $body_restored++;
-	  $state->{"committed_body_verify"}={ status=>"running", total=>$body_total+0, current_index=>$body_index+0, current=>$label, touches=>$body_touches+0, kept=>$body_kept+0, restored=>$body_restored+0 };
-	  refresh_propagated_uncalibrated_26pt_slots($config,$arrays,$current_calibrated_slot_mask);
-	  promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-  ($picture,$restore_error)=set_picture_values($picture,$arrays,$target,$picture_mode,0,$state,0,1);
-  return ($picture,$arrays,$restore_error) if($restore_error);
-  set_state_calibration_mode($state,0,"");
-  sync_state_picture($state,$picture,$picture_mode);
-  if(lg_autocal_26_standalone_committed_cleanup_enabled($config)) {
-   my $restore_read_settle_ms=config_positive_int($config,"post_commit_restore_read_settle_ms",2500,0,20000);
-   select(undef,undef,undef,$restore_read_settle_ms/1000) if($restore_read_settle_ms > 0 && !lg_autocal_26_standalone_committed_cleanup_enabled($config));
-   $state->{"phase"}="reading";
-   $state->{"message"}="Reading restored committed body $label verify best";
-   prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$read_step,"committed_body_verify_restore_read","post_commit_restore_read_settle_ms",2500);
-   clear_committed_measurement_state($state,1);
-   $state->{"active_stimulus"}=$read_step->{"stimulus"}+0 if(defined($read_step->{"stimulus"}));
-   write_state($state);
-   ($reading,$read_error)=read_step($config,$read_step,$state);
-   return ($picture,$arrays,$read_error) if($read_error && $read_error ne "cancelled");
-   last if($read_error && $read_error eq "cancelled");
-   if(ref($reading) eq "HASH") {
-    $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
-    annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
-    $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-    $lum_pct=luminance_error_percent($reading,$target_step_y);
-    $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-    $state->{"current_delta_e"}=defined($de) ? $de : undef;
-    $state->{"current_luminance"}=luminance($reading);
-    set_state_target_step_luminance($state,$target_step_y);
-    $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
-    trace_109($read_step,"committed_body_verify_off_cal_restore_read",{
-     label=>$label,
-     calibration_mode_active=>JSON::PP::false,
-     delta_e=>defined($de)?$de+0:undef,
-     luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-     target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-     values=>trace_target_values($arrays,$target),
-     reading=>trace_reading_summary($reading)
-    });
-    remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"committed_body_verify_restore_read");
-   }
-  } else {
-   $state->{"readings"}=merge_reading($state->{"readings"},$best_reading) if(ref($best_reading) eq "HASH");
-   $state->{"current_delta_e"}=defined($best_de) ? $best_de : undef;
-   $state->{"current_luminance"}=luminance($best_reading) if(ref($best_reading) eq "HASH");
-   $state->{"luminance_error_pct"}=defined($best_lum_pct) ? $best_lum_pct : undef;
-  }
-  trace_109($read_step,"committed_body_verify_off_cal_restored",{
-   label=>$label,
-   calibration_mode_active=>JSON::PP::false,
-   best_delta_e=>defined($best_de)?$best_de+0:undef,
-   best_luminance_error_pct=>defined($best_lum_pct)?$best_lum_pct+0:undef,
-   values=>trace_target_values($arrays,$target)
-  });
-  remember_lg_autocal_26_best_known($config,$state,$read_step,$best_reading,$best_de,$best_lum_pct,$target_step_y,$arrays,$target,"committed_body_verify_restore")
-   if(!lg_autocal_26_standalone_committed_cleanup_enabled($config));
-  write_state($state);
-	 }
-	 promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-	 $state->{"committed_body_verify"}={ status=>"complete", total=>$body_total+0, current_index=>$body_index+0, touches=>$body_touches+0, kept=>$body_kept+0, restored=>$body_restored+0 };
-	 return ($picture,$arrays,undef);
-	}
-
-sub final_all_level_verify_order {
- return (109,105,100,99,95,90,85,80,75,70,65,60,55,50,45,40,35,30,25,20,15,10,7,5,4,3,2.3);
-}
-
-sub final_all_level_verify_steps_by_ire {
- my ($steps)=@_;
- my %wanted=map { format_percent($_)=>1 } final_all_level_verify_order();
- my %out;
- return \%out if(ref($steps) ne "ARRAY");
- foreach my $step (@{$steps}) {
-  next if(ref($step) ne "HASH" || !defined($step->{"ire"}));
-  my $key=format_percent($step->{"ire"});
-  next if(!$wanted{$key});
-  if(!defined($out{$key}) || ($step->{"autocal_white_reference"} && abs(($step->{"ire"}+0)-100) < 0.001)) {
-   $out{$key}=$step;
-  }
- }
- return \%out;
-}
-
 sub final_all_level_verify_de_limit {
  my ($target_delta)=@_;
  $target_delta=0.5 if(!defined($target_delta) || $target_delta <= 0);
@@ -19056,14 +17497,6 @@ sub final_all_level_verify_protected_step {
   return 1 if($step->{"autocal_read_only"} || $step->{"autocal_white_reference"} || $step->{"autocal_reference_only"});
  }
  return 0;
-}
-
-sub final_all_level_verify_touchable_step {
- my ($step,$read_step,$target)=@_;
- return 0 if(ref($target) ne "HASH");
- return 0 if(final_all_level_verify_protected_step($step,$read_step));
- return 0 if(autocal_step_is_peak_headroom($read_step));
- return 1;
 }
 
 sub final_all_level_verify_outlier_reason {
@@ -19147,512 +17580,6 @@ sub final_all_level_verify_cap_adjustments {
   push @out,\%copy;
  }
  return @out ? \@out : undef;
-}
-
-sub final_all_level_verify_adjustments {
-		 my ($state,$arrays,$target,$step,$reading,$de,$lum_pct,$target_luminance,$target_delta,$tried,$stalls)=@_;
-		 return undef if(final_all_level_verify_protected_step($step));
-		 my $cap_lum=final_all_level_verify_adjustment_cap($step,"adjustingLuminance");
-		 my $learned_lum=lg_autocal_26_learned_luminance_adjustment($state,$arrays,$target,$step,$lum_pct,$tried,$cap_lum,"final_all_level_verify_luminance");
-		 return $learned_lum if($learned_lum);
-	 my $lum=final_all_level_verify_luminance_adjustment($arrays,$target,$step,$lum_pct,$tried,$state);
-	 return $lum if($lum);
-	 my $err=autocal_adjustment_error($reading,$step);
-	 return undef if(ref($err) ne "HASH");
-	 my $lum_err=luminance_error_ratio($reading,$target_luminance);
-	 my $ire=(ref($step) eq "HASH" && defined($step->{"ire"})) ? ($step->{"ire"}+0) : 50;
-	 my $max_step=($ire <= 30.0001) ? 0.50 : 0.25;
-	 $max_step=0.25 if($ire >= 90);
-	 my ($learned_ch)=furthest_rgb_error_channel($err);
-	 my $learned_setting=$learned_ch ? channel_setting($learned_ch) : undef;
-	 my $learned_rgb_cap=$learned_setting ? final_all_level_verify_adjustment_cap($step,$learned_setting) : undef;
-	 my $learned_rgb=lg_autocal_26_learned_rgb_adjustment($state,$arrays,$target,$step,$reading,$de,$target_delta,$tried,$learned_rgb_cap,"final_all_level_verify_rgb");
-	 return final_all_level_verify_cap_adjustments($learned_rgb,$step) if($learned_rgb);
-	 my $adjustments=choose_micro_adjustments($err,$arrays,$target,$lum_err,$tried,$max_step,$de,$stalls,$step,$target_delta);
-	 $adjustments=post_commit_low_shadow_adjustments($adjustments,$step,$lum_pct) if(autocal_step_is_low_shadow($step));
-	 return final_all_level_verify_cap_adjustments($adjustments,$step);
-	}
-
-sub final_all_level_verify_step_read {
- my ($config,$state,$step,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$label,$event,$arrays,$target)=@_;
- my $read_step=fixed_lg_autocal_step($config,clone_picture($step));
- $state->{"current_name"}="Final all-level verify ".($label||($read_step->{"name"}||""));
- $state->{"phase"}="reading";
- $state->{"message"}="Reading final committed verify ".($label||($read_step->{"name"}||"patch"));
- $state->{"active_stimulus"}=$read_step->{"stimulus"}+0 if(defined($read_step->{"stimulus"}));
- write_state($state);
- my ($reading,$read_error)=read_step($config,$read_step,$state);
- return (undef,undef,undef,undef,$read_step,$read_error) if($read_error);
- return (undef,undef,undef,undef,$read_step,"Final committed verify read failed") if(ref($reading) ne "HASH");
- my $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
- annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
- my $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
- my $lum_pct=luminance_error_percent($reading,$target_step_y);
- $state->{"readings"}=merge_reading($state->{"readings"},$reading);
- $state->{"current_delta_e"}=defined($de) ? $de : undef;
- $state->{"current_luminance"}=luminance($reading);
- set_state_target_step_luminance($state,$target_step_y);
- $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
- trace_109($read_step,$event||"final_all_level_verify_read",{
-  label=>$label,
-  delta_e=>defined($de)?$de+0:undef,
-  luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-  target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-  white_y=>defined($white_y)?$white_y+0:undef,
-  values=>trace_target_values($arrays,$target),
-  reading=>trace_reading_summary($reading)
- });
- write_state($state);
- return ($reading,$de,$lum_pct,$target_step_y,$read_step,undef);
-}
-
-sub committed_final_all_level_verify {
- my ($config,$state,$picture,$arrays,$picture_mode,$steps,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$target_delta,$calibrated_slot_mask)=@_;
- return ($picture,$arrays,undef) if(ref($config) ne "HASH" || !$config->{"lg_autocal_26"});
- return ($picture,$arrays,undef) if(exists($config->{"post_commit_final_all_level_verify"}) && !$config->{"post_commit_final_all_level_verify"});
- return ($picture,$arrays,undef) if(ref($steps) ne "ARRAY" || ref($arrays) ne "HASH");
- return ($picture,$arrays,undef) if(!defined($white_y) || $white_y <= 0);
- my $steps_by_ire=final_all_level_verify_steps_by_ire($steps);
- my @ordered;
- foreach my $ire (final_all_level_verify_order()) {
-  my $step=$steps_by_ire->{format_percent($ire)};
-  push @ordered,$step if(ref($step) eq "HASH");
- }
- return ($picture,$arrays,undef) if(!@ordered);
- my $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($calibrated_slot_mask);
- my $limit=config_positive_int($config,"post_commit_final_all_level_verify_outlier_iterations",1,0,3);
- my $read_settle_ms=config_positive_int($config,"post_commit_final_all_level_verify_read_settle_ms",2000,0,20000);
- my @outliers;
- my $read_count=0;
- my ($touch_count,$keep_count,$restore_count)=(0,0,0);
- my %current_pass_best_known;
- my %prior_good_105_best_known;
- my $verify_total=scalar(@ordered);
- trace_109($ordered[0],"final_all_level_verify_start",{
-  order=>[final_all_level_verify_order()],
-  white_y=>$white_y+0,
-  target_delta_e=>$target_delta+0,
-  de_limit=>final_all_level_verify_de_limit($target_delta)+0
- });
- $state->{"current_name"}="Final all-level verify";
- $state->{"phase"}="reading";
- $state->{"message"}="Starting final top-down committed verify pass";
- $state->{"final_all_level_verify"}={ status=>"running", order=>[final_all_level_verify_order()], total=>$verify_total+0, reads=>0, outliers=>0, touches=>0, kept=>0, restored=>0 };
- set_state_calibration_mode($state,0,"");
- set_state_white_reference($state,$white_y);
- write_state($state);
- my $verify_index=0;
- foreach my $step (@ordered) {
-  last if(cancelled());
-  $verify_index++;
-  my $target=ddc_target_for_step($step);
-  my $label=(ref($target) eq "HASH" ? $target->{"label"} : ($step->{"name"}||format_percent($step->{"ire"})."%"));
-  $state->{"final_all_level_verify"}={
-   status=>"running",
-   order=>[final_all_level_verify_order()],
-   total=>$verify_total+0,
-   current_index=>$verify_index+0,
-   current=>$label,
-   reads=>$read_count+0,
-   outliers=>scalar(@outliers)+0,
-   touches=>$touch_count+0,
-   kept=>$keep_count+0,
-   restored=>$restore_count+0,
-  };
-  my ($reading,$de,$lum_pct,$target_step_y,$read_step,$read_error)=final_all_level_verify_step_read(
-   $config,$state,$step,$white_y,$target_x,$target_y,$target_gamma,$signal_mode,$label,"final_all_level_verify_read",$arrays,$target
-  );
-  return ($picture,$arrays,$read_error) if($read_error && $read_error ne "cancelled");
-  last if($read_error && $read_error eq "cancelled");
-  next if(ref($reading) ne "HASH" || ref($read_step) ne "HASH");
-  $read_count++;
-  my $current_best_key=lg_autocal_26_best_known_key($read_step);
-  my $prior_best_entry=lg_autocal_26_best_known_for_step($state,$read_step);
-  if(
-   defined($current_best_key) &&
-   lg_autocal_26_good_105_best_known($read_step,$prior_best_entry,$target_delta) &&
-   lg_autocal_26_best_known_values_available($prior_best_entry,$target,$arrays)
-  ) {
-   $prior_good_105_best_known{$current_best_key}=$prior_best_entry;
-  }
-  my $current_best_entry=lg_autocal_26_best_known_entry($read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"final_all_level_verify_read");
-  $current_pass_best_known{$current_best_key}=$current_best_entry if(defined($current_best_key) && ref($current_best_entry) eq "HASH");
-  remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"final_all_level_verify_read");
-  my $reason=final_all_level_verify_outlier_reason($read_step,$de,$lum_pct,$target_delta);
-  next if($reason eq "");
-  my $touchable=final_all_level_verify_touchable_step($step,$read_step,$target) ? 1 : 0;
-  push @outliers,{
-   step=>$step,
-   read_step=>$read_step,
-   target=>$target,
-   label=>$label,
-   reading=>$reading,
-   delta_e=>$de,
-   luminance_error_pct=>$lum_pct,
-   target_luminance=>$target_step_y,
-   reason=>$touchable ? $reason : "read_only_".$reason,
-  } if($touchable);
-  trace_109($read_step,"final_all_level_verify_outlier",{
-   label=>$label,
-   reason=>$touchable ? $reason : "read_only_".$reason,
-   touchable=>$touchable?JSON::PP::true:JSON::PP::false,
-   delta_e=>defined($de)?$de+0:undef,
-   luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-   target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-   values=>trace_target_values($arrays,$target)
-  });
- }
- foreach my $item (@outliers) {
-  last if(cancelled());
-  last if($limit <= 0);
-  my $target=$item->{"target"};
-  next if(ref($target) ne "HASH");
-  my $read_step=$item->{"read_step"};
-  my $label=$item->{"label"};
-  next if(!final_all_level_verify_touchable_step($item->{"step"},$read_step,$target));
-  my $reading=$item->{"reading"};
-  my $de=$item->{"delta_e"};
-  my $lum_pct=$item->{"luminance_error_pct"};
-  my $target_step_y=$item->{"target_luminance"};
-  my $best_arrays=clone_arrays($arrays);
-  my $best_reading=clone_picture($reading);
-  my $best_de=$de;
-  my $best_lum_pct=$lum_pct;
-  my $best_score=lg_autocal_26_measurement_score($read_step,$de,$lum_pct);
-  my $stored_best_key=lg_autocal_26_best_known_key($read_step);
-  my $stored_best=defined($stored_best_key) ? $current_pass_best_known{$stored_best_key} : undef;
-  my $prior_good_105_best=defined($stored_best_key) ? $prior_good_105_best_known{$stored_best_key} : undef;
-  my $stored_best_score=(ref($stored_best) eq "HASH" && defined($stored_best->{"score"})) ? ($stored_best->{"score"}+0) : undef;
-  my %tried_values;
-  mark_tried_values(\%tried_values,$arrays,$target,$de);
-  my $stalls=0;
-  my $step_limit=$limit;
-  $step_limit=3 if(low_shadow_strict_itp_y_step($read_step) && $step_limit < 3);
-  for(my $iter=1;$iter<=$step_limit;$iter++) {
-   last if(cancelled());
-   last if(final_all_level_verify_outlier_reason($read_step,$best_de,$best_lum_pct,$target_delta) eq "");
-   my $adjustments=final_all_level_verify_adjustments($state,$arrays,$target,$read_step,$reading,$de,$lum_pct,$target_step_y,$target_delta,\%tried_values,$stalls);
-   last if(!$adjustments);
-   my $values_before=trace_target_values($arrays,$target);
-   my $before_de_for_verify=$de;
-   my $before_lum_pct_for_verify=$lum_pct;
-   my $before_score_for_verify=$best_score;
-   my $candidate_arrays=clone_arrays($arrays);
-   foreach my $adj (@{$adjustments}) {
-    next if(ref($adj) ne "HASH" || !defined($adj->{"setting"}));
-    $candidate_arrays->{$adj->{"setting"}}[$target->{"index"}]=$adj->{"next"};
-   }
-   my $candidate_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($current_calibrated_slot_mask);
-   mark_calibrated_26pt_slot($candidate_calibrated_slot_mask,$target);
-   refresh_propagated_uncalibrated_26pt_slots($config,$candidate_arrays,$candidate_calibrated_slot_mask);
-   $state->{"phase"}="writing";
-   $state->{"message"}="Final verify $label ".describe_adjustments($adjustments)." ($iter/$step_limit)";
-   trace_109($read_step,"final_all_level_verify_touch_keep",{
-    label=>$label,
-    planned=>JSON::PP::true,
-    reason=>$item->{"reason"},
-    iteration=>$iter+0,
-    delta_e=>defined($de)?$de+0:undef,
-    luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-    target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-    adjustments=>trace_adjustments_summary($adjustments),
-    values_before=>$values_before,
-    values_after=>trace_target_values($candidate_arrays,$target)
-   });
-   write_state($state);
-   my $write_error;
-   $touch_count++;
-   $state->{"final_all_level_verify"}={
-    status=>"running",
-    order=>[final_all_level_verify_order()],
-    total=>$verify_total+0,
-    current=>$label,
-    reads=>$read_count+0,
-    outliers=>scalar(@outliers)+0,
-    touches=>$touch_count+0,
-    kept=>$keep_count+0,
-    restored=>$restore_count+0,
-   };
-   ($picture,$write_error)=set_picture_values($picture,$candidate_arrays,$target,$picture_mode,0,$state,0,1);
-   return ($picture,$arrays,$write_error) if($write_error);
-   set_state_calibration_mode($state,0,"");
-   sync_state_picture($state,$picture,$picture_mode);
-   select(undef,undef,undef,$read_settle_ms/1000) if($read_settle_ms > 0);
-   my ($candidate_reading,$candidate_error)=read_step($config,$read_step,$state);
-   return ($picture,$arrays,$candidate_error) if($candidate_error && $candidate_error ne "cancelled");
-   last if($candidate_error && $candidate_error eq "cancelled");
-   last if(ref($candidate_reading) ne "HASH");
-   $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$candidate_reading,$target_gamma,$signal_mode);
-   annotate_reading_target($candidate_reading,$white_y,$target_step_y,$target_x,$target_y);
-   my $candidate_de=autocal_delta_e_for_step($config,$candidate_reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-   my $candidate_lum_pct=luminance_error_percent($candidate_reading,$target_step_y);
-   mark_tried_values(\%tried_values,$candidate_arrays,$target,$candidate_de);
-   my $candidate_score=lg_autocal_26_measurement_score($read_step,$candidate_de,$candidate_lum_pct);
-   my $improved=defined($candidate_de) && $candidate_score + 0.0001 < $best_score;
-   my $candidate_y_better=(defined($candidate_lum_pct) && defined($lum_pct) && abs($candidate_lum_pct) + 0.0001 < abs($lum_pct)) ? 1 : 0;
-   my $candidate_worse_score_y=(defined($candidate_score) && defined($before_score_for_verify) && $candidate_score > $before_score_for_verify+0.0001 && defined($candidate_lum_pct) && defined($before_lum_pct_for_verify) && abs($candidate_lum_pct) > abs($before_lum_pct_for_verify)+0.05) ? 1 : 0;
-   my $low_shadow_reject_reason="";
-   $low_shadow_reject_reason=final_all_level_verify_outlier_reason($read_step,$candidate_de,$candidate_lum_pct,$target_delta)
-    if(low_shadow_strict_itp_y_step($read_step));
-   my $low_shadow_touch_still_outlier=($low_shadow_reject_reason ne "") ? 1 : 0;
-   my $good_105_best_blocks=0;
-   $good_105_best_blocks=1 if(
-    $improved &&
-    ref($prior_good_105_best) eq "HASH" &&
-    !lg_autocal_26_candidate_beats_good_105_best_known($read_step,$candidate_score,$prior_good_105_best,$target_delta) &&
-    lg_autocal_26_best_known_values_available($prior_good_105_best,$target,$candidate_arrays)
-   );
-   if($improved && !$good_105_best_blocks && !$low_shadow_touch_still_outlier) {
-    $arrays=clone_arrays($candidate_arrays);
-    $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-    promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-    $best_arrays=clone_arrays($candidate_arrays);
-    $best_reading=clone_picture($candidate_reading);
-    $best_de=$candidate_de;
-    $best_lum_pct=$candidate_lum_pct;
-    $best_score=$candidate_score;
-    $reading=$candidate_reading;
-    $de=$candidate_de;
-    $lum_pct=$candidate_lum_pct;
-    $keep_count++;
-    $state->{"final_all_level_verify"}={
-     status=>"running",
-     order=>[final_all_level_verify_order()],
-     total=>$verify_total+0,
-     current=>$label,
-     reads=>$read_count+0,
-     outliers=>scalar(@outliers)+0,
-     touches=>$touch_count+0,
-     kept=>$keep_count+0,
-     restored=>$restore_count+0,
-    };
-    $state->{"readings"}=merge_reading($state->{"readings"},$candidate_reading);
-    $state->{"current_delta_e"}=defined($candidate_de) ? $candidate_de : undef;
-    $state->{"current_luminance"}=luminance($candidate_reading);
-    set_state_target_step_luminance($state,$target_step_y);
-    $state->{"luminance_error_pct"}=defined($candidate_lum_pct) ? $candidate_lum_pct : undef;
-    my $current_best_entry=lg_autocal_26_best_known_entry($read_step,$candidate_reading,$candidate_de,$candidate_lum_pct,$target_step_y,$candidate_arrays,$target,"final_all_level_verify_touch_keep");
-    if(defined($stored_best_key) && ref($current_best_entry) eq "HASH") {
-     $current_pass_best_known{$stored_best_key}=$current_best_entry;
-     $stored_best=$current_best_entry;
-     $stored_best_score=(defined($current_best_entry->{"score"})) ? ($current_best_entry->{"score"}+0) : undef;
-    }
-    remember_lg_autocal_26_best_known($config,$state,$read_step,$candidate_reading,$candidate_de,$candidate_lum_pct,$target_step_y,$candidate_arrays,$target,"final_all_level_verify_touch_keep");
-    trace_109($read_step,"final_all_level_verify_touch_keep",{
-     label=>$label,
-     planned=>JSON::PP::false,
-     kept=>JSON::PP::true,
-     reason=>$item->{"reason"},
-     iteration=>$iter+0,
-     delta_e=>defined($candidate_de)?$candidate_de+0:undef,
-     luminance_error_pct=>defined($candidate_lum_pct)?$candidate_lum_pct+0:undef,
-     target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-     best_delta_e=>defined($best_de)?$best_de+0:undef,
-     best_luminance_error_pct=>defined($best_lum_pct)?$best_lum_pct+0:undef,
-     values_before=>$values_before,
-     values_after=>trace_target_values($arrays,$target)
-    });
-    write_state($state);
-    next;
-   }
-   if($low_shadow_touch_still_outlier && $improved && !$candidate_worse_score_y) {
-    $arrays=clone_arrays($candidate_arrays);
-    $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-    promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-    $best_arrays=clone_arrays($candidate_arrays);
-    $best_reading=clone_picture($candidate_reading);
-    $best_de=$candidate_de;
-    $best_lum_pct=$candidate_lum_pct;
-    $best_score=$candidate_score;
-    $reading=$candidate_reading;
-    $de=$candidate_de;
-    $lum_pct=$candidate_lum_pct;
-    $keep_count++;
-    $stalls=0;
-    $state->{"final_all_level_verify"}={
-     status=>"running",
-     order=>[final_all_level_verify_order()],
-     total=>$verify_total+0,
-     current=>$label,
-     reads=>$read_count+0,
-     outliers=>scalar(@outliers)+0,
-     touches=>$touch_count+0,
-     kept=>$keep_count+0,
-     restored=>$restore_count+0,
-    };
-    $state->{"readings"}=merge_reading($state->{"readings"},$candidate_reading);
-    $state->{"current_delta_e"}=defined($candidate_de) ? $candidate_de : undef;
-    $state->{"current_luminance"}=luminance($candidate_reading);
-    set_state_target_step_luminance($state,$target_step_y);
-    $state->{"luminance_error_pct"}=defined($candidate_lum_pct) ? $candidate_lum_pct : undef;
-    my $current_best_entry=lg_autocal_26_best_known_entry($read_step,$candidate_reading,$candidate_de,$candidate_lum_pct,$target_step_y,$candidate_arrays,$target,"final_all_level_verify_low_shadow_retry");
-    if(defined($stored_best_key) && ref($current_best_entry) eq "HASH") {
-     $current_pass_best_known{$stored_best_key}=$current_best_entry;
-     $stored_best=$current_best_entry;
-     $stored_best_score=(defined($current_best_entry->{"score"})) ? ($current_best_entry->{"score"}+0) : undef;
-    }
-    trace_109($read_step,"final_all_level_verify_low_shadow_retry",{
-     label=>$label,
-     ire=>(defined($read_step->{"ire"}) ? $read_step->{"ire"}+0 : undef),
-     reason=>"improved_working_branch_still_outlier",
-     outlier_reason=>$low_shadow_reject_reason,
-     iteration=>$iter+0,
-     retry_limit=>$step_limit+0,
-     target_delta_e=>$target_delta+0,
-     current_delta_e=>defined($de)?$de+0:undef,
-     current_luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-     previous_delta_e=>defined($before_de_for_verify)?$before_de_for_verify+0:undef,
-     previous_luminance_error_pct=>defined($before_lum_pct_for_verify)?$before_lum_pct_for_verify+0:undef,
-     previous_score=>defined($before_score_for_verify)?$before_score_for_verify+0:undef,
-     candidate_delta_e=>defined($candidate_de)?$candidate_de+0:undef,
-     candidate_luminance_error_pct=>defined($candidate_lum_pct)?$candidate_lum_pct+0:undef,
-     candidate_score=>defined($candidate_score)?$candidate_score+0:undef,
-     candidate_luminance_better=>$candidate_y_better?JSON::PP::true:JSON::PP::false,
-     values_before=>$values_before,
-     candidate_values=>trace_target_values($candidate_arrays,$target),
-     working_values=>trace_target_values($arrays,$target)
-    });
-    write_state($state);
-    next;
-   }
-   if($low_shadow_touch_still_outlier) {
-    trace_109($read_step,"final_all_level_verify_low_shadow_touch_rejected",{
-     label=>$label,
-     ire=>(defined($read_step->{"ire"}) ? $read_step->{"ire"}+0 : undef),
-     reason=>$candidate_worse_score_y ? "worsened_score_and_luminance" : "retry_limit_or_not_improved",
-     outlier_reason=>$low_shadow_reject_reason,
-     iteration=>$iter+0,
-     retry_limit=>$step_limit+0,
-     target_delta_e=>$target_delta+0,
-     current_delta_e=>defined($de)?$de+0:undef,
-     current_luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-     current_score=>defined($best_score)?$best_score+0:undef,
-     candidate_delta_e=>defined($candidate_de)?$candidate_de+0:undef,
-     candidate_luminance_error_pct=>defined($candidate_lum_pct)?$candidate_lum_pct+0:undef,
-     candidate_score=>defined($candidate_score)?$candidate_score+0:undef,
-     values_before=>$values_before,
-     candidate_values=>trace_target_values($candidate_arrays,$target),
-     restored_values=>trace_target_values($best_arrays,$target)
-    });
-   }
-   if($good_105_best_blocks) {
-    trace_109($read_step,"final_all_level_verify_105_best_known_guard",{
-     label=>$label,
-     reason=>"touch_did_not_beat_good_105_best_known",
-     iteration=>$iter+0,
-     candidate_delta_e=>defined($candidate_de)?$candidate_de+0:undef,
-     candidate_luminance_error_pct=>defined($candidate_lum_pct)?$candidate_lum_pct+0:undef,
-     candidate_score=>defined($candidate_score)?$candidate_score+0:undef,
-     best_known_delta_e=>(ref($prior_good_105_best) eq "HASH" && defined($prior_good_105_best->{"delta_e"})) ? ($prior_good_105_best->{"delta_e"}+0) : undef,
-     best_known_luminance_error_pct=>(ref($prior_good_105_best) eq "HASH" && defined($prior_good_105_best->{"luminance_error_pct"})) ? ($prior_good_105_best->{"luminance_error_pct"}+0) : undef,
-     best_known_score=>(ref($prior_good_105_best) eq "HASH" && defined($prior_good_105_best->{"score"})) ? ($prior_good_105_best->{"score"}+0) : undef,
-     best_known_reason=>(ref($prior_good_105_best) eq "HASH") ? $prior_good_105_best->{"reason"} : undef,
-     values_before=>$values_before,
-     candidate_values=>trace_target_values($candidate_arrays,$target),
-     restored_values=>(ref($prior_good_105_best) eq "HASH") ? $prior_good_105_best->{"ddc_values"} : undef
-    });
-   }
-   my $bad_luma_probe=record_bad_luma_probe_family(
-    \%tried_values,$target,$adjustments,
-    $before_de_for_verify,$candidate_de,
-    $before_lum_pct_for_verify,$candidate_lum_pct,
-    $before_score_for_verify,$candidate_score,
-    $read_step,"final_all_level_verify",$state
-   );
-   my $stored_best_blocks=0;
-   $stored_best_blocks=1 if(
-    !$low_shadow_touch_still_outlier &&
-    !$good_105_best_blocks &&
-    defined($stored_best_score)
-    && $candidate_score > $stored_best_score+0.05
-    && lg_autocal_26_best_known_values_available($stored_best,$target,$candidate_arrays)
-   );
-   my $restore_arrays=clone_arrays($best_arrays);
-   my $restore_entry=$good_105_best_blocks ? $prior_good_105_best : ($stored_best_blocks ? $stored_best : undef);
-   my $restore_reason=$low_shadow_touch_still_outlier ? "low_shadow_touch_still_outlier" : ($good_105_best_blocks ? "good_105_best_known_better" : ($stored_best_blocks ? "stored_best_known_better" : "candidate_not_improved"));
-   if(ref($restore_entry) eq "HASH") {
-    my $stored_arrays=lg_autocal_26_arrays_with_best_known_values($candidate_arrays,$target,$restore_entry);
-    $restore_arrays=$stored_arrays if(ref($stored_arrays) eq "HASH");
-   }
-   if($good_105_best_blocks && ref($prior_good_105_best) eq "HASH") {
-    $best_arrays=clone_arrays($restore_arrays);
-    $best_de=$prior_good_105_best->{"delta_e"}+0 if(defined($prior_good_105_best->{"delta_e"}));
-    $best_lum_pct=$prior_good_105_best->{"luminance_error_pct"}+0 if(defined($prior_good_105_best->{"luminance_error_pct"}));
-    $best_score=$prior_good_105_best->{"score"}+0 if(defined($prior_good_105_best->{"score"}));
-   }
-   refresh_propagated_uncalibrated_26pt_slots($config,$restore_arrays,$current_calibrated_slot_mask);
-   $state->{"phase"}="writing";
-   $state->{"message"}="Restoring final verify $label best";
-   write_state($state);
-   my $restore_error;
-   ($picture,$restore_error)=set_picture_values($picture,$restore_arrays,$target,$picture_mode,0,$state,0,1);
-   return ($picture,$arrays,$restore_error) if($restore_error);
-   set_state_calibration_mode($state,0,"");
-   sync_state_picture($state,$picture,$picture_mode);
-   $arrays=clone_arrays($restore_arrays);
-   $restore_count++;
-   $state->{"final_all_level_verify"}={
-    status=>"running",
-    order=>[final_all_level_verify_order()],
-    total=>$verify_total+0,
-    current=>$label,
-    reads=>$read_count+0,
-    outliers=>scalar(@outliers)+0,
-    touches=>$touch_count+0,
-    kept=>$keep_count+0,
-    restored=>$restore_count+0,
-   };
-   $stalls++;
-   trace_109($read_step,"final_all_level_verify_touch_restore",{
-    label=>$label,
-    reason=>$restore_reason,
-    iteration=>$iter+0,
-    candidate_delta_e=>defined($candidate_de)?$candidate_de+0:undef,
-    candidate_luminance_error_pct=>defined($candidate_lum_pct)?$candidate_lum_pct+0:undef,
-    best_delta_e=>defined($best_de)?$best_de+0:undef,
-    best_luminance_error_pct=>defined($best_lum_pct)?$best_lum_pct+0:undef,
-    stored_best_delta_e=>(ref($stored_best) eq "HASH" && defined($stored_best->{"delta_e"})) ? ($stored_best->{"delta_e"}+0) : undef,
-    stored_best_luminance_error_pct=>(ref($stored_best) eq "HASH" && defined($stored_best->{"luminance_error_pct"})) ? ($stored_best->{"luminance_error_pct"}+0) : undef,
-    good_105_best_known_guard=>$good_105_best_blocks?JSON::PP::true:JSON::PP::false,
-    good_105_best_delta_e=>(ref($prior_good_105_best) eq "HASH" && defined($prior_good_105_best->{"delta_e"})) ? ($prior_good_105_best->{"delta_e"}+0) : undef,
-    good_105_best_luminance_error_pct=>(ref($prior_good_105_best) eq "HASH" && defined($prior_good_105_best->{"luminance_error_pct"})) ? ($prior_good_105_best->{"luminance_error_pct"}+0) : undef,
-    target_luminance=>defined($target_step_y)?$target_step_y+0:undef,
-    bad_luma_probe=>$bad_luma_probe,
-    values_before=>$values_before,
-    values_after=>trace_target_values($arrays,$target)
-   });
-   $reading=clone_picture($best_reading);
-   $de=$best_de;
-   $lum_pct=$best_lum_pct;
-   $state->{"readings"}=merge_reading($state->{"readings"},$best_reading) if(ref($best_reading) eq "HASH");
-   $state->{"current_delta_e"}=defined($best_de) ? $best_de : undef;
-   $state->{"current_luminance"}=luminance($best_reading) if(ref($best_reading) eq "HASH");
-   $state->{"luminance_error_pct"}=defined($best_lum_pct) ? $best_lum_pct : undef;
-   write_state($state);
-   last;
-  }
- }
- promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
- $state->{"final_all_level_verify"}={
-  status=>"complete",
-  total=>$verify_total+0,
-  reads=>$read_count+0,
-  outliers=>scalar(@outliers)+0,
-  touches=>$touch_count+0,
-  kept=>$keep_count+0,
-  restored=>$restore_count+0,
-  white_y=>$white_y+0,
- };
- trace_109($ordered[0],"final_all_level_verify_complete",{
-  reads=>$read_count+0,
-  outliers=>scalar(@outliers)+0,
-  touches=>$touch_count+0,
-  kept=>$keep_count+0,
-  restored=>$restore_count+0,
-  white_y=>$white_y+0
- });
- write_state($state);
- return ($picture,$arrays,undef);
 }
 
 sub post_cal_series_reference_white_y {
@@ -20762,448 +18689,6 @@ sub post_cal_series_adjustment {
  return ($picture,undef);
 }
 
-sub committed_state_polish {
-	 my ($config,$state,$picture,$arrays,$picture_mode,$steps,$target_x,$target_y,$target_gamma,$signal_mode,$target_delta,$polish_steps,$calibrated_slot_mask)=@_;
-	 my $polish_enabled=post_commit_polish_enabled($config);
-	 return ($picture,undef) if(!$polish_enabled);
-	 return ($picture,undef) if(ref($steps) ne "ARRAY" || ref($arrays) ne "HASH");
- my $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($calibrated_slot_mask);
- my ($white_step)=grep { ref($_) eq "HASH" && $_->{"autocal_white_reference"} } @{$steps};
- park_black_for_settle($config,$state);
- my $white_y=committed_polish_reference_white_y($config,$state,$steps,$target_gamma,$signal_mode,undef);
- return ($picture,undef) if(!defined($white_y) || $white_y <= 0);
- set_state_white_reference($state,$white_y);
-	 $state->{"message"}="Committed polish using committed legal white reference";
- write_state($state);
-
-		 my $candidate_steps=(ref($polish_steps) eq "ARRAY") ? $polish_steps : $steps;
-			 my @polish_candidates=grep {
-			  ref($_) eq "HASH" &&
-			  defined($_->{"ire"}) &&
-			  ($_->{"ire"}+0) > 0 &&
-			  !$_->{"autocal_read_only"} &&
-			  !$_->{"autocal_white_reference"} &&
-			  !$_->{"autocal_reference_only"} &&
-			  ddc_target_for_step($_)
-			 } @{$candidate_steps};
-	 my @headroom=sort { ($b->{"ire"}||0) <=> ($a->{"ire"}||0) } grep { ($_->{"ire"}+0) >= 105 } @polish_candidates;
-	 my @legal_white=sort {
-	  (($a->{"ire"}+0) == 99 ? 0 : 1) <=> (($b->{"ire"}+0) == 99 ? 0 : 1)
-	 } grep { abs(($_->{"ire"}+0)-99) < 0.001 || abs(($_->{"ire"}+0)-100) < 0.001 } @polish_candidates;
-	 my @shadow=sort { ($b->{"ire"}||0) <=> ($a->{"ire"}||0) } grep { ($_->{"ire"}+0) <= 10.0001 } @polish_candidates;
-	 my @body=sort { ($b->{"ire"}||0) <=> ($a->{"ire"}||0) } grep { ($_->{"ire"}+0) > 10.0001 && ($_->{"ire"}+0) < 99 } @polish_candidates;
-	 my $include_body=(ref($config) eq "HASH" && exists($config->{"post_commit_body_polish"}))
-	  ? ($config->{"post_commit_body_polish"} ? 1 : 0)
-	  : (autocal_config_is_touchup($config) ? 0 : 1);
-	 my $include_shadow=!(ref($config) eq "HASH" && exists($config->{"post_commit_true_low_shadow"}) && !$config->{"post_commit_true_low_shadow"});
-		 my @polish=$include_body ? (@headroom,@legal_white,@body) : (@headroom,@legal_white);
-		 $include_shadow=0;
-		 @polish=() if(!$polish_enabled);
-			 my $limit=defined($config->{"post_commit_polish_iterations"}) ? int($config->{"post_commit_polish_iterations"}) : 8;
-		 $limit=1 if($limit < 1);
-		 $limit=12 if($limit > 12);
-	 my $polish_total=scalar(@polish);
-		 my ($polish_index,$polish_touches,$polish_kept,$polish_restored)=(0,0,0,0);
-		 $state->{"current_name"}="Committed polish";
-		 $state->{"phase"}="writing";
-		 $state->{"message"}="Committed polish writes will use fresh LG calibration mode";
-		 $state->{"committed_polish"}={ status=>"running", total=>$polish_total+0, current_index=>0, touches=>0, kept=>0, restored=>0 };
-		 write_state($state);
-	 my $polish_calibration_mode_active=0;
-	 my $ensure_polish_write_mode=sub {
-	  return undef if($polish_calibration_mode_active);
-	  my $start_error=start_calibration_mode($picture_mode,$state,"Committed polish calibration mode enabled");
-	  return $start_error if($start_error);
-	  $polish_calibration_mode_active=1;
-	  return undef;
-	 };
-	 my $finish_polish=sub {
-	  my ($error)=@_;
-  if($polish_calibration_mode_active) {
-   end_calibration_mode($picture_mode);
-   set_state_calibration_mode($state,0,"");
-   $polish_calibration_mode_active=0;
-  }
-  return ($picture,$error);
-	 };
-	 my $lock_committed_polish_white_reference=sub {
-	  my ($read_step,$reading)=@_;
-	  return if(!autocal_step_is_peak_headroom($read_step) || ref($reading) ne "HASH");
-	  my $updated=apply_peak_headroom_reference($state,$read_step,$reading,\$white_y,$target_gamma,$signal_mode,$target_x,$target_y);
-	  return if(!defined($updated) || $updated <= 0);
-	  $state->{"committed_polish_white_y"}=$updated+0;
-	  $state->{"committed_polish_reference_locked"}=JSON::PP::true;
-	 };
-	 foreach my $step (@polish) {
-	  last if(cancelled());
-	  my $target=ddc_target_for_step($step);
-	  next if(!$target);
-		  my $read_step=fixed_lg_autocal_step($config,$step);
-		  my $label=$target->{"label"};
-		  $polish_index++;
-		  $state->{"committed_polish"}={ status=>"running", total=>$polish_total+0, current_index=>$polish_index+0, current=>$label, touches=>$polish_touches+0, kept=>$polish_kept+0, restored=>$polish_restored+0 };
-	  $state->{"current_name"}="Committed polish $label";
-	  $state->{"phase"}="reading";
-	  $state->{"message"}="Reading committed $label";
-  prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$read_step,"committed_polish_read","post_commit_polish_read_settle_ms",6000);
-  clear_committed_measurement_state($state,1) if(lg_autocal_26_standalone_committed_cleanup_enabled($config));
-  $state->{"active_stimulus"}=$read_step->{"stimulus"}+0 if(defined($read_step->{"stimulus"}));
-  write_state($state);
-	  my ($reading,$read_error)=read_step($config,$read_step,$state);
-	  return $finish_polish->($read_error) if($read_error && $read_error ne "cancelled");
-	  last if($read_error && $read_error eq "cancelled");
-	  next if(ref($reading) ne "HASH");
-	  $lock_committed_polish_white_reference->($read_step,$reading);
-	  my $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
-  annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
-  my $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-  my $lum_pct=luminance_error_percent($reading,$target_step_y);
-  $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-  $state->{"current_delta_e"}=defined($de) ? $de : undef;
-  $state->{"current_luminance"}=luminance($reading);
-  set_state_target_step_luminance($state,$target_step_y);
-  $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
-	  trace_109($read_step,"committed_polish_read",{
-	   label=>$label,
-	   delta_e=>defined($de)?$de+0:undef,
-   luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-   values=>trace_target_values($arrays,$target),
-   reading=>trace_reading_summary($reading)
-	  });
-	  remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"committed_polish_read");
-	  write_state($state);
-  my ($committed_pair_step,$committed_pair_reading,$committed_pair_de,$committed_pair_lum_pct,$committed_pair_target_step_y);
-  if(defined($step->{"ire"}) && abs(($step->{"ire"}+0)-99) < 0.001 && ref($white_step) eq "HASH") {
-   $committed_pair_step=fixed_lg_autocal_step($config,clone_picture($white_step));
-  }
-  my $read_committed_pair=sub {
-   my ($reason)=@_;
-   return undef if(ref($committed_pair_step) ne "HASH");
-   $committed_pair_reading=undef;
-   $committed_pair_de=undef;
-   $committed_pair_lum_pct=undef;
-   $committed_pair_target_step_y=undef;
-   $state->{"paired_delta_e"}=undef;
-   $state->{"paired_luminance_error_pct"}=undef;
-   $state->{"paired_target_luminance"}=undef;
-   $state->{"current_name"}="Committed polish $label";
-   $state->{"phase"}="reading";
-   $state->{"message"}=($reason||"Checking committed 100% legal white");
-   prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$committed_pair_step,"committed_polish_pair_read","post_commit_polish_read_settle_ms",6000);
-   $state->{"active_stimulus"}=$committed_pair_step->{"stimulus"}+0 if(defined($committed_pair_step->{"stimulus"}));
-   write_state($state);
-   my ($pair_reading,$pair_error)=read_step($config,clone_picture($committed_pair_step),$state);
-   return $pair_error if($pair_error);
-   return "Committed 100% legal white read failed" if(ref($pair_reading) ne "HASH");
-   my $pair_target_y=effective_target_luminance_for_autocal_reading($white_y,$committed_pair_step,$pair_reading,$target_gamma,$signal_mode);
-   annotate_reading_target($pair_reading,$white_y,$pair_target_y,$target_x,$target_y);
-   $committed_pair_reading=$pair_reading;
-   $committed_pair_target_step_y=$pair_target_y;
-   $committed_pair_de=autocal_delta_e_for_step($config,$pair_reading,$committed_pair_step,$white_y,$target_x,$target_y,$pair_target_y);
-   $committed_pair_lum_pct=luminance_error_percent($pair_reading,$pair_target_y);
-   $state->{"readings"}=merge_reading($state->{"readings"},$pair_reading);
-   $state->{"paired_delta_e"}=defined($committed_pair_de) ? $committed_pair_de : undef;
-   $state->{"paired_luminance_error_pct"}=defined($committed_pair_lum_pct) ? $committed_pair_lum_pct : undef;
-   $state->{"paired_target_luminance"}=defined($committed_pair_target_step_y) ? $committed_pair_target_step_y : undef;
-   trace_109($committed_pair_step,"committed_polish_pair_read",{
-    label=>$label,
-    delta_e=>defined($committed_pair_de)?$committed_pair_de+0:undef,
-    luminance_error_pct=>defined($committed_pair_lum_pct)?$committed_pair_lum_pct+0:undef,
-    white_y=>defined($white_y)?$white_y+0:undef,
-    target_luminance=>defined($committed_pair_target_step_y)?$committed_pair_target_step_y+0:undef,
-    pair_score=>legal_white_pair_score($de,$lum_pct,$read_step,$reading,$committed_pair_de,$committed_pair_lum_pct,$committed_pair_step,$committed_pair_reading,undef)+0,
-    reading=>trace_reading_summary($pair_reading)
-   });
-   write_state($state);
-   return undef;
-  };
-  my $committed_pair_score_now=sub {
-   return legal_white_pair_score($de,$lum_pct,$read_step,$reading,$committed_pair_de,$committed_pair_lum_pct,$committed_pair_step,$committed_pair_reading,undef)
-    if(ref($committed_pair_step) eq "HASH" && ref($committed_pair_reading) eq "HASH");
-   return autocal_result_score($de,$lum_pct,$read_step);
-  };
-  my $committed_pair_target_reached=sub {
-   return legal_white_pair_target_reached($de,$lum_pct,$read_step,$reading,$committed_pair_de,$committed_pair_lum_pct,$committed_pair_step,$committed_pair_reading,$target_delta,undef)
-    if(ref($committed_pair_step) eq "HASH" && ref($committed_pair_reading) eq "HASH");
-   return target_reached($de,$lum_pct,$target_delta,$read_step);
-  };
-  my $pair_error=$read_committed_pair->("Checking committed 99% / 100% legal-white pair");
-  return $finish_polish->($pair_error) if($pair_error && $pair_error ne "cancelled");
-  last if($pair_error && $pair_error eq "cancelled");
-	  if(autocal_step_is_low_shadow($read_step)) {
-	   next if(committed_low_shadow_good_enough($read_step,$de,$lum_pct,$target_delta));
-	  } else {
-	   next if($committed_pair_target_reached->());
-	   next if(low_shadow_good_enough($read_step,$de,$lum_pct,$target_delta));
-	  }
-
-  my $best_score=$committed_pair_score_now->();
-  my $best_arrays=clone_arrays($arrays);
-  my $best_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($current_calibrated_slot_mask);
-  my $best_reading=clone_picture($reading);
-  my $best_de=$de;
-  my $best_lum_pct=$lum_pct;
-  my $best_pair_reading=(ref($committed_pair_reading) eq "HASH") ? clone_picture($committed_pair_reading) : undef;
-  my $best_pair_de=$committed_pair_de;
-  my $best_pair_lum_pct=$committed_pair_lum_pct;
-  my $best_pair_target_step_y=$committed_pair_target_step_y;
-  my %tried_values;
-	  mark_tried_values(\%tried_values,$arrays,$target,$de);
-	  my $stalls=0;
-	  my $step_limit=$limit;
-	  $step_limit=config_positive_int($config,"post_commit_low_shadow_iterations",4,0,8) if(autocal_step_is_low_shadow($read_step));
-	  my $initial_worst_de=max_defined_delta($de,$committed_pair_de);
-	  my $far_min_limit=committed_polish_min_iteration_limit($read_step,$initial_worst_de,$target_delta);
-	  $step_limit=$far_min_limit if($far_min_limit && $step_limit < $far_min_limit);
-	  for(my $iter=1;$iter<=$step_limit;$iter++) {
-	   last if(cancelled());
-	   my $err=autocal_adjustment_error($reading,$read_step);
-	   my $lum_err=luminance_error_ratio($reading,$target_step_y);
-	   my $adjustments;
-	   if(!strict_tried_for_step($read_step)) {
-	    $adjustments=lg_autocal_26_learned_luminance_adjustment($state,$arrays,$target,$read_step,$lum_pct,\%tried_values,final_all_level_verify_adjustment_cap($read_step,"adjustingLuminance"),"committed_polish_luminance");
-	    if(!$adjustments) {
-	     $adjustments=near_white_95_luma_adjustments($arrays,$target,$read_step,$lum_pct,$de,$target_delta,\%tried_values,$stalls,"committed_polish_near_white_95_luma",$state,1);
-	    }
-	    if(!$adjustments) {
-	     my ($learned_ch)=furthest_rgb_error_channel($err);
-	     my $learned_setting=$learned_ch ? channel_setting($learned_ch) : undef;
-	     my $learned_rgb_cap=$learned_setting ? final_all_level_verify_adjustment_cap($read_step,$learned_setting) : undef;
-	     $adjustments=lg_autocal_26_learned_rgb_adjustment($state,$arrays,$target,$read_step,$reading,$de,$target_delta,\%tried_values,$learned_rgb_cap,"committed_polish_rgb");
-	    }
-	   }
-	   if(!$adjustments && !autocal_step_is_low_shadow($read_step) && !autocal_step_is_fast_headroom($read_step)) {
-	    $adjustments=choose_micro_adjustments($err,$arrays,$target,$lum_err,\%tried_values,0.25,$best_de,$stalls,$read_step,$target_delta);
-	   } else {
-		    $adjustments=choose_adjustments($err,$arrays,$target,$de,0.25,$stalls,$lum_err,\%tried_values,$read_step) if(!$adjustments);
-		    $adjustments=post_commit_low_shadow_adjustments($adjustments,$read_step,$lum_pct) if(autocal_step_is_low_shadow($read_step));
-	   }
-   last if(!$adjustments);
-   my $before_de_for_committed_polish=$de;
-   my $before_lum_pct_for_committed_polish=$lum_pct;
-   my $before_score_for_committed_polish=$committed_pair_score_now->();
-   foreach my $adj (@{$adjustments}) {
-    $arrays->{$adj->{"setting"}}[$target->{"index"}]=$adj->{"next"};
-	   }
-	   my $candidate_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-	   mark_calibrated_26pt_slot($candidate_calibrated_slot_mask,$target);
-	   refresh_propagated_uncalibrated_26pt_slots($config,$arrays,$candidate_calibrated_slot_mask);
-	   $state->{"phase"}="writing";
-	   $state->{"message"}="Committed polish $label ".describe_adjustments($adjustments)." ($iter/$step_limit)";
-	   trace_109($read_step,"committed_polish_adjustment",{
-	    label=>$label,
-	    iteration=>$iter+0,
-	    delta_e=>defined($de)?$de+0:undef,
-	    luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-	    adjustments=>trace_adjustments_summary($adjustments),
-	    values_after=>trace_target_values($arrays,$target)
-		   });
-	   write_state($state);
-		   my $write_error;
-		   $polish_touches++;
-		   $state->{"committed_polish"}={ status=>"running", total=>$polish_total+0, current_index=>$polish_index+0, current=>$label, touches=>$polish_touches+0, kept=>$polish_kept+0, restored=>$polish_restored+0 };
-		   $write_error=$ensure_polish_write_mode->();
-		   return $finish_polish->($write_error) if($write_error);
-		   ($picture,$write_error)=set_picture_values($picture,$arrays,$target,$picture_mode,1,$state,1,1);
-		   return $finish_polish->($write_error) if($write_error);
-		   sync_state_picture($state,$picture,$picture_mode);
-		   if($polish_calibration_mode_active) {
-		    end_calibration_mode($picture_mode);
-		    set_state_calibration_mode($state,0,"");
-		    $polish_calibration_mode_active=0;
-		   }
-		   $state->{"phase"}="reading";
-		   $state->{"message"}="Reading committed $label polish ($iter/$step_limit)";
-   if(lg_autocal_26_standalone_committed_cleanup_enabled($config)) {
-    prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$read_step,"committed_polish_measurement","post_commit_polish_read_settle_ms",6000);
-    clear_committed_measurement_state($state,1);
-   }
-   write_state($state);
-   ($reading,$read_error)=read_step($config,$read_step,$state);
-   return $finish_polish->($read_error) if($read_error && $read_error ne "cancelled");
-	   last if($read_error && $read_error eq "cancelled");
-	   last if(ref($reading) ne "HASH");
-	   $lock_committed_polish_white_reference->($read_step,$reading);
-	   $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
-	   annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
-   $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-   $lum_pct=luminance_error_percent($reading,$target_step_y);
-   mark_tried_values(\%tried_values,$arrays,$target,$de);
-   $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-   $state->{"current_delta_e"}=defined($de) ? $de : undef;
-   $state->{"current_luminance"}=luminance($reading);
-   set_state_target_step_luminance($state,$target_step_y);
-   $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
-   my $pair_error=$read_committed_pair->("Checking committed 99% / 100% legal-white pair after polish");
-   return $finish_polish->($pair_error) if($pair_error && $pair_error ne "cancelled");
-   last if($pair_error && $pair_error eq "cancelled");
-   my $score=$committed_pair_score_now->();
-   trace_109($read_step,"committed_polish_measurement",{
-    label=>$label,
-    iteration=>$iter+0,
-    delta_e=>defined($de)?$de+0:undef,
-    luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-    score=>$score+0,
-    best_delta_e=>defined($best_de)?$best_de+0:undef,
-    best_luminance_error_pct=>defined($best_lum_pct)?$best_lum_pct+0:undef,
-    best_score=>$best_score+0,
-    paired_delta_e=>defined($committed_pair_de)?$committed_pair_de+0:undef,
-    paired_luminance_error_pct=>defined($committed_pair_lum_pct)?$committed_pair_lum_pct+0:undef,
-    values=>trace_target_values($arrays,$target),
-    reading=>trace_reading_summary($reading)
-   });
-	   my $not_worse_measurement=autocal_measurement_not_worse_than_best($de,$lum_pct,$best_de,$best_lum_pct);
-	   $not_worse_measurement=0 if(ref($best_pair_reading) eq "HASH" && !autocal_measurement_not_worse_than_best($committed_pair_de,$committed_pair_lum_pct,$best_pair_de,$best_pair_lum_pct));
-		   my $best_update_reason;
-		   my $keep_committed_candidate=0;
-			   if(ref($committed_pair_step) eq "HASH") {
-			    $best_update_reason=legal_white_pair_best_update_reason($score,$best_score,$de,$committed_pair_de,$best_de,$best_pair_de,$target_delta);
-			    $keep_committed_candidate=defined($best_update_reason) ? 1 : 0;
-			   } else {
-			    $best_update_reason="score_improved" if($score + 0.0001 < $best_score);
-			    $keep_committed_candidate=(defined($best_update_reason) && $not_worse_measurement) ? 1 : 0;
-			   }
-			   my $pair_update_reject_reason=(ref($committed_pair_step) eq "HASH" && !defined($best_update_reason)) ? "paired_score_not_improved" : "";
-			   my $bad_luma_probe;
-			   if(!$keep_committed_candidate) {
-			    $bad_luma_probe=record_bad_luma_probe_family(
-			     \%tried_values,$target,$adjustments,
-				     $before_de_for_committed_polish,$de,
-				     $before_lum_pct_for_committed_polish,$lum_pct,
-				     $before_score_for_committed_polish,$score,
-				     $read_step,"committed_polish",$state,$best_arrays
-				    );
-			   }
-			   trace_109($read_step,"committed_polish_best_candidate",{
-			    label=>$label,
-			    iteration=>$iter+0,
-			    keep=>$keep_committed_candidate?JSON::PP::true:JSON::PP::false,
-			    reason=>defined($best_update_reason)?$best_update_reason:"",
-			    pair_update_reject_reason=>$pair_update_reject_reason,
-			    not_worse_measurement=>$not_worse_measurement?JSON::PP::true:JSON::PP::false,
-			    candidate_delta_e=>defined($de)?$de+0:undef,
-			    paired_candidate_delta_e=>defined($committed_pair_de)?$committed_pair_de+0:undef,
-			    candidate_99_delta_e=>defined($de)?$de+0:undef,
-			    candidate_100_delta_e=>defined($committed_pair_de)?$committed_pair_de+0:undef,
-			    best_delta_e=>defined($best_de)?$best_de+0:undef,
-			    best_paired_delta_e=>defined($best_pair_de)?$best_pair_de+0:undef,
-			    best_99_delta_e=>defined($best_de)?$best_de+0:undef,
-			    best_100_delta_e=>defined($best_pair_de)?$best_pair_de+0:undef,
-			    candidate_score=>$score+0,
-			    best_score=>$best_score+0,
-			    bad_luma_probe=>$bad_luma_probe
-			   });
-		   if($keep_committed_candidate) {
-	   $polish_kept++;
-	   $state->{"committed_polish"}={ status=>"running", total=>$polish_total+0, current_index=>$polish_index+0, current=>$label, touches=>$polish_touches+0, kept=>$polish_kept+0, restored=>$polish_restored+0 };
-	   $best_score=$score;
-	    $best_arrays=clone_arrays($arrays);
-    $best_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-    $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($candidate_calibrated_slot_mask);
-    promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-    $best_reading=clone_picture($reading);
-    $best_de=$de;
-    $best_lum_pct=$lum_pct;
-    $best_pair_reading=clone_picture($committed_pair_reading) if(ref($committed_pair_reading) eq "HASH");
-    $best_pair_de=$committed_pair_de;
-    $best_pair_lum_pct=$committed_pair_lum_pct;
-    $best_pair_target_step_y=$committed_pair_target_step_y;
-    remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"committed_polish_keep");
-    $stalls=0;
-	   } else {
-	    $stalls++;
-	    $polish_restored++;
-	    $state->{"committed_polish"}={ status=>"running", total=>$polish_total+0, current_index=>$polish_index+0, current=>$label, touches=>$polish_touches+0, kept=>$polish_kept+0, restored=>$polish_restored+0 };
-	    $arrays=clone_arrays($best_arrays);
-	    $current_calibrated_slot_mask=clone_calibrated_26pt_slot_mask($best_calibrated_slot_mask);
-    $state->{"phase"}="writing";
-    $state->{"message"}="Restoring committed $label polish";
-	    write_state($state);
-	    refresh_propagated_uncalibrated_26pt_slots($config,$arrays,$current_calibrated_slot_mask);
-	    promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-	    $write_error=$ensure_polish_write_mode->();
-	    return $finish_polish->($write_error) if($write_error);
-	    ($picture,$write_error)=set_picture_values($picture,$arrays,$target,$picture_mode,1,$state,1,1);
-	    return $finish_polish->($write_error) if($write_error);
-	    sync_state_picture($state,$picture,$picture_mode);
-	    if($polish_calibration_mode_active) {
-	     end_calibration_mode($picture_mode);
-	     set_state_calibration_mode($state,0,"");
-	     $polish_calibration_mode_active=0;
-	    }
-	    if(lg_autocal_26_standalone_committed_cleanup_enabled($config)) {
-	     my $restore_read_settle_ms=config_positive_int($config,"post_commit_restore_read_settle_ms",2500,0,20000);
-	     select(undef,undef,undef,$restore_read_settle_ms/1000) if($restore_read_settle_ms > 0 && !lg_autocal_26_standalone_committed_cleanup_enabled($config));
-	     $state->{"phase"}="reading";
-	     $state->{"message"}="Reading restored committed $label polish";
-	     prepare_standalone_committed_off_cal_read($config,$state,$picture_mode,$read_step,"committed_polish_restore_read","post_commit_restore_read_settle_ms",6000);
-	     clear_committed_measurement_state($state,1);
-	     $state->{"active_stimulus"}=$read_step->{"stimulus"}+0 if(defined($read_step->{"stimulus"}));
-	     write_state($state);
-	     ($reading,$read_error)=read_step($config,$read_step,$state);
-	     return $finish_polish->($read_error) if($read_error && $read_error ne "cancelled");
-	     last if($read_error && $read_error eq "cancelled");
-		     if(ref($reading) eq "HASH") {
-		      $lock_committed_polish_white_reference->($read_step,$reading);
-		      $target_step_y=effective_target_luminance_for_autocal_reading($white_y,$read_step,$reading,$target_gamma,$signal_mode);
-	      annotate_reading_target($reading,$white_y,$target_step_y,$target_x,$target_y);
-	      $de=autocal_delta_e_for_step($config,$reading,$read_step,$white_y,$target_x,$target_y,$target_step_y);
-	      $lum_pct=luminance_error_percent($reading,$target_step_y);
-	      $state->{"readings"}=merge_reading($state->{"readings"},$reading);
-	      $state->{"current_delta_e"}=defined($de) ? $de : undef;
-	      $state->{"current_luminance"}=luminance($reading);
-	      set_state_target_step_luminance($state,$target_step_y);
-	      $state->{"luminance_error_pct"}=defined($lum_pct) ? $lum_pct : undef;
-	      trace_109($read_step,"committed_polish_restore_read",{
-	       label=>$label,
-	       delta_e=>defined($de)?$de+0:undef,
-	       luminance_error_pct=>defined($lum_pct)?$lum_pct+0:undef,
-	       values=>trace_target_values($arrays,$target),
-	       reading=>trace_reading_summary($reading)
-	      });
-	      remember_lg_autocal_26_best_known($config,$state,$read_step,$reading,$de,$lum_pct,$target_step_y,$arrays,$target,"committed_polish_restore_read");
-	     } else {
-	      $reading=clone_picture($best_reading);
-	      $de=$best_de;
-	      $lum_pct=$best_lum_pct;
-	     }
-	    } else {
-		    $reading=clone_picture($best_reading);
-	     $de=$best_de;
-	     $lum_pct=$best_lum_pct;
-	     $state->{"readings"}=merge_reading($state->{"readings"},$best_reading) if(ref($best_reading) eq "HASH");
-	     $state->{"current_delta_e"}=defined($best_de) ? $best_de : undef;
-	     $state->{"current_luminance"}=luminance($best_reading) if(ref($best_reading) eq "HASH");
-	     $state->{"luminance_error_pct"}=defined($best_lum_pct) ? $best_lum_pct : undef;
-	    }
-	    $committed_pair_reading=clone_picture($best_pair_reading) if(ref($best_pair_reading) eq "HASH");
-	    $committed_pair_de=$best_pair_de;
-	    $committed_pair_lum_pct=$best_pair_lum_pct;
-	    $committed_pair_target_step_y=$best_pair_target_step_y;
-	    $state->{"paired_delta_e"}=defined($best_pair_de) ? $best_pair_de : undef;
-	    $state->{"paired_luminance_error_pct"}=defined($best_pair_lum_pct) ? $best_pair_lum_pct : undef;
-	    my $restore_exit_de=lg_autocal_26_standalone_committed_cleanup_enabled($config) ? $de : $best_de;
-	    my $restore_exit_lum_pct=lg_autocal_26_standalone_committed_cleanup_enabled($config) ? $lum_pct : $best_lum_pct;
-	    last if(committed_low_shadow_good_enough($read_step,$restore_exit_de,$restore_exit_lum_pct,$target_delta));
-	    my $stall_de=max_defined_delta($restore_exit_de,$best_pair_de);
-	    last if($stalls >= committed_polish_stall_limit($read_step,$stall_de,$target_delta));
-	   }
-	   write_state($state);
-	   if(autocal_step_is_low_shadow($read_step)) {
-	    last if(committed_low_shadow_good_enough($read_step,$de,$lum_pct,$target_delta));
-	   } else {
-	    last if($committed_pair_target_reached->());
-	    last if(low_shadow_good_enough($read_step,$de,$lum_pct,$target_delta));
-	   }
-	  }
-	 }
-			 $finish_polish->(undef);
-			 promote_calibrated_26pt_slot_mask($calibrated_slot_mask,$current_calibrated_slot_mask);
-			 $state->{"committed_polish"}={ status=>"complete", total=>$polish_total+0, current_index=>$polish_index+0, touches=>$polish_touches+0, kept=>$polish_kept+0, restored=>$polish_restored+0 };
-			 write_state($state);
-			 return ($picture,undef);
-			}
-
 sub end_calibration_mode {
  my ($picture_mode)=@_;
  if(lg_calibration_end_retry_forbidden($LG_AUTOCAL_STATE)) {
@@ -21750,7 +19235,29 @@ sub _wait_for_meter_read_change {
  sleep($rem < 0.05 ? $rem : 0.05);
 }
 
+# One meter read, timed whatever its outcome: a failed or timed-out read is
+# often the most expensive one in a run.
 sub read_step_once {
+ my ($config,$step)=@_;
+ my $started=time();
+ my ($reading,$error)=_read_step_once(@_);
+ my $ms=_autocal_timing_ms($started);
+ my $name=(ref($step) eq "HASH" && defined($step->{"name"}) && $step->{"name"} ne "") ? $step->{"name"} : "step";
+ if(defined($error)) {
+  $_autocal_timing{failed_reads}++;
+  $_autocal_timing{failed_read_ms}+=$ms;
+  log_line("timing: read $name failed after $ms ms: $error") if($_autocal_timing{enabled});
+ } else {
+  my $settle=(ref($reading) eq "HASH" && defined($reading->{"read_delay_ms"})) ? int($reading->{"read_delay_ms"}) : 0;
+  $_autocal_timing{reads}++;
+  $_autocal_timing{read_ms}+=$ms;
+  $_autocal_timing{settle_ms}+=$settle;
+  log_line("timing: read $name settle $settle ms, total $ms ms") if($_autocal_timing{enabled});
+ }
+ return ($reading,$error);
+}
+
+sub _read_step_once {
 		 my ($config,$step,$attempt,$opts)=@_;
 		 my $pattern_range=$config->{"pattern_signal_range"}||$config->{"signal_range"}||"";
 		 my $ire=defined($step->{"ire"}) ? ($step->{"ire"}+0) : 100;
@@ -21910,6 +19417,7 @@ sub read_step_once {
 }
 
 unless(caller()) {
+$_autocal_timing{enabled}=1;
 my $config=decode_json_safe(read_file($config_file),{});
 apply_lg_autocal_26_default_modes($config);
 apply_post_commit_verify_gate($config);
@@ -22147,41 +19655,12 @@ eval {
 				  $state->{"full_autocal_touchup_skipped"}=JSON::PP::true;
 				  write_state($state);
 				 } elsif(autocal_config_is_post_3d_polish($config)) {
-				  if(!post_3d_committed_polish_requested($config)) {
 					   $state->{"current_name"}="Committed polish skipped";
 			   $state->{"phase"}="complete";
 			   $state->{"message"}="Committed polish disabled by Full AutoCal options";
 			   $state->{"post_3d_committed_polish"}=JSON::PP::false;
 			   $state->{"post_3d_committed_polish_skipped"}=JSON::PP::true;
 			   write_state($state);
-			  } else {
-			  foreach my $step (@{$steps}) {
-			   my $target=ddc_target_for_step($step);
-			   mark_calibrated_26pt_slot(\@calibrated_ddc_slots,$target) if(ref($target) eq "HASH");
-			  }
-				  $state->{"current_name"}="Committed polish";
-		  $state->{"phase"}="reading";
-		  $state->{"message"}="Polishing committed greyscale state after 3D LUT";
-		  $state->{"post_3d_committed_polish"}=JSON::PP::true;
-		  write_state($state);
-		  my $polish_error=undef;
-		  ($picture,$polish_error)=committed_state_polish(
-		   $config,
-		   $state,
-		   $picture,
-		   $arrays,
-		   $active_picture_mode_for_cleanup || $picture_mode,
-		   $steps,
-		   $target_x,
-		   $target_y,
-		   $target_gamma,
-		   $signal_mode,
-		   $target_delta,
-		   $steps,
-		   \@calibrated_ddc_slots
-			  );
-			  die $polish_error if($polish_error && $polish_error ne "cancelled");
-			  }
 				 } else {
 			 my $start_error=start_calibration_mode($picture_mode,$state,"LG calibration mode enabled for Auto Cal");
 			 die $start_error if($start_error);
@@ -22312,26 +19791,8 @@ eval {
 		   }
 		  }
 			  if(lg_autocal_26_full_ddc_spine_shadow_propagation_retired($config,$final_target)) {
-			   my @shadow_seed_settings=qw(whiteBalanceRed whiteBalanceGreen whiteBalanceBlue adjustingLuminance);
-			   my $before_shadow_seed_arrays=clone_arrays($arrays);
-			   my $shadow_seeded_slots=apply_full_ddc_spine_shadow_seeds($config,$arrays,\@calibrated_ddc_slots);
-			   my $after_shadow_seed_arrays=clone_arrays($arrays);
+			   my $shadow_seeded_slots=0;
 			   my @shadow_seed_details;
-			   for(my $idx=0;$idx<@dynamic_seed_slots;$idx++) {
-			    next if($calibrated_ddc_slots[$idx]);
-			    my %changed_settings;
-			    foreach my $setting (@shadow_seed_settings) {
-			     next if(ref($before_shadow_seed_arrays->{$setting}) ne "ARRAY" || ref($after_shadow_seed_arrays->{$setting}) ne "ARRAY");
-			     my $before=defined($before_shadow_seed_arrays->{$setting}[$idx]) ? ($before_shadow_seed_arrays->{$setting}[$idx]+0) : 0;
-			     my $after=defined($after_shadow_seed_arrays->{$setting}[$idx]) ? ($after_shadow_seed_arrays->{$setting}[$idx]+0) : 0;
-			     $changed_settings{$setting}={ before=>$before+0, after=>$after+0 } if(abs($after-$before) > 0.0001);
-			    }
-			    push @shadow_seed_details,{
-			     index=>$idx+0,
-			     ire=>defined($dynamic_seed_slots[$idx]) ? ($dynamic_seed_slots[$idx]+0) : undef,
-			     settings=>\%changed_settings
-			    } if(%changed_settings);
-			   }
 			   $state->{"lg_autocal_26_full_ddc_spine_shadow_propagation_retired"}={
 			    label=>$final_label||$final_target->{"label"}||"",
 			    target=>$final_target,
@@ -22349,23 +19810,6 @@ eval {
 			    guarded_seeded_slots=>$shadow_seeded_slots+0,
 			    guarded_seed_details=>\@shadow_seed_details
 			   });
-			   if($shadow_seeded_slots && !cancelled()) {
-			    trace_sdr_low_shadow_ddc_snapshot(
-			     "retired_shadow_guarded_seed_refresh",$config,$state,$arrays,$final_read_step,$final_target,{
-			      label=>$final_label||$final_target->{"label"}||"",
-			      guarded_seeded_slots=>$shadow_seeded_slots+0,
-			      guarded_seed_details=>\@shadow_seed_details,
-			     }
-			    );
-			    $state->{"phase"}="writing";
-			    $state->{"message"}="Guarded low-shadow seed refresh updated $shadow_seeded_slots pending slot".($shadow_seeded_slots==1?"":"s");
-			    write_state($state);
-			    my $shadow_seed_error;
-			    ($picture,$shadow_seed_error)=set_picture_values($picture,$arrays,$final_target,$picture_mode,$calibration_mode_active,$state);
-			    die $shadow_seed_error if($shadow_seed_error);
-			    $calibration_mode_active=1;
-			    sync_state_picture($state,$picture,$picture_mode);
-			   }
 			   write_state($state) if($full_ddc_spine_mode);
 			   return 0;
 			  }
@@ -26775,27 +24219,7 @@ eval {
 						  $calibration_mode_active=0 if($commit_ended_calibration);
 						  log_line("Final 1D LUT commit result: ended_calibration=".($commit_ended_calibration?1:0).", uploaded=".(($state->{"final_1d_lut_uploaded"})?1:0).", verified=".(($state->{"final_1d_lut_upload_verified"})?1:0));
 						  if(($commit_ended_calibration || $state->{"final_1d_lut_uploaded"}) && ref($config) eq "HASH" && $config->{"lg_autocal_26"} && !cancelled()) {
-						   if(post_commit_polish_enabled($config)) {
-						    my $polish_error=undef;
-						    ($picture,$polish_error)=committed_state_polish(
-						     $config,
-						     $state,
-						     $picture,
-						     $arrays,
-						     $active_picture_mode_for_cleanup || $picture_mode,
-						     $steps,
-						     $target_x,
-						     $target_y,
-						     $target_gamma,
-						     $signal_mode,
-						     $target_delta,
-						     \@ordered,
-						     \@calibrated_ddc_slots
-						    );
-					    die $polish_error if($polish_error && $polish_error ne "cancelled");
-					   } else {
 					    park_black_for_settle($config,$state,"Settling post-CAL_END committed state before completion");
-					   }
 						  }
 						 }
 		 }
@@ -26875,21 +24299,7 @@ eval {
 	 log_line(sprintf("autocal eval returning success path (status=%s current_name=%s)", $state->{"status"}||"?", $state->{"current_name"}||"?"));
 	 write_state($state);
 
- if($PGAC_LOADED) {
-  eval {
-   my $rid = (ref($config) eq 'HASH' ? $config->{'run_id'} : '') || PGAutoCalRun::current();
-   if(defined($rid) && $rid ne '') {
-    PGAutoCalRun::run_snapshot($rid, 'grey-state.json', $state_file, 0);
-    PGAutoCalRun::run_snapshot($rid, 'grey-log.txt', '/tmp/meter_lg_autocal.log', 0);
-    PGAutoCalRun::run_stage($rid, '1d_generate', {
-     ok           => (($state->{'status'}||'') eq 'complete') ? JSON::PP::true : JSON::PP::false,
-     tv_message   => $state->{'message'} || '',
-     worker_status=> $state->{'status'} || '',
-    });
-   }
-   1;
-  };
- }
+ autocal_record_run($config,$state);
 
    1;
 } or do {

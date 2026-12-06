@@ -785,10 +785,10 @@ The header shows the connection, HDMI display, calibration software, meter and t
 
 On-device closed-loop calibration of LG TVs through the webOS calibration API. LG only; it needs a paired TV.
 
-- **`meter_lg_autocal.pl`:** 1D greyscale plus 2-point / 20-point white balance, with an optional commit-and-polish pass.
+- **`meter_lg_autocal.pl`:** 1D greyscale plus 2-point / 20-point white balance.
 - **`meter_lg_3d_autocal.pl`:** 3D LUT autocal. It probes a colour cube, fits the residuals into the TV's LUT and re-measures.
 - **SDR and HDR10:** `sdr26` and `hdr20` DDC layouts. The Pi switches the HDMI mode itself.
-- **Full AutoCal pipeline:** pre-cal reads → 26-pt greyscale → 3D LUT → HDR tone map → optional Shadow Fix → post-cal reads.
+- **Full AutoCal pipeline:** display type, meter profile and use case → pre-cal reads → 26-pt greyscale → 3D LUT → HDR tone map → optional Shadow Fix → post-cal reads. These are asked once, first (Dolby Vision has no use case, its output format is fixed), so the pre-cal reads already use the output format, meter correction, patch size and pattern insertion the calibration runs with. The meter profile is saved when you pick it, as in the greyscale wizard; display type and use case are applied only when you start the run, so cancelling leaves them as they were. When the use case changes the output, nothing is measured until the Pi reports the renderer running with a display on the cable; if it does not, the run does not start and the dialog says why (the greyscale wizard on its own does the same at its use case step). The settings stay saved, so the next try goes on with them.
 - **Tone Mapping Shadow Fix:** probes the panel's post-cal DPG zones and trims the 0–30 % PQ shadow band, with revert-if-worse.
 - **Panel stabilisation**, display-type presets, manual target white and black, live per-stage status, HTML and JSON reports, and restart-safe runs.
 

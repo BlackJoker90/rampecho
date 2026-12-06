@@ -4908,7 +4908,7 @@ function meterAutoCalSetupOverlayActive(){
  if(meterFullAutoCalConfirmOverlayActive()) return true;
  const phase=String(meterAutoCalPhase||'');
  if(phase==='running'||phase==='complete'||phase==='error') return false;
- return !!(meterAutoCalPendingConfig||meterAutoCalResetInProgress||meterAutoCalLuminanceSetupActive||phase==='options'||phase==='disclaimer'||phase==='preflight'||phase==='luminance'||phase==='confirm'||phase==='usecase'||phase==='gammatarget');
+ return !!(meterAutoCalPendingConfig||meterAutoCalResetInProgress||meterAutoCalLuminanceSetupActive||phase==='options'||phase==='disclaimer'||phase==='preflight'||phase==='luminance'||phase==='confirm'||phase==='usecase'||phase==='gammatarget'||phase==='displaytype');
 }
 
 function meterAutoCalRequiresLuminanceSetup(){
@@ -7969,6 +7969,9 @@ async function meterFullAutoCalGeneratePostReport(){
 async function meterStartFullAutoCal(){
  if(meterBlockAutoCalForSimulation()) return;
  if(meterActionPending||meterAutoCalRunning||meterLg3dAutoCalRunning||meterFullAutoCalRunning){toast('The meter is busy with another reading. Wait for it to finish, or stop it first.',true);return;}
+ // The answers are applied to, and saved from, the page's meter settings: a
+ // load that lands after them would put the Pi's old values back mid-run.
+ if(!meterSettingsLoaded){toast('The meter settings have not loaded from the Pi. Reload the page, then try again.',true);return;}
  if(!(await meterEnsureDetected())){toast('No meter detected. Plug in the meter, wait a few seconds for it to appear, then try again.',true);return;}
  if(!meterFullAutoCalAvailable()){toast('Connect an LG TV before starting Full Auto Cal',true);return;}
  if(!(await meterEnsureLgTvReadyForAutoCal('Full Auto Cal'))) return;
@@ -7984,6 +7987,12 @@ async function meterStartFullAutoCal(){
  const dvSignal=(String(getVal('signal_mode')||'').toLowerCase()==='dv');
  // HDR: Calman only supports matrix 3D LUT — restore old wizard (no type picker).
  const hdrMatrixOnly=(signalMode==='hdr10');
+ // Display type, meter profile and use case come first, so the pre-cal
+ // report, the greyscale and the 3D stages all read with the same CCSS,
+ // patch size, pattern insertion and output format. They are applied once
+ // the run is confirmed below; the greyscale wizard takes them from the config.
+ const setup=await meterFullAutoCalAskSetup(dvSignal);
+ if(!setup) return;
 	 const accepted=await meterFullAutoCalConfirmDialog({showPostCalTouchupChoice:true,showShadowFixChoice:hdrMatrixOnly,shadowFixDefault:false,showDarkDetailChoice:true,darkDetailDefault:false,showProfilingChoice:!hdrMatrixOnly&&!dvSignal});
 	 if(!accepted) return;
 		 const postCommitPolishEnabled=(accepted&&typeof accepted==='object'&&Object.prototype.hasOwnProperty.call(accepted,'postCommitPolishEnabled'))
@@ -8020,6 +8029,8 @@ async function meterStartFullAutoCal(){
   statusText:'Capture the before measurements for the Full AutoCal report.'
  });
  if(!preChoice) return;
+ if(!(await meterFullAutoCalApplyUseCase(setup.useCase))) return;
+ meterAutoCalApplyDisplayType(setup.displayType);
  const skipPreCal=preChoice==='skip';
  meterFullAutoCalClearReportData();
  meterFullAutoCalClearCompletionHandled();
@@ -8061,6 +8072,9 @@ async function meterStartFullAutoCal(){
 	 meterFullAutoCalConfig={
 		  ...meterFullAutoCalDefaultConfig(),
 		  signalMode:(dvSignal?'dv':signalMode),
+		  dtype:setup.displayType.dtype||null,
+		  ccss_override:setup.displayType.ccss_override,
+		  useCase:setup.useCase,
 		  preCalSkipped:skipPreCal,
 		  postCommitPolishEnabled:postCommitPolishEnabled,
 		  shadowFixEnabled:shadowFixEnabled,
@@ -9351,7 +9365,11 @@ async function meterStartAutoCal(options){
  const sortedSteps=meterGreyscaleSeriesSteps(meterSeriesSteps);
  meterBuildPatchThumbs(sortedSteps,new Set(),null);
  drawAllChartsPreset(sortedSteps);
- const dtype=getEffectiveDisplayType();
+ // Full Auto Cal asked for the display type before its pre-cal report and
+ // keeps the answer in its config; its greyscale run uses that answer and
+ // skips the step (meterAutoCalDisplayTypeStep).
+ const fullDisplayType=(fullWorkflow&&meterFullAutoCalConfig&&meterFullAutoCalConfig.dtype)?meterFullAutoCalConfig:null;
+ const dtype=fullDisplayType?fullDisplayType.dtype:getEffectiveDisplayType();
  const patternSignalRange=meterLgAutoCalUsesExtendedSdr()?String(getVal('rgb_quant_range')||'1'):meterMeasurementPatchSignalRange();
  const wp=meterTargetWhitePoint();
  meterAutoCalPendingConfig={
@@ -9360,7 +9378,7 @@ async function meterStartAutoCal(options){
   // may overwrite this (meterAutoCalDisplayTypeContinue stamps both fields
   // onto the pending config), but a normal / non-wizard start uses the
   // current main-control value as the source of truth.
-  ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():'',
+  ccss_override:fullDisplayType?String(fullDisplayType.ccss_override||''):((typeof getCcssOverride==='function')?getCcssOverride():''),
   patternSignalRange,
 	  wp,
 	  adjustable,
@@ -9387,19 +9405,18 @@ async function meterStartAutoCal(options){
  // operator-selectable). The collapse forced DV into the SDR wizard copy
  // (operator-reported 2026-07-24). Read the live signal mode.
  const useCaseSigMode=String((typeof getVal==='function'?getVal('signal_mode'):'')||'').toLowerCase();
- const hdrWorkflowLocal=(useCaseSigMode==='hdr10'||useCaseSigMode==='dv');
  meterAutoCalPendingNextEntry=fullWorkflow?'disclaimer':'options';
+ // Full Auto Cal asked and applied the use case before its pre-cal report.
+ const fullUseCase=(fullWorkflow&&meterFullAutoCalConfig&&meterFullAutoCalConfig.useCase)?String(meterFullAutoCalConfig.useCase):'';
  // DV's transport is entirely pinned (8-bit RGB Full, see
  // meterSetLgAutoCalTransportValues()) -- none of the PC/TV/Console output
  // choices below apply (they are all 10-bit), and picking one would push
  // the wrong bit depth onto a DV signal. Skip straight to Display Type,
  // same as meterAutoCalUseCaseContinue()'s tail for a normal choice
  // (operator-reported 2026-07-24: the use-case step showed up for DV runs).
- if(useCaseSigMode==='dv'){
-  window._meterAutoCalUseCaseChoice='keep';
-  meterAutoCalDisplayTypePopulate();
-  meterAutoCalPhase='displaytype';
-  meterAutoCalSetOverlay(true,{phase:'displaytype',current_name:'Display Type',message:'Select the panel type / meter profile.'});
+ if(useCaseSigMode==='dv'||fullUseCase){
+  window._meterAutoCalUseCaseChoice=(useCaseSigMode==='dv')?'keep':fullUseCase;
+  meterAutoCalDisplayTypeStep();
   meterActionPending=true;
   meterUpdateReadButtons();
   return true;
@@ -9407,12 +9424,7 @@ async function meterStartAutoCal(options){
  // Both SDR and HDR10 wizards start with the use-case (output format) step,
  // then display type. HDR10 skips the gamma step - its target curve is fixed
  // (2.2 cal-time / PQ verify) and is not operator-selectable.
- {
-  const hdrNote=document.getElementById('meterAutoCalUseCaseHdrNote');
-  if(hdrNote) hdrNote.style.display=hdrWorkflowLocal?'':'none';
- }
- meterAutoCalPhase='usecase';
- meterAutoCalSetOverlay(true,{phase:'usecase',current_name:'Display Use Case',message:'Choose how this display is normally used.'});
+ meterAutoCalShowUseCase();
  meterActionPending=true;
  meterUpdateReadButtons();
  return true;
@@ -9429,59 +9441,150 @@ const METER_AUTOCAL_USECASE_GAMMA={pc:'2.2',tv:'bt1886',console:'2.2'};
 async function meterAutoCalUseCaseContinue(){
  const sel=document.querySelector('input[name="meterAutoCalUseCase"]:checked');
  const choice=sel?sel.value:'keep';
+ if(meterAutoCalEarlySetupResolver){
+  meterAutoCalEarlySetupAnswer(choice);
+  return;
+ }
  const statusEl=document.getElementById('meterAutoCalUseCaseStatus');
  const btn=document.getElementById('meterAutoCalUseCaseContinueBtn');
- if(choice!=='keep'){
-  const want=METER_AUTOCAL_USECASE_OUTPUT[choice];
-  const differs=want&&(String(getVal('color_format')||'0')!==want.color_format
-   ||String(getVal('rgb_quant_range')||'0')!==want.rgb_quant_range
-   ||String(getVal('max_bpc')||'8')!==want.max_bpc);
-  if(differs){
-   if(btn) btn.disabled=true;
-   if(statusEl) statusEl.textContent='Applying output settings and restarting the signal…';
-   let r=null;
-   try{
-    r=await fetchJSON('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(want)});
-   }catch(e){ r=null; }
-   if(!(r&&r.status==='ok')){
-    if(statusEl) statusEl.textContent='Failed to apply output settings. Check Display Settings and try again.';
-    if(btn) btn.disabled=false;
-    return;
-   }
-   if(r.restart){
-    // Renderer restart forked server-side; give the link time to renegotiate.
-    const t0=Date.now();
-    while(Date.now()-t0<25000){
-     await new Promise(res=>setTimeout(res,1500));
-     const ping=await fetchJSON('/api/ping',{_quiet:true,_timeoutMs:3000}).catch(()=>null);
-     if(ping&&ping.ok&&(Date.now()-t0)>=8000) break;
-    }
-   }
-   // Quiet loadConfig() no-ops while the wizard overlay is open
-   // (shouldPauseAutoRefresh -> isCalibrationWorkflowActive), so the
-   // Display Settings selects keep the OLD values and the autocal start
-   // payload (which reads these DOM values) would send the old color
-   // format to the worker: observed as an RGB-Limited wire calibrated
-   // with the YCbCr super-white model. Sync the selects directly and
-   // refresh the saved-settings snapshot so the Apply bar stays hidden.
-   setVal('color_format',want.color_format);
-   setVal('rgb_quant_range',want.rgb_quant_range);
-   setVal('max_bpc',want.max_bpc);
-   try{ if(typeof captureSettings==='function') window._savedConfig=captureSettings(); }catch(e){}
-   try{ if(typeof checkSettingsChanged==='function') checkSettingsChanged(); }catch(e){}
-   try{ await loadConfig(true); }catch(e){}
-   if(statusEl) statusEl.textContent='Output settings applied.';
-   if(btn) btn.disabled=false;
+ const want=meterAutoCalUseCaseOutput(choice);
+ if(want){
+  if(btn) btn.disabled=true;
+  if(statusEl) statusEl.textContent='Applying output settings and restarting the signal…';
+  const out=await meterAutoCalApplyUseCaseOutput(want);
+  if(btn) btn.disabled=false;
+  if(out.state!=='applied'){
+   if(statusEl) statusEl.textContent=meterAutoCalUseCaseOutputFailure(out);
+   return;
   }
+  if(statusEl) statusEl.textContent='Output settings applied.';
  }
  // Store the operator's use-case choice for the Display Type / Gamma Target steps
  // (e.g. window._meterAutoCalUseCaseChoice === 'pc' picks 2.2 as the recommended
  // SDR gamma in DisplayTypeContinue). 'keep' falls through to the existing
  // dropdown value.
  window._meterAutoCalUseCaseChoice=choice;
+ meterAutoCalDisplayTypeStep();
+}
+// The output settings a use case asks for, or null when it keeps the current ones.
+function meterAutoCalUseCaseOutput(choice){
+ const want=METER_AUTOCAL_USECASE_OUTPUT[choice];
+ if(!want) return null;
+ const differs=String(getVal('color_format')||'0')!==want.color_format
+  ||String(getVal('rgb_quant_range')||'0')!==want.rgb_quant_range
+  ||String(getVal('max_bpc')||'8')!==want.max_bpc;
+ return differs?want:null;
+}
+// Applies a use case's output settings. The result's state is
+//  'refused'      the Pi did not take them, or its answer was lost;
+//  'unconfirmed'  the Pi saved them, but the renderer was not seen running
+//                 with a display on the cable (message: the Pi's reason);
+//  'applied'      saved and on the cable. Only this may go on to measure.
+async function meterAutoCalApplyUseCaseOutput(want){
+ let r=null;
+ try{
+  r=await fetchJSON('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(want)});
+ }catch(e){ r=null; }
+ if(!(r&&r.status==='ok')) return {state:'refused'};
+ const posted=Date.now();
+ // "ok": the Pi has saved them, so the page takes them now, whatever the
+ // restart does. Quiet loadConfig() no-ops while the wizard overlay is open
+ // (shouldPauseAutoRefresh -> isCalibrationWorkflowActive), which left both
+ // the Display Settings selects and the committed config on the OLD values:
+ // the autocal start payload (the selects) sent the old color format to the
+ // worker, observed as an RGB-Limited wire calibrated with the YCbCr
+ // super-white model, and every patch (transport_signal_range, from the
+ // committed config) put the old range back on the cable. Set both
+ // directly and refresh the saved-settings snapshot so the Apply bar
+ // stays hidden.
+ setVal('color_format',want.color_format);
+ setVal('rgb_quant_range',want.rgb_quant_range);
+ setVal('max_bpc',want.max_bpc);
+ if(typeof config==='object'&&config){
+  config.color_format=want.color_format;
+  config.rgb_quant_range=want.rgb_quant_range;
+  config.max_bpc=want.max_bpc;
+ }
+ try{ if(typeof captureSettings==='function') window._savedConfig=captureSettings(); }catch(e){}
+ try{ if(typeof checkSettingsChanged==='function') checkSettingsChanged(); }catch(e){}
+ try{ await loadConfig(true); }catch(e){}
+ if(!r.restart) return {state:'applied'};
+ // Follow the renderer restart this change started, as Apply & Restart does.
+ // Ready with hdmi 0: saved, but nothing is on the cable (no display, or a
+ // video took the output).
+ let why='';
+ try{
+  const status=await waitForRendererRestart(r.restart_id,60000);
+  if(status.hdmi===0) why=status.message||'Nothing is on the HDMI output.';
+ }catch(e){ why=(e&&e.message)||'The renderer restart was not confirmed.'; }
+ if(why) return {state:'unconfirmed',message:why};
+ // Give the display time to lock onto the new signal: the first read comes
+ // at least 8 s after the change, as it always did.
+ const left=8000-(Date.now()-posted);
+ if(left>0) await new Promise(res=>setTimeout(res,left));
+ return {state:'applied'};
+}
+// A try after 'unconfirmed' finds the selects already on the saved output, so
+// it sends nothing and goes on: the text says so.
+function meterAutoCalUseCaseOutputFailure(out){
+ if(out.state==='unconfirmed') return 'The Pi saved the output settings, but they were not confirmed on the HDMI output: '+out.message+' Nothing is measured on it. The settings stay saved: once the output is right, try again and it goes on with them.';
+ return 'Failed to apply output settings. Check Display Settings and try again.';
+}
+// Full Auto Cal applies the recorded use case once the run is confirmed, with
+// the same Apply Settings modal as a manual output change.
+async function meterFullAutoCalApplyUseCase(choice){
+ const want=meterAutoCalUseCaseOutput(choice);
+ if(!want) return true;
+ applySettingsModalShow();
+ const out=await meterAutoCalApplyUseCaseOutput(want);
+ if(out.state==='applied') applySettingsModalSuccess('Output settings applied.');
+ else applySettingsModalError(meterAutoCalUseCaseOutputFailure(out),out.state==='unconfirmed'?'Output not confirmed':'',true);
+ return out.state==='applied';
+}
+function meterAutoCalShowUseCase(){
+ const sigMode=String((typeof getVal==='function'?getVal('signal_mode'):'')||'').toLowerCase();
+ const hdrNote=document.getElementById('meterAutoCalUseCaseHdrNote');
+ if(hdrNote) hdrNote.style.display=(sigMode==='hdr10'||sigMode==='dv')?'':'none';
+ meterAutoCalPhase='usecase';
+ meterAutoCalSetOverlay(true,{phase:'usecase',current_name:'Display Use Case',message:'Choose how this display is normally used.'});
+}
+function meterAutoCalShowDisplayType(){
  meterAutoCalDisplayTypePopulate();
  meterAutoCalPhase='displaytype';
  meterAutoCalSetOverlay(true,{phase:'displaytype',current_name:'Display Type',message:'Select the panel type / meter profile.'});
+}
+// The greyscale wizard's Display Type step. A Full Auto Cal run answered it
+// before its pre-cal report, so its greyscale run goes straight on.
+function meterAutoCalDisplayTypeStep(){
+ if(meterAutoCalPendingConfig&&meterAutoCalPendingConfig.fullWorkflow&&meterFullAutoCalConfig&&meterFullAutoCalConfig.dtype) meterAutoCalAfterDisplayType();
+ else meterAutoCalShowDisplayType();
+}
+// Full Auto Cal's setup questions, asked before anything is measured. Display
+// type and use case are only recorded: meterStartFullAutoCal applies them once
+// the run is confirmed. The wizard's meter profile select stays coupled to the
+// main one, so a profile pick is saved when picked, as in the greyscale wizard
+// on its own. Each question resolves with its answer, or null when the
+// operator stops.
+let meterAutoCalEarlySetupResolver=null;
+function meterAutoCalEarlySetupAnswer(answer){
+ const resolve=meterAutoCalEarlySetupResolver;
+ meterAutoCalEarlySetupResolver=null;
+ if(resolve) resolve(answer);
+}
+function meterAutoCalEarlySetupAsk(showStep){
+ return new Promise(resolve=>{ meterAutoCalEarlySetupResolver=resolve; showStep(); });
+}
+async function meterFullAutoCalAskSetup(dvSignal){
+ meterActionPending=true;
+ meterUpdateReadButtons();
+ const displayType=await meterAutoCalEarlySetupAsk(meterAutoCalShowDisplayType);
+ // DV's transport is pinned, so it has no use case (see meterStartAutoCal).
+ const useCase=(displayType&&!dvSignal)?await meterAutoCalEarlySetupAsk(meterAutoCalShowUseCase):'keep';
+ meterAutoCalPhase='';
+ meterAutoCalSetOverlay(false,null);
+ meterActionPending=false;
+ meterUpdateReadButtons();
+ return (displayType&&useCase)?{displayType,useCase}:null;
 }
 // OLED vs LCD classification for the LG AutoCal guide mappings (OLED: 10%
 // window + pattern insertion; QNED/LCD: 10% APL, no insertion).
@@ -9554,49 +9657,71 @@ function meterAutoCalDisplayTypeUpdateSummary(){
  }
  out.textContent=summary;
 }
-function meterAutoCalDisplayTypeContinue(){
+// The wizard's display type answer: technology, meter profile and whether the
+// panel takes the OLED patch geometry. Null when no technology is chosen.
+function meterAutoCalDisplayTypeChoice(){
  const techSel=document.getElementById('meterAutoCalDisplayTypeSelect');
  const ccssSel=document.getElementById('meterAutoCalCcssProfile');
- if(techSel&&techSel.value){
-  // Mirror BOTH wizard selections back to the main controls. This is the
-  // single source-of-truth update: meterSave() / saveMeterSettings() picks
-  // up the new values, the autocal start payload reads from them, and the
-  // pendingConfig snapshot is taken immediately so the worker's tech/CCSS
-  // survives even if the main controls drift before the run starts.
-  const src=document.getElementById('meterDisplayType');
-  if(src) src.value=techSel.value;
-  const mainCcss=document.getElementById('meterCcssProfile');
-  if(mainCcss&&ccssSel) mainCcss.value=String(ccssSel.value||'');
-  // The OLED-vs-LCD patch/insertion heuristics only key off the TECHNOLOGY,
-  // not the CCSS override. The CCSS is independent of patch geometry.
-  const opt=techSel.options[techSel.selectedIndex];
-  const oled=meterAutoCalDisplayTypeIsOled(techSel.value,opt?opt.textContent:'');
-  const ps=document.getElementById('meterPatchSize');
-  if(ps&&ps.value!==(oled?'10':'apl_10')){
-   ps.value=oled?'10':'apl_10';
-   // meterPatchSize has a 'change' auto-save listener; dispatching it makes
-   // the new value persist immediately so a reload doesn't revert it.
-   try{ ps.dispatchEvent(new Event('change')); }catch(e){}
-  }
-  const ins=document.getElementById('meterPatchInsert');
-  if(ins&&ins.checked!==oled){
-   ins.checked=oled;
-   try{ ins.dispatchEvent(new Event('change')); }catch(e){}
-  }
-  // The OLED AutoCal profile owns these recommended conditioning values.
-  // Apply them at the wizard boundary so an old HDR 5-second value cannot
-  // leak into an SDR run (or an SDR 45-second value into HDR10/DV).
-  if(oled) meterApplyPatternInsertionDefaults(true);
-  // Stamp BOTH fields onto the run config. Without ccss_override here the
-  // start payload would lose the operator's chosen CCSS as soon as the main
-  // settings got re-saved before the run, because the snapshot below reads
-  // from these two attributes (and falls back to the DOM if unset).
-  if(typeof meterAutoCalPendingConfig==='object'&&meterAutoCalPendingConfig){
-   meterAutoCalPendingConfig.dtype=techSel.value;
-   meterAutoCalPendingConfig.ccss_override=ccssSel?String(ccssSel.value||''):'';
-  }
-  if(typeof saveMeterSettings==='function') saveMeterSettings();
+ if(!(techSel&&techSel.value)) return null;
+ // The OLED-vs-LCD patch/insertion heuristics only key off the TECHNOLOGY,
+ // not the CCSS override. The CCSS is independent of patch geometry.
+ const opt=techSel.options[techSel.selectedIndex];
+ return {
+  dtype:techSel.value,
+  ccss_override:ccssSel?String(ccssSel.value||''):'',
+  oled:meterAutoCalDisplayTypeIsOled(techSel.value,opt?opt.textContent:'')
+ };
+}
+function meterAutoCalApplyDisplayType(choice){
+ if(!(choice&&choice.dtype)) return;
+ // Mirror BOTH wizard selections back to the main controls. This is the
+ // single source-of-truth update: meterSave() / saveMeterSettings() picks
+ // up the new values, the autocal start payload reads from them, and the
+ // pendingConfig snapshot is taken immediately so the worker's tech/CCSS
+ // survives even if the main controls drift before the run starts.
+ const src=document.getElementById('meterDisplayType');
+ if(src) src.value=choice.dtype;
+ const mainCcss=document.getElementById('meterCcssProfile');
+ if(mainCcss) mainCcss.value=choice.ccss_override;
+ const oled=!!choice.oled;
+ const ps=document.getElementById('meterPatchSize');
+ if(ps&&ps.value!==(oled?'10':'apl_10')){
+  ps.value=oled?'10':'apl_10';
+  // meterPatchSize has a 'change' auto-save listener; dispatching it makes
+  // the new value persist immediately so a reload doesn't revert it.
+  try{ ps.dispatchEvent(new Event('change')); }catch(e){}
  }
+ const ins=document.getElementById('meterPatchInsert');
+ if(ins&&ins.checked!==oled){
+  ins.checked=oled;
+  try{ ins.dispatchEvent(new Event('change')); }catch(e){}
+ }
+ // The OLED AutoCal profile owns these recommended conditioning values.
+ // Apply them at the wizard boundary so an old HDR 5-second value cannot
+ // leak into an SDR run (or an SDR 45-second value into HDR10/DV).
+ if(oled) meterApplyPatternInsertionDefaults(true);
+ // Stamp BOTH fields onto the run config. Without ccss_override here the
+ // start payload would lose the operator's chosen CCSS as soon as the main
+ // settings got re-saved before the run, because the snapshot below reads
+ // from these two attributes (and falls back to the DOM if unset).
+ if(typeof meterAutoCalPendingConfig==='object'&&meterAutoCalPendingConfig){
+  meterAutoCalPendingConfig.dtype=choice.dtype;
+  meterAutoCalPendingConfig.ccss_override=choice.ccss_override;
+ }
+ if(typeof saveMeterSettings==='function') saveMeterSettings();
+}
+function meterAutoCalDisplayTypeContinue(){
+ const choice=meterAutoCalDisplayTypeChoice();
+ if(meterAutoCalEarlySetupResolver){
+  // Full Auto Cal records the answer; the run applies it once confirmed.
+  // Without a technology the greyscale wizard asks again, as before.
+  meterAutoCalEarlySetupAnswer(choice||{});
+  return;
+ }
+ meterAutoCalApplyDisplayType(choice);
+ meterAutoCalAfterDisplayType();
+}
+function meterAutoCalAfterDisplayType(){
  // meterLgAutoCalRequestedSignalMode() only distinguishes hdr10 vs
  // everything-else, so it collapses dv into "sdr" here (operator-reported
  // bug 2026-07-24: the wizard showed the SDR "Choose the gamma target"
@@ -9940,6 +10065,11 @@ async function meterAutoCalConfirmAndStart(){
 }
 
 async function meterStopAutoCal(){
+ // Full Auto Cal's setup questions: nothing has started yet.
+ if(meterAutoCalEarlySetupResolver){
+  meterAutoCalEarlySetupAnswer(null);
+  return;
+ }
  const wasDvSignal=!!(meterFullAutoCalConfig&&String(meterFullAutoCalConfig.signalMode||'').toLowerCase()==='dv');
  meterAutoCalWizardContextActive=false;
  if(meterAutoCalSpectroSetupActive){
