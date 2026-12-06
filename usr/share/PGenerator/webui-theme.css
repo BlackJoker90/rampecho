@@ -309,7 +309,7 @@ body.pg-restarting .offline-mask-card{display:none}
 .meter-autocal-mask{position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;padding:20px;background:var(--overlay)}
 body.meter-autocal-active .dashboard,body.meter-autocal-active .site-footer{filter:grayscale(.25);opacity:.42;pointer-events:none;user-select:none}
 body.meter-autocal-active .meter-autocal-mask{display:flex}
-.meter-autocal-card{width:min(480px,calc(100vw - 40px));max-width:100%;background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:0 22px 70px rgba(0,0,0,.48);padding:16px;box-sizing:border-box}
+.meter-autocal-card{width:min(480px,calc(100vw - 40px));max-width:100%;background:var(--surface-modal);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:0 22px 70px rgba(0,0,0,.48);padding:16px;box-sizing:border-box}
 .meter-autocal-step-box{background:var(--surface-inset)}
 /* Full Auto Cal confirm step. The step previously rendered as a title, one
    dense run-on paragraph, and option rows whose hints were crammed inline
@@ -1085,7 +1085,7 @@ body.apply-settings-active .dashboard,body.apply-settings-active .site-footer,
 body.lg-connect-active .dashboard,body.lg-connect-active .site-footer,
 body.meter-stop-active .dashboard,body.meter-stop-active .site-footer,
 body.dv-profile-done-active .dashboard,body.dv-profile-done-active .site-footer{filter:grayscale(.25);opacity:.42;pointer-events:none;user-select:none}
-.apply-settings-card{width:min(420px,calc(100vw - 40px));background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:0 22px 70px rgba(0,0,0,.48);padding:24px 20px;text-align:center}
+.apply-settings-card{width:min(420px,calc(100vw - 40px));background:var(--surface-modal);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:0 22px 70px rgba(0,0,0,.48);padding:24px 20px;text-align:center}
 .apply-settings-icon{position:relative;width:54px;height:54px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center}
 .apply-settings-spinner{width:38px;height:38px;border:3px solid rgba(255,255,255,.18);border-top-color:var(--accent);border-radius:50%;animation:apply-settings-spin .9s linear infinite}
 body.apply-settings-success .apply-settings-spinner{display:none}
@@ -1585,20 +1585,15 @@ body.is-widget-dragging *{cursor:grabbing!important}
 #hdmiOverlay{display:none;position:fixed;top:0;left:0;width:100%;height:100%;
 background:var(--overlay);z-index:9999;justify-content:center;align-items:center}
 #hdmiOverlay.active{display:flex}
-#hdmiOverlay .hdmi-box{background:var(--card);border:1px solid color-mix(in srgb,var(--orange) 45%,var(--border));border-radius:14px;
+#hdmiOverlay .hdmi-box{background:var(--surface-modal);border:1px solid color-mix(in srgb,var(--orange) 45%,var(--border));border-radius:14px;
 padding:32px 40px;max-width:480px;width:90%;text-align:center;position:relative;
 box-shadow:0 8px 32px rgba(0,0,0,.35)}
 #hdmiOverlay .hdmi-box h2{color:var(--warning-text);font-size:var(--fs-2xl);margin-bottom:12px;
 display:flex;align-items:center;justify-content:center;gap:8px}
 #hdmiOverlay .hdmi-box p{color:var(--text);font-size:var(--fs-md);line-height:1.5;margin-bottom:20px}
 #hdmiOverlay .hdmi-box .hdmi-port{font-weight:700;color:var(--accent)}
-#hdmiOverlay .hdmi-actions{display:flex;justify-content:space-between;align-items:center}
-#hdmiOverlay .hdmi-dismiss{padding:12px 24px;background:var(--accent-fill);color:var(--on-accent);border:none;
-border-radius:var(--r-md);cursor:pointer;font-size:var(--fs-md);font-weight:600}
-#hdmiOverlay .hdmi-dismiss:hover{filter:brightness(.92)}
-#hdmiOverlay .hdmi-ignore{color:var(--text2);background:none;border:none;cursor:pointer;
-font-size:var(--fs-xs);text-decoration:underline}
-#hdmiOverlay .hdmi-ignore:hover{color:var(--text)}
+/* The keys are the other dialogs' (.btn), in their row (.apply-settings-actions). */
+#hdmiOverlay .hdmi-actions{display:flex;justify-content:center;align-items:center;gap:8px}
 #hdmiWarnBadge{display:none;padding:0;border:0;background:none;color:var(--warning-text);font:inherit;font-size:var(--fs-xs);font-weight:700;
 cursor:pointer;font-variant-numeric:tabular-nums}
 #hdmiWarnBadge:hover{text-decoration:underline;text-underline-offset:3px}
