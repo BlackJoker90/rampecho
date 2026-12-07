@@ -733,10 +733,15 @@ body.layout-desktop [data-widget="lg"] .grid>.field>input:not([type=checkbox]),b
 .ccss-preview-meta{min-height:1.2em;margin-top:8px;font-size:var(--fs-sm);line-height:1.5;color:var(--text-secondary)}
 .ccss-preview-meta strong{color:var(--text-primary)}
 .ccss-preview-canvas{display:block;width:100%;height:320px;margin-top:12px;border-radius:var(--r-md);background:var(--chart-bg)}
-.ccss-preview-legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+/* The legend stands on equal columns, as many as fit (248 px holds the longest name, "Magenta", with a
+   peak of five decimals): down a column every name starts and every peak ends on one edge. A chip as wide
+   as its own text put each row on other edges. Where a longer peak leaves a name too little room, the
+   name is cut with an ellipsis and the peak stays whole. */
+.ccss-preview-legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,248px),1fr));gap:8px;margin-top:8px}
 .ccss-legend-item{display:flex;align-items:center;gap:8px;padding:4px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface-field);font-size:var(--fs-xs);color:var(--text-primary)}
-.ccss-legend-swatch{display:inline-block;width:10px;height:10px;border-radius:50%}
-.ccss-legend-peak{color:var(--text-secondary)}
+.ccss-legend-swatch{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%}
+.ccss-legend-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ccss-legend-peak{flex:none;margin-left:auto;color:var(--text-secondary)}
 @media(max-width:700px){.ccss-editor-layout{grid-template-columns:minmax(0,1fr)}}
 .meter-inline-value{display:inline-flex;align-items:center;gap:8px;padding:0}
 .meter-inline-value input:not([type=checkbox]){width:54px;min-height:0;padding:8px 12px;border:1px solid var(--field-border) !important;background:var(--surface-field) !important;border-radius:var(--r-sm)}
