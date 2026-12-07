@@ -548,6 +548,17 @@ body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-
  body.layout-tablet #meterSettingsGrid .field-display .meter-toggle-row :is(.meter-toggle,.meter-note-toggle){flex:0 1 auto;min-width:0}
 }
 @media(max-width:600px){body.layout-tablet #meterSettingsGrid .field-display .meter-toggle-row{grid-template-columns:minmax(0,1fr)}}
+/* On Desktop the row keeps wrapping by the width of the words: it holds three
+   options, and a lone fourth starts at its edge. Under Desktop Zoom it does
+   not (1024 px at 125 %: 483 px, where three options with their gears take
+   up to 546 px), and two lines of two stood apart as on the phone. No query
+   can tell: the window does not change with the zoom, and WebKit (26.4,
+   measured on this card) compares a container query with the zoomed width.
+   So the layout decides it from the row's own width: under 560 px (the
+   546 px and 14 px for another font or a coarse pointer) an option is at
+   least half the row less half the gap, which makes two equal columns; from
+   560 px it has no floor. */
+body.layout-desktop #meterSettingsGrid .field-display .meter-toggle-row :is(.meter-pattern-insert-block,.meter-xyz-toggle-row){min-width:clamp(0px,calc((560px - 100%)*999),calc(50% - 12px))}
 body.layout-tablet #meterGreyscaleRgbRow{flex-wrap:wrap}
 body.layout-tablet #meterGreyRgbLegacyWrap,body.layout-tablet #meterGreyTvWrap{flex:1 1 100%!important;width:100%!important;height:200px!important}
 body.layout-tablet .dashboard label:has(> input[type=checkbox]){display:inline-flex;gap:8px}
