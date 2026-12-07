@@ -321,7 +321,8 @@ Soft and round. Cards 22 px, keys and notes 16 px, desktop nav items 14 px, menu
 ### Inputs / Fields
 - **Style:** Night Key fill, transparent border, 12 px corners.
 - **Focus:** the key or field carries the focus ring, never the inner select.
-- **Disabled:** a flatter fill and muted text, no border.
+- **Disabled:** a flatter fill and muted text, no border. A checkbox is the exception: it keeps the line of an unticked box at 58 % (dimmed by its row where the row dims itself), because a box without a line cannot be told from the card and leaves its label indented beside nothing (maintainer, 2026-12-07; `t/webui_calibration_option_columns.t`).
+- **Checkbox groups:** boxes that stand under each other start on one edge. The options of the Calibration card do so on Tablet below 720 px: a list on a phone (up to 600 px), two equal columns above it, instead of lines wrapped by the width of their words. Wider windows and Desktop keep the wrapping row, where a lone last option starts on the edge. Not yet met: under Desktop Zoom (1024 px at 125 %, every gear shown) that row wraps two and two and the lower boxes stand elsewhere.
 
 ### Navigation
 - **Desktop rail:** 42 px items with 14 px corners, secondary text in medium weight; the current item takes the panel fill, lit bold text and an aqua icon.

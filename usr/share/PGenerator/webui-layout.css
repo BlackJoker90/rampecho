@@ -528,6 +528,26 @@ body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-
  body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row) input[type=number]{width:100%;min-width:0}
 }
 @media(max-width:359px){body.layout-tablet #meterSettingsGrid :is(.meter-target-white-row,.meter-target-black-row){grid-template-columns:minmax(0,1fr) auto}body.layout-tablet #meterSettingsGrid .meter-target-measure-btn{grid-column:1/-1}}
+/* The options (Pattern Insertion, Custom D65, Stabilization Pattern, Series
+   Complete Beep) wrap by the width of their words. Two lines of two put the
+   boxes of the second line somewhere else than those of the first
+   (maintainer, 2026-12-07). Where a window holds fewer than three on a line
+   they stand in columns: one on a phone, two equal ones up to 719 px. From
+   720 px three fit, and a lone fourth starts at the row's edge. A label too
+   long for its column wraps inside it. 8 px between the lines: the touch
+   area of a help mark reaches 4 px above its 44 px label, and with less it
+   took taps from the gear above it (t/webui_help_mark_taps.t). 20 px above
+   a target row: its label has no box and is one line high, so its help mark
+   reaches 17 px above it, and at 16 px took the lowest pixel line of the
+   label above (t/webui_calibration_option_columns.t). */
+@media(max-width:719px){
+ body.layout-tablet #meterSettingsGrid .field-display .meter-toggle-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));row-gap:8px;align-items:center}
+ body.layout-tablet #meterSettingsGrid .field-display :is(.meter-target-white-row,.meter-target-black-row){grid-column:1/-1;margin-top:12px}
+ body.layout-tablet #meterSettingsGrid .field-display .meter-pattern-insert-block{max-width:none;min-width:0}
+ body.layout-tablet #meterSettingsGrid .field-display .meter-xyz-toggle-row{min-width:0;white-space:normal}
+ body.layout-tablet #meterSettingsGrid .field-display .meter-toggle-row :is(.meter-toggle,.meter-note-toggle){flex:0 1 auto;min-width:0}
+}
+@media(max-width:600px){body.layout-tablet #meterSettingsGrid .field-display .meter-toggle-row{grid-template-columns:minmax(0,1fr)}}
 body.layout-tablet #meterGreyscaleRgbRow{flex-wrap:wrap}
 body.layout-tablet #meterGreyRgbLegacyWrap,body.layout-tablet #meterGreyTvWrap{flex:1 1 100%!important;width:100%!important;height:200px!important}
 body.layout-tablet .dashboard label:has(> input[type=checkbox]){display:inline-flex;gap:8px}
@@ -581,7 +601,14 @@ input[type=checkbox]:not(.pg-switch *):hover:not(:disabled){border-color:var(--f
 input[type=checkbox]:not(.pg-switch *):checked{border-color:var(--accent-fill);background:var(--accent-fill)}
 input[type=checkbox]:not(.pg-switch *):checked::after{content:"";width:4px;height:8px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
 input[type=checkbox]:not(.pg-switch *):focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-input[type=checkbox]:not(.pg-switch *):disabled{border-color:var(--border);background:var(--control-disabled-bg);cursor:not-allowed}
+/* A disabled box keeps a line: with the card's hairline it could not be told
+   from the card, and its label stood indented beside nothing (maintainer,
+   2026-12-07). It is the line of an unticked box at 58 %, so the box is seen
+   and still reads as off. Where the row dims itself (Stabilization Pattern
+   without a meter at .58, Listen for the remote at .5) the box takes the
+   whole line and the row dims it. */
+input[type=checkbox]:not(.pg-switch *):disabled{border-color:color-mix(in srgb,var(--field-border-hover) 58%,transparent);background:var(--control-disabled-bg);cursor:not-allowed}
+:is(.meter-xyz-toggle-row.is-unavailable,.tvmenu-listen[data-disabled="true"]) input[type=checkbox]:not(.pg-switch *):disabled{border-color:var(--field-border-hover)}
 input[type=checkbox]:not(.pg-switch *):disabled:checked::after{border-color:var(--control-disabled-text)}
 html[data-theme] .layout-switch-btn[aria-pressed="true"],html[data-theme] .layout-switch-btn[aria-pressed="true"]:hover{background:var(--selected-bg);color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--accent)}
 .preset-filter-chip[aria-pressed="true"]:not([data-kind="hdr"],[data-kind="dv"]){--chip:var(--accent)}
