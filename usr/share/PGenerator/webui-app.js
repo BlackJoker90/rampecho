@@ -11733,7 +11733,7 @@ function meterEffectiveGreyscaleWhiteReference(readings){
 function meterAutoCalGreyscaleTargetWhiteReferenceActive(readings){
  if(meterActiveSeriesType!=='greyscale'||!meterUseLgAutoCal26(meterActiveSeriesPoints)) return false;
  const phase=String(meterFullAutoCalPhase||'');
- const fullGreyscalePhase=phase==='first-greyscale'||phase==='touchup-greyscale'||phase==='post-3d-polish';
+ const fullGreyscalePhase=phase==='first-greyscale'||phase==='touchup-greyscale';
  const directAutoCal=!!((typeof meterAutoCalRunning!=='undefined'&&meterAutoCalRunning)||(typeof meterAutoCalPolling!=='undefined'&&meterAutoCalPolling));
  const fullGreyscaleAutoCal=!!((typeof meterFullAutoCalRunning!=='undefined'&&meterFullAutoCalRunning)&&fullGreyscalePhase);
  const autoCalPhase=String((typeof meterAutoCalPhase!=='undefined'?meterAutoCalPhase:'')||'');
@@ -20741,12 +20741,11 @@ function meterFullAutoCalStageOrder(){
  if(!skipPre) stages.push('precal-report');
  stages.push('first-greyscale');
  if(dvSignal){
-  // Dolby Vision has no 3D LUT / committed-polish / touch-up concept --
+  // Dolby Vision has no 3D LUT / touch-up concept --
   // the panel-profile upload (Task 6/7) is the whole "color" stage.
   stages.push('dv-profile');
  }else{
   stages.push('3d-lut');
-  if(meterFullAutoCalPostCommitPolishEnabled()) stages.push('post-3d-polish');
  }
   stages.push('postcal-report','complete');
   return stages;
@@ -20759,7 +20758,6 @@ function meterFullAutoCalStageLabel(){
 		  case '3d-lut': return '3D LUT';
 		  case 'dv-profile': return 'Dolby Vision profile';
 		  case 'touchup-greyscale': return 'Greyscale touch-up';
-		  case 'post-3d-polish': return 'Committed polish';
 	  case 'postcal-report': return 'Post-Cal measurements';
   case 'complete': return 'Complete';
   default: return 'Greyscale';
@@ -20824,7 +20822,6 @@ function meterFullAutoCalStageWeights(){
   'touchup-greyscale':20,
   '3d-lut':15+latticeReads+shadowReads,
   'dv-profile':5,
-  'post-3d-polish':20,
   'postcal-report':reportReads,
   'complete':0
  };

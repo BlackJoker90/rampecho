@@ -5046,12 +5046,11 @@ function meterAutoCalShowPreflightOptions(){
 	  : 'The picture mode reset will follow. HDR uses the calibrated 100% point as its peak reference.';
  if(targetRow) targetRow.style.display='none';
  if(summary) summary.textContent=needsLuminanceSetup?'The picture mode reset and 100% luminance setup will follow.':'The picture mode reset will follow.';
- meterAutoCalSetOverlay(true,{phase:'options',current_name:'Greyscale Auto Cal options',message:'Choose post-cal cleanup before reset.'});
+ meterAutoCalSetOverlay(true,{phase:'options',current_name:'Greyscale Auto Cal options',message:'Choose greyscale Auto Cal options before reset.'});
 }
 
 function meterAutoCalAcceptPreflightOptions(){
 	 if(!meterAutoCalPendingConfig||meterAutoCalPendingConfig.fullWorkflow){toast('Auto Cal setup is not ready',true);return;}
-	 meterAutoCalPendingConfig.postCommitPolishEnabled=false;
 	 // Capture Dark Detail before the ladder is rebuilt below. Applies to SDR,
 	 // HDR10 and DV alike -- the filler sets are per-layout but the choice is not.
 	 {
@@ -6281,13 +6280,11 @@ function meterFullAutoCalPromptDefaults(){
 	  ? ['Optional before report of the current HDR state.',
 	     'Reset clears the LG greyscale DDC state and the 3D LUT baseline.',
 	     'HDR greyscale AutoCal.',
-	     'HDR10 matrix 3D LUT AutoCal, with probe-gated upload to the TV.',
-	     'Optional cleanup, after the 3D LUT.']
+	     'HDR10 matrix 3D LUT AutoCal, with probe-gated upload to the TV.']
 	  : ['Optional before report of the current state.',
 	     'Reset clears the LG greyscale DDC state and the 3D LUT baseline.',
 	     'Greyscale AutoCal, 26-point pass.',
-	     'Colour-only 3D LUT AutoCal, with probe-gated upload to the TV.',
-	     'Optional cleanup, after the 3D LUT.'];
+	     'Colour-only 3D LUT AutoCal, with probe-gated upload to the TV.'];
 	 const lead='Switches rampecho to the '+(transport?transport+' ':'')+'AutoCal video transport, then runs the calibration in one pass:';
  return {
   title:'Full Auto Cal',
@@ -6323,7 +6320,6 @@ function meterFullAutoCalDefaultConfig(){
    patternSignalRange:null,
    wp:null,
    preCalSkipped:false,
-   postCommitPolishEnabled:false,
    shadowFixEnabled:false,
    darkDetailEnabled:false
   };
@@ -6343,15 +6339,10 @@ function meterFullAutoCalDefaultConfig(){
   patternSignalRange:null,
   wp:null,
 	  preCalSkipped:false,
-	  postCommitPolishEnabled:false,
 	  shadowFixEnabled:false,
 	  darkDetailEnabled:false
  };
 	}
-
-function meterFullAutoCalPostCommitPolishEnabled(){
- return false;
-}
 
 	function meterFullAutoCalPostCommitVerifyEnabled(){
 	 return false;
@@ -6361,17 +6352,9 @@ function meterFullAutoCalPostTouchupEnabled(){
  return false;
 }
 
-	function meterFullAutoCalPost3dCleanupEnabled(){
-	 return !meterFullAutoCalPostTouchupEnabled()&&meterFullAutoCalPostCommitPolishEnabled();
-	}
-
 	function meterFullAutoCalMeticulousEnabled(){
 	 return false;
 	}
-
-function meterAutoCalPostCommitPolishChoiceValue(){
- return false;
-}
 
 	function meterAutoCalPostCommitVerifyChoiceValue(){
 	 return false;
@@ -6380,10 +6363,6 @@ function meterAutoCalPostCommitPolishChoiceValue(){
 	function meterFullAutoCalMeticulousChoiceValue(){
 	 return false;
 	}
-
-function meterFullAutoCalPostCommitPolishChoiceValue(){
- return false;
-}
 
 	function meterFullAutoCalPostCommitVerifyChoiceValue(){
 	 return false;
@@ -6900,7 +6879,7 @@ async function meterFullAutoCalCompleteAfterHdrToneMap(status,options,source){
   let workingStatus={...(status||{})};
   // The HDR tone-map upload is owned by the greyscale stage (it measures the
   // 100% peak and sets hdr20_1d_tonemap_pending). The status handed in here is
-  // from the later 3D-LUT/polish stage and does not carry those fields, so pull
+  // from the later 3D-LUT stage and does not carry those fields, so pull
   // them from the saved greyscale status (meterFullAutoCalResults.first) — else
   // the wizard-owned upload is skipped and the inline fallback throws.
   const greyStatus=meterFullAutoCalResults&&meterFullAutoCalResults.first;
@@ -7088,10 +7067,10 @@ function meterFullAutoCalMergeConfigFromGreyscaleStatus(status){
  const headroomY=Number(status.headroom_target_luminance);
  if(Number.isFinite(headroomY)&&headroomY>0) next.headroomY=headroomY;
  if(status.display_type) next.dtype=status.display_type;
- // Track the CCSS override echo from the worker state so later 3D LUT /
- // polish stages (and the in-progress screen) read the same value.
+ // Track the CCSS override echo from the worker state so later 3D LUT
+ // stages (and the in-progress screen) read the same value.
  if(status.ccss_override!=null) next.ccss_override=String(status.ccss_override);
- // Track the live HDMI quant range for later 3D LUT / polish stages.
+ // Track the live HDMI quant range for later 3D LUT stages.
  // Never default to limited ("1") -- that made Full-range Full AutoCal
  // hand a limited patternSignalRange into 3D LUT profiling.
  if(status.pattern_signal_range==='1'||status.pattern_signal_range==='2'){
@@ -7156,15 +7135,6 @@ function meterFullAutoCalStatusMatchesRun(status){
  return true;
 }
 
-function meterFullAutoCalMergeCleanupConfigFromStatus(status){
- if(!(status&&status.full_workflow)) return;
-  const hasPolish=Object.prototype.hasOwnProperty.call(status,'full_autocal_post_commit_polish');
-  if(!hasPolish) return;
-  const next={...(meterFullAutoCalConfig||meterFullAutoCalDefaultConfig())};
-  if(hasPolish) next.postCommitPolishEnabled=status.full_autocal_post_commit_polish!==false;
-  meterFullAutoCalConfig=next;
-}
-
 function meterFullAutoCalEnsureStatusPhase(status,phase){
  if(meterFullAutoCalRunning&&meterFullAutoCalPhase===phase) return true;
  if(status&&status.full_workflow&&!meterFullAutoCalCanDriveStatus(status)) return false;
@@ -7189,7 +7159,6 @@ function meterFullAutoCalEnsureStatusPhase(status,phase){
  meterFullAutoCalConfig=meterFullAutoCalConfig||meterFullAutoCalDefaultConfig();
  meterFullAutoCalResults=meterFullAutoCalResults||{first:null,lut3d:null,touchup:null};
  meterFullAutoCalLoadReportData();
- meterFullAutoCalMergeCleanupConfigFromStatus(status);
  meterFullAutoCalMergeConfigFromGreyscaleStatus(status);
  meterFullAutoCalSaveState();
  return true;
@@ -7385,17 +7354,13 @@ function meterFullAutoCalResolveConfirm(accepted){
  const resolver=meterFullAutoCalConfirmResolver;
  const opts=meterFullAutoCalConfirmOptions||{};
  let result=accepted;
- // Always build a structured result when the dialog carried choices. Profiling
- // used to be nested under showPostCalTouchupChoice only — easy to drop — and
- // a bare `true` then fell through start3d to method=matrix via
- // meterFullAutoCalMethodValue().
+ // Always build a structured result when the dialog carried choices so
+ // profiling, shadow-fix, and dark-detail selections are never dropped into a
+ // bare `true` that falls through start3d to method=matrix.
  if(accepted){
-  const needObj=!!(opts.showPostCalTouchupChoice||opts.showProfilingChoice||opts.showShadowFixChoice||opts.showDarkDetailChoice);
+  const needObj=!!(opts.showProfilingChoice||opts.showShadowFixChoice||opts.showDarkDetailChoice);
   if(needObj){
    result={accepted:true};
-   if(opts.showPostCalTouchupChoice){
-    result.postCommitPolishEnabled=meterFullAutoCalPostCommitPolishChoiceValue();
-   }
    if(opts.showShadowFixChoice) result.shadowFixEnabled=meterFullAutoCalShadowFixChoiceValue();
    if(opts.showDarkDetailChoice) result.darkDetailEnabled=meterFullAutoCalDarkDetailChoiceValue();
    if(opts.showProfilingChoice){
@@ -7416,7 +7381,7 @@ function meterFullAutoCalResolveConfirm(accepted){
  const overlay=document.getElementById('meterAutoCalOverlay');
  if(overlay) overlay.setAttribute('aria-hidden','true');
  document.body.classList.remove('meter-autocal-active');
- ['meterFullAutoCalConfirmBox','meterFullAutoCalTouchupChoiceRow','meterFullAutoCalShadowFixRow','meterFullAutoCalProfilingRow','meterFullAutoCalCancelBtn','meterFullAutoCalSkipBtn','meterFullAutoCalContinueBtn'].forEach(id=>{
+ ['meterFullAutoCalConfirmBox','meterFullAutoCalShadowFixRow','meterFullAutoCalProfilingRow','meterFullAutoCalCancelBtn','meterFullAutoCalSkipBtn','meterFullAutoCalContinueBtn'].forEach(id=>{
   const el=document.getElementById(id);
   if(el) el.style.display='none';
  });
@@ -7433,7 +7398,7 @@ function meterFullAutoCalConfirmDialog(options){
 	 // A caller that supplies its own message is describing a DIFFERENT step --
 	 // the pre-cal capture, a reset-failure prompt -- so it must not inherit the
 	 // full-workflow lead and stage list from the defaults. Without this the
-	 // pre-cal step rendered the whole five-stage workflow and dropped its own
+	 // pre-cal step rendered the whole four-stage workflow and dropped its own
 	 // text, because the spread above kept the default lead and lead wins over
 	 // message in the renderer.
 	 if(Object.prototype.hasOwnProperty.call(provided,'message')){
@@ -7449,7 +7414,6 @@ function meterFullAutoCalConfirmDialog(options){
  const fullConfirmBox=document.getElementById('meterFullAutoCalConfirmBox');
 	 const title=document.getElementById('meterFullAutoCalConfirmTitle');
 	 const message=document.getElementById('meterFullAutoCalConfirmMessage');
-	 const touchupChoiceRow=document.getElementById('meterFullAutoCalTouchupChoiceRow');
  const progressBox=document.getElementById('meterAutoCalProgressBox');
  const stopBtn=document.getElementById('meterAutoCalStopOverlayBtn');
  const cancelBtn=document.getElementById('meterFullAutoCalCancelBtn');
@@ -7481,9 +7445,6 @@ function meterFullAutoCalConfirmDialog(options){
 	   });
 	   message.appendChild(list);
 	  }
-	 }
-	 if(touchupChoiceRow){
-	  touchupChoiceRow.style.display=opts.showPostCalTouchupChoice?'':'none';
 	 }
 	 const profilingRow=document.getElementById('meterFullAutoCalProfilingRow');
 	 if(profilingRow){
@@ -7532,7 +7493,7 @@ function meterFullAutoCalConfirmDialog(options){
 	 {
 	  const optionsBlock=document.getElementById('meterFullAutoCalOptionsBlock');
 	  if(optionsBlock){
-	   const anyOption=[touchupChoiceRow,profilingRow,shadowFixRow,darkDetailRow]
+	   const anyOption=[profilingRow,shadowFixRow,darkDetailRow]
 	    .some(row=>row&&row.style.display!=='none');
 	   optionsBlock.style.display=anyOption?'':'none';
 	  }
@@ -7993,11 +7954,8 @@ async function meterStartFullAutoCal(){
  // the run is confirmed below; the greyscale wizard takes them from the config.
  const setup=await meterFullAutoCalAskSetup(dvSignal);
  if(!setup) return;
-	 const accepted=await meterFullAutoCalConfirmDialog({showPostCalTouchupChoice:true,showShadowFixChoice:hdrMatrixOnly,shadowFixDefault:false,showDarkDetailChoice:true,darkDetailDefault:false,showProfilingChoice:!hdrMatrixOnly&&!dvSignal});
+	 const accepted=await meterFullAutoCalConfirmDialog({showShadowFixChoice:hdrMatrixOnly,shadowFixDefault:false,showDarkDetailChoice:true,darkDetailDefault:false,showProfilingChoice:!hdrMatrixOnly&&!dvSignal});
 	 if(!accepted) return;
-		 const postCommitPolishEnabled=(accepted&&typeof accepted==='object'&&Object.prototype.hasOwnProperty.call(accepted,'postCommitPolishEnabled'))
-		  ? accepted.postCommitPolishEnabled===true
-		  : false;
 		 const shadowFixEnabled=(accepted&&typeof accepted==='object'&&Object.prototype.hasOwnProperty.call(accepted,'shadowFixEnabled'))
 		  ? accepted.shadowFixEnabled===true
 		  : false;
@@ -8076,7 +8034,6 @@ async function meterStartFullAutoCal(){
 		  ccss_override:setup.displayType.ccss_override,
 		  useCase:setup.useCase,
 		  preCalSkipped:skipPreCal,
-		  postCommitPolishEnabled:postCommitPolishEnabled,
 		  shadowFixEnabled:shadowFixEnabled,
 		  darkDetailEnabled:darkDetailEnabled,
 		  method:profilingMethod,
@@ -8088,7 +8045,7 @@ async function meterStartFullAutoCal(){
  // meterSeriesSteps is built when the operator SELECTS the series, which
  // happens before this dialog -- so it was created while
  // meterFullAutoCalDarkDetailEnabled() still read false and every start site
- // (main, touch-up, polish) then reused that stale array via
+ // (main, touch-up) then reused that stale array via
  // meterAutoCalBuildBackendSteps. Ticking Dark Detail therefore changed
  // nothing: the run still posted the stock 28-step ladder. Rebuilding here
  // also refreshes the thumbs, so the patch count the operator sees before
@@ -8145,8 +8102,7 @@ async function meterFullAutoCalStart3d(firstStatus){
  if(!meterFullAutoCalRunId) meterFullAutoCalRunId=meterFullAutoCalNewRunId();
  meterFullAutoCalMarkCompletionHandled(firstStatus);
  meterFullAutoCalMergeConfigFromGreyscaleStatus(firstStatus);
-  const postCommitPolishEnabled=meterFullAutoCalPostCommitPolishEnabled();
-  meterFullAutoCalPhase='3d-lut';
+ meterFullAutoCalPhase='3d-lut';
  meterFullAutoCalSaveState();
  meterAutoCalRunning=false;
  meterAutoCalPhase='';
@@ -8177,8 +8133,7 @@ async function meterFullAutoCalStart3d(firstStatus){
   skipConfirm:true,
   method:startMethod,
   latticeSeriesId:startSeriesId!=null?startSeriesId:undefined,
-  upload:meterFullAutoCalConfig?!!meterFullAutoCalConfig.upload:meterFullAutoCalUploadValue(),
-   postCommitPolishEnabled:postCommitPolishEnabled
+  upload:meterFullAutoCalConfig?!!meterFullAutoCalConfig.upload:meterFullAutoCalUploadValue()
   };
  // Snapshot the wizard state: a failed start attempt calls fail() ->
  // meterFullAutoCalResetState, which clears it before we can retry.
@@ -8344,7 +8299,7 @@ async function meterFullAutoCalAdvancePastGreyscale(status){
 }
 
 // Dolby Vision counterpart of meterFullAutoCalStart3d: greyscale AutoCal just
-// completed, and DV has no 3D LUT / committed-polish / touch-up stage, so the
+// completed, and DV has no 3D LUT / touch-up stage, so the
 // next (and last) color stage is the panel-profile measurement (Task 7's
 // meter_lg_dv_profile.pl) followed by the upload (Task 6's
 // /api/lg/dv-profile/upload). dv_map_mode is already Relative here (set in
@@ -8589,162 +8544,6 @@ function meterFullAutoCalTouchupTargetY(){
  return meterAutoCalTargetYValue();
 }
 
-	async function meterFullAutoCalStartPost3dPolish(lutStatus){
-	 if(!meterFullAutoCalRunning) return false;
-	 meterFullAutoCalMergeCleanupConfigFromStatus(lutStatus);
-	 const post3dPostCommitPolishEnabled=meterFullAutoCalPostCommitPolishEnabled();
-	 const post3dPostCommitVerifyEnabled=false;
-	 if(!post3dPostCommitPolishEnabled){
-	  return false;
-	 }
- meterFullAutoCalResults.lut3d=lutStatus||null;
- const lutRunId=lutStatus&&(lutStatus.full_autocal_run_id||lutStatus.run_id);
- if(lutRunId) meterFullAutoCalRunId=lutRunId;
- if(!meterFullAutoCalRunId) meterFullAutoCalRunId=meterFullAutoCalNewRunId();
- meterFullAutoCalMarkCompletionHandled(lutStatus);
- meterFullAutoCalPhase='post-3d-polish';
- meterFullAutoCalSaveState();
- meterLg3dAutoCalRunning=false;
- meterAutoCalRunning=true;
- meterAutoCalPhase='running';
- meterActionPending=true;
- meterAutoCalSetOverlay(true,{phase:'running',current_name:'Full Auto Cal: committed polish',message:'3D LUT complete. Reading committed greyscale state.',total_steps:26,current_step:0});
- meterUpdateReadButtons();
- try{
-  if(!(await meterEnsureDetected())) throw new Error('No meter detected');
-  if(!(await meterEnsureLgAutoCalTransport('Full Auto Cal committed polish'))) throw new Error('LG Auto Cal transport is not ready');
-  if(!meterEnsureLgAutoCalExtendedVideoTransport()) throw new Error('LG Auto Cal transport is not ready');
-  if(!meterEnsureAppliedGeneratorSettings()) throw new Error('Apply & Restart first so measurements match the live signal mode');
-  meterActiveSeriesType='greyscale';
-  meterActiveSeriesPoints=26;
-  meterActiveSeriesKey='greyscale-26';
-  meterShowGreyscaleAutoCalContext();
-  meterResetSeriesButtons();
-  const autoCalSeriesBtn=document.querySelector('#meterSeriesBtnRow button[data-series="greyscale-26"]');
-  if(autoCalSeriesBtn){autoCalSeriesBtn.classList.remove('btn-secondary');autoCalSeriesBtn.classList.add('btn-primary');}
-  meterSetActiveSeriesChartContext();
-  meterSeriesSteps=meterBuildStepsJS('greyscale',26);
-  const adjustable=meterSeriesSteps.filter(step=>meterGreyTvTargetAdjustable(meterGreyTvTarget(step)));
-  if(!adjustable.length) throw new Error('No LG-adjustable greyscale points are available');
-  const whiteStep=meterAutoCalWhiteStep();
-  if(!whiteStep) throw new Error('100% white is required before LG Auto Cal can start');
-  const target=meterFullAutoCalTouchupTargetDelta();
-  const targetY=meterFullAutoCalTouchupTargetY();
-  const deltaEFormula='deitp';
-  const setupY=Number(meterFullAutoCalConfig&&meterFullAutoCalConfig.setupY);
-  const headroomY=Number(meterFullAutoCalConfig&&meterFullAutoCalConfig.headroomY);
-  const dtype=(meterFullAutoCalConfig&&meterFullAutoCalConfig.dtype)||getEffectiveDisplayType();
-  const ccssOverride=(typeof getCcssOverride==='function')?getCcssOverride():'';
-  const patternSignalRange=(meterFullAutoCalConfig&&meterFullAutoCalConfig.patternSignalRange)||(meterLgAutoCalUsesExtendedSdr()?String(getVal('rgb_quant_range')||'1'):meterMeasurementPatchSignalRange());
-  const wp=(meterFullAutoCalConfig&&meterFullAutoCalConfig.wp)||meterTargetWhitePoint();
-  const autocalSteps=meterAutoCalBuildBackendSteps(whiteStep,meterSeriesSteps);
-  meterAutoCalPendingConfig={dtype,ccss_override:ccssOverride,patternSignalRange,wp,adjustable,whiteStep,fullWorkflowPost3dPolish:true};
-  meterReplaceReadings([]);
-  meterWhiteReading=null;
-  meterCurrentPatchStep=null;
-  meterSelectedThumbIre=null;
-  document.getElementById('meterExportRow').style.display='';
-  meterSetWorkflowProgress({status:'running',current_step:0,total_steps:1,current_name:'Starting committed polish'},{workflow:'full',label:'Starting committed polish'});
-  const sortedSteps=meterGreyscaleSeriesSteps(meterSeriesSteps);
-  meterBuildPatchThumbs(sortedSteps,new Set(),null);
-  drawAllChartsPreset(sortedSteps);
-  await meterStopContinuous();
-  const post3dBody=JSON.stringify(meterAutoCalMeasurementSignalContext({
-    type:'greyscale',
-    points:26,
-    display_type:dtype,
-    // Pass the active CCSS override through to the committed-polish worker
-    // so a custom profile survives the post-3D pass unchanged.
-    ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():undefined,
-    delay_ms:meterDelayMs(),
-    patch_size:getMeterPatchSize(),
-    signal_range:getVal('rgb_quant_range'),
-    pattern_signal_range:patternSignalRange||undefined,
-    lg_greyscale_21:false,
-    lg_autocal_26:true,
-    // Dark Detail extends the greyscale ladder, so it belongs in THIS body
-    // (/api/meter/lg-autocal -> meter_lg_autocal.pl), not the 3D LUT start.
-    // Every site that posts greyscale steps must send it: the client builds
-    // the steps and the worker maps each onto a DDC slot, so filler steps
-    // posted to a worker whose ladder lacks them are silently dropped.
-    // Omitted when off, so the config stays byte-identical to before.
-    dark_detail:meterFullAutoCalDarkDetailEnabled()?1:undefined,
-    lg_autocal_26_full_ddc_spine:meterAutoCalUseFullDdcSpine(),
-    lg_autocal_26_anchor_predrive:false,
-    lg_extended_sdr_16_255:meterLgAutoCalUsesExtendedSdr(),
-    ...meterPatternInsertionPayload(),
-    target_delta_e:target,
-    delta_e_formula:deltaEFormula,
-    target_luminance:targetY,
-    setup_luminance_reference:(Number.isFinite(setupY)&&setupY>0)?setupY:undefined,
-    // Only true SDR runs get the 109%-headroom reference; HDR10 and DV both
-    // use the panel's native peak (headroom ratio pinned to 1), so this must
-    // read the live signal mode rather than the hdr10-or-sdr collapsing
-    // helper, which would otherwise send a headroom target for DV too.
-    headroom_target_luminance:(String(getVal('signal_mode')||'').toLowerCase()==='sdr'&&Number.isFinite(headroomY)&&headroomY>0)?headroomY:undefined,
-    target_gamma:meterLgAutoCalGreyscaleTargetGammaValue(),
-    target_white:{x:wp.x,y:wp.y},
-    picture_mode:meterLgPictureModeValue(),
-    lg_generation:meterAutoCalPreflightLgGeneration||undefined,
-    ...meterLgAutoCalBodyLumaBiasPayload(dtype),
-    force_ddc_white_balance:true,
-    lg_autocal_sdr_1d_dpg_upload_enabled:true,
-    restore_factory_levels:false,
-    reset_ddc_baseline:false,
-    refresh_rate:getMeterRefreshRate()||undefined,
-    require_device_ready:false,
-    post_commit_body_polish:post3dPostCommitPolishEnabled?true:false,
-    post_commit_polish:post3dPostCommitPolishEnabled,
-	    post_commit_verify:post3dPostCommitVerifyEnabled,
-    post_commit_top_window:post3dPostCommitPolishEnabled?undefined:false,
-    post_commit_body_verify:post3dPostCommitVerifyEnabled,
-    post_commit_final_all_level_verify:post3dPostCommitVerifyEnabled,
-    post_commit_final_top_window:post3dPostCommitVerifyEnabled,
-    post_commit_polish_iterations:post3dPostCommitPolishEnabled?3:undefined,
-    post_commit_low_shadow_iterations:post3dPostCommitPolishEnabled?2:undefined,
-    post_commit_true_low_shadow:post3dPostCommitPolishEnabled?true:undefined,
-    post_commit_low_shadow_committed_iterations:post3dPostCommitPolishEnabled?3:undefined,
-    post_commit_settle_ms:post3dPostCommitPolishEnabled?12000:undefined,
-    post_commit_white_resettle_ms:post3dPostCommitPolishEnabled?8000:undefined,
-    post_commit_low_shadow_settle_ms:post3dPostCommitPolishEnabled?2500:undefined,
-    post_commit_low_shadow_read_settle_ms:post3dPostCommitPolishEnabled?1200:undefined,
-    full_autocal_post_3d_polish:true,
-    full_workflow:true,
-    full_autocal_run_id:meterFullAutoCalRunId||undefined,
-    full_autocal_phase:'post-3d-polish',
-     full_autocal_post_commit_polish:post3dPostCommitPolishEnabled,
-     low_light:meterLowLightReadState(),
-    steps:autocalSteps
-   }));
-  let r=null;
-  for(let attempt=0;attempt<5;attempt++){
-   r=await fetchJSON('/api/meter/lg-autocal',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:post3dBody,
-    _timeoutMs:METER_AUTOCAL_WORKER_START_TIMEOUT_MS
-   });
-   if(r&&r.status==='started') break;
-   if(!meterFullAutoCalTransitionBusy(r)) break;
-   meterSetWorkflowProgress({status:'running',current_step:0,total_steps:1,current_name:'Waiting for 3D LUT AutoCal cleanup'},{workflow:'full',label:'Waiting for 3D LUT AutoCal cleanup'});
-   await new Promise(resolve=>setTimeout(resolve,900+(attempt*400)));
-  }
-  r=await meterFullAutoCalAdoptGreyscaleStart(r,meterFullAutoCalRunId,'post-3d-polish');
-  if(!r||r.status!=='started') throw new Error((r&&r.message)||'Unable to start committed polish');
-  meterActionPending=false;
-	  meterAutoCalSetOverlay(false,{phase:'running',current_name:'Committed polish started',message:'Showing live charts'});
-  if(meterAutoCalPolling) clearInterval(meterAutoCalPolling);
-  meterAutoCalPolling=setInterval(meterPollAutoCal,1500);
-  await meterPollAutoCal();
-  return true;
- }catch(e){
-  meterFullAutoCalAbort((e&&e.message)||'Full Auto Cal committed polish failed',true);
-  return false;
- }finally{
-  meterUpdateReadButtons();
- }
-}
-
 async function meterFullAutoCalStartTouchup(lutStatus){
  if(!meterFullAutoCalRunning) return false;
  meterFullAutoCalResults.lut3d=lutStatus||null;
@@ -8752,9 +8551,7 @@ async function meterFullAutoCalStartTouchup(lutStatus){
  if(lutRunId) meterFullAutoCalRunId=lutRunId;
  if(!meterFullAutoCalRunId) meterFullAutoCalRunId=meterFullAutoCalNewRunId();
  meterFullAutoCalMarkCompletionHandled(lutStatus);
- meterFullAutoCalMergeCleanupConfigFromStatus(lutStatus);
  if(!meterFullAutoCalPostTouchupEnabled()){
-  if(await meterFullAutoCalStartPost3dPolish(lutStatus)) return true;
   meterLg3dAutoCalRunning=false;
   meterActionPending=false;
   const completeStatus={
@@ -8802,7 +8599,6 @@ async function meterFullAutoCalStartTouchup(lutStatus){
 	  const deltaEFormula='deitp';
 	  const setupY=Number(meterFullAutoCalConfig&&meterFullAutoCalConfig.setupY);
 	  const headroomY=Number(meterFullAutoCalConfig&&meterFullAutoCalConfig.headroomY);
-	  const touchupPostCommitPolishEnabled=meterFullAutoCalPostCommitPolishEnabled();
 	  const touchupPostCommitVerifyEnabled=meterFullAutoCalPostCommitVerifyEnabled();
 	  const dtype=(meterFullAutoCalConfig&&meterFullAutoCalConfig.dtype)||getEffectiveDisplayType();
   const ccssOverride=(typeof getCcssOverride==='function')?getCcssOverride():'';
@@ -8824,8 +8620,7 @@ async function meterFullAutoCalStartTouchup(lutStatus){
     type:'greyscale',
     points:26,
     display_type:dtype,
-    // Full AutoCal touchup pass: same CCSS override contract as the
-    // committed-polish pass — the wizard's tech+CCSS choices carry over.
+    // Full AutoCal touchup pass: carry the wizard's tech+CCSS choices over.
     ccss_override:(typeof getCcssOverride==='function')?getCcssOverride():undefined,
     delay_ms:meterDelayMs(),
     patch_size:getMeterPatchSize(),
@@ -8867,26 +8662,14 @@ async function meterFullAutoCalStartTouchup(lutStatus){
     headroom_max_iterations:8,
     max_polish_iterations:4,
     precision_polish_iterations:6,
-	    post_commit_body_polish:touchupPostCommitPolishEnabled?true:false,
-	    post_commit_polish:touchupPostCommitPolishEnabled,
 	    post_commit_verify:touchupPostCommitVerifyEnabled,
-	    post_commit_top_window:touchupPostCommitPolishEnabled?undefined:false,
 	    post_commit_body_verify:touchupPostCommitVerifyEnabled,
 	    post_commit_final_all_level_verify:touchupPostCommitVerifyEnabled,
 	    post_commit_final_top_window:touchupPostCommitVerifyEnabled,
-	    post_commit_polish_iterations:touchupPostCommitPolishEnabled?3:undefined,
-	    post_commit_low_shadow_iterations:touchupPostCommitPolishEnabled?2:undefined,
-	    post_commit_true_low_shadow:touchupPostCommitPolishEnabled?true:undefined,
-	    post_commit_low_shadow_committed_iterations:touchupPostCommitPolishEnabled?3:undefined,
-	    post_commit_settle_ms:touchupPostCommitPolishEnabled?12000:undefined,
-	    post_commit_white_resettle_ms:touchupPostCommitPolishEnabled?8000:undefined,
-	    post_commit_low_shadow_settle_ms:touchupPostCommitPolishEnabled?2500:undefined,
-	    post_commit_low_shadow_read_settle_ms:touchupPostCommitPolishEnabled?1200:undefined,
     full_autocal_touchup:true,
     full_workflow:true,
     full_autocal_run_id:meterFullAutoCalRunId||undefined,
     full_autocal_phase:'touchup-greyscale',
-    full_autocal_post_commit_polish:touchupPostCommitPolishEnabled,
     low_light:meterLowLightReadState(),
     steps:autocalSteps
    }));
@@ -8946,12 +8729,11 @@ function meterFullAutoCalRestoreCompletedGreyscaleChart(status){
 
 function meterFullAutoCalComplete(touchupStatus,options){
  const skipTouchup=!!(options&&options.skipTouchup);
- const post3dPolish=String(touchupStatus&&touchupStatus.full_autocal_phase||'')==='post-3d-polish';
  const dvProfileComplete=String((meterFullAutoCalConfig&&meterFullAutoCalConfig.signalMode)||'').toLowerCase()==='dv';
  if(dvProfileComplete){
   try{ meterDvAutoCalSetMapMode('1').catch(function(){}); }catch(e){}
  }
- if(!skipTouchup||post3dPolish) meterFullAutoCalResults.touchup=touchupStatus||null;
+ if(!skipTouchup) meterFullAutoCalResults.touchup=touchupStatus||null;
  meterFullAutoCalLoadReportData();
  const offerPostReport=true;
  const completedAt=Number(touchupStatus&&touchupStatus.completed_at)||Date.now();
@@ -8979,10 +8761,10 @@ function meterFullAutoCalComplete(touchupStatus,options){
 	  touchup_skipped:skipTouchup,
 	  phase:'complete',
 	  current_name:'Full Auto Cal complete',
-		  message:(dvProfileComplete?'Greyscale and Dolby Vision profile upload complete.':(post3dPolish?'Greyscale, 3D LUT, and committed polish complete.':(skipTouchup?'Greyscale and 3D LUT complete.':'Greyscale, 3D LUT, and greyscale touch-up complete.'))),
+		  message:(dvProfileComplete?'Greyscale and Dolby Vision profile upload complete.':(skipTouchup?'Greyscale and 3D LUT complete.':'Greyscale, 3D LUT, and greyscale touch-up complete.')),
   first_greyscale:meterFullAutoCalResults.first,
   lut3d:meterFullAutoCalResults.lut3d,
-	  touchup:(skipTouchup&&!post3dPolish)?null:(touchupStatus||null)
+	  touchup:skipTouchup?null:(touchupStatus||null)
  };
  meterFullAutoCalReportData=meterFullAutoCalReportData||meterFullAutoCalDefaultReportData();
  meterFullAutoCalReportData.run_id=runId;
@@ -9028,7 +8810,7 @@ async function meterPollAutoCal(options){
 	 const recover=!!(options&&options.recover);
 	 const timeoutMs=Number((options&&options.timeoutMs)||0)|| (initial?15000:8000);
 	 const setupOverlayActiveBeforeFetch=meterAutoCalSetupOverlayActive();
-		 const fullGreyscalePhase=!!(meterFullAutoCalRunning&&(meterFullAutoCalPhase==='first-greyscale'||meterFullAutoCalPhase==='touchup-greyscale'||meterFullAutoCalPhase==='post-3d-polish'));
+		 const fullGreyscalePhase=!!(meterFullAutoCalRunning&&(meterFullAutoCalPhase==='first-greyscale'||meterFullAutoCalPhase==='touchup-greyscale'));
 	 const fullGreyscaleBackendActive=!!(fullGreyscalePhase&&(meterAutoCalPolling||meterAutoCalPhase==='running'));
 	 if(setupOverlayActiveBeforeFetch&&!fullGreyscaleBackendActive) return;
 	 meterAutoCalPollInFlight=true;
@@ -9098,14 +8880,6 @@ async function meterPollAutoCal(options){
 	   await meterFullAutoCalAdvancePastGreyscale(r);
 	   return;
 	  }
-	  if(r.status==='complete'&&meterFullAutoCalEnsureStatusPhase(r,'post-3d-polish')){
-	   if(meterAutoCalPolling){clearInterval(meterAutoCalPolling);meterAutoCalPolling=null;}
-	   meterActionPending=false;
-	   meterAutoCalRunning=false;
-	   meterAutoCalPendingConfig=null;
-	   await meterFullAutoCalCompleteAfterHdrToneMap(r,undefined,'post-3d-polish');
-	   return;
-	  }
 	  if(r.status==='complete'&&meterFullAutoCalEnsureStatusPhase(r,'touchup-greyscale')){
 	   if(meterAutoCalPolling){clearInterval(meterAutoCalPolling);meterAutoCalPolling=null;}
 	   meterActionPending=false;
@@ -9115,7 +8889,7 @@ async function meterPollAutoCal(options){
 	   return;
 	  }
 	  const backendGreyscaleActive=!!(r.status==='running'||meterAutoCalPolling||meterAutoCalPhase==='running');
-		  const fullGreyscaleActive=!!(meterFullAutoCalRunning&&(meterFullAutoCalPhase==='first-greyscale'||meterFullAutoCalPhase==='touchup-greyscale'||meterFullAutoCalPhase==='post-3d-polish')&&backendGreyscaleActive);
+		  const fullGreyscaleActive=!!(meterFullAutoCalRunning&&(meterFullAutoCalPhase==='first-greyscale'||meterFullAutoCalPhase==='touchup-greyscale')&&backendGreyscaleActive);
 	  const localAutoCalActive=!!(backendGreyscaleActive||fullGreyscaleActive);
 	  if(initial&&r.status!=='running'&&!localAutoCalActive){
 	   meterAutoCalRunning=false;
@@ -9151,12 +8925,6 @@ async function meterPollAutoCal(options){
 			     await meterFullAutoCalCompleteAfterHdrToneMap(r,undefined,'touchup-greyscale');
 		     return;
 		    }
-			    if(meterFullAutoCalEnsureStatusPhase(r,'post-3d-polish')){
-			     meterAutoCalRunning=false;
-			     meterAutoCalPendingConfig=null;
-			     await meterFullAutoCalCompleteAfterHdrToneMap(r,undefined,'post-3d-polish');
-			     return;
-			    }
 			   // Success popup only when this browser was actively
 				   // tracking the run. A cancelled cal (or a cancel race
 				   // that left status=complete) must not open "Auto Cal
@@ -9217,7 +8985,7 @@ let completeStatus=r;
 	  }
  }catch(e){
   const backendGreyscaleActive=!!(meterAutoCalPolling||meterAutoCalPhase==='running');
-	  const fullGreyscaleActive=!!(meterFullAutoCalRunning&&(meterFullAutoCalPhase==='first-greyscale'||meterFullAutoCalPhase==='touchup-greyscale'||meterFullAutoCalPhase==='post-3d-polish')&&backendGreyscaleActive);
+	  const fullGreyscaleActive=!!(meterFullAutoCalRunning&&(meterFullAutoCalPhase==='first-greyscale'||meterFullAutoCalPhase==='touchup-greyscale')&&backendGreyscaleActive);
   const active=!!(backendGreyscaleActive||fullGreyscaleActive);
   if(active){
    meterAutoCalPollErrors++;
@@ -9385,7 +9153,6 @@ async function meterStartAutoCal(options){
 	  adjustable,
 	  whiteStep,
 	  fullWorkflow:fullWorkflow,
-	  postCommitPolishEnabled:fullWorkflow?meterFullAutoCalPostCommitPolishEnabled():true,
 	  // Snapshot the meter port that was active when the operator kicked off
 	  // the autocal. If the SELECT drifted (e.g. saved port changed, a meter
 	  // reconnected, the user toggled to Auto) while the run was in flight,
@@ -9953,11 +9720,7 @@ async function meterAutoCalConfirmAndStart(){
 	 const setupY=hdrWorkflow?undefined:meterAutoCalSetupYValue();
 	 const targetY=hdrWorkflow?undefined:meterAutoCalTargetYValue();
 	 const headroomY=hdrWorkflow?undefined:meterAutoCalHeadroomTargetYValue(setupY);
-		 const firstFullGreyscalePass=!!(fullWorkflow&&meterFullAutoCalRunning&&meterFullAutoCalPhase==='first-greyscale');
-		 const capturedGreyscaleOptions=!!(meterAutoCalPendingConfig&&meterAutoCalPendingConfig.greyscaleOptionsCaptured);
-		 const postCommitPolishEnabled=firstFullGreyscalePass?false:(capturedGreyscaleOptions?meterAutoCalPendingConfig.postCommitPolishEnabled!==false:meterAutoCalPostCommitPolishChoiceValue());
 		 const postCommitVerifyEnabled=false;
-		 meterAutoCalPendingConfig.postCommitPolishEnabled=postCommitPolishEnabled;
 	 if(!hdrWorkflow&&Number.isFinite(targetY)&&targetY>0) meterStoreLgTargetWhiteReference(targetY,meterAutoCalPendingConfig&&meterAutoCalPendingConfig.fullWorkflow?'full-autocal':'greyscale-autocal',meterFullAutoCalRunId||null);
  const dtype=meterAutoCalPendingConfig.dtype;
  const patternSignalRange=meterAutoCalPendingConfig.patternSignalRange;
@@ -10053,22 +9816,10 @@ async function meterAutoCalConfirmAndStart(){
 		    full_workflow:(meterAutoCalPendingConfig&&meterAutoCalPendingConfig.fullWorkflow)?true:undefined,
 		    full_autocal_run_id:(meterAutoCalPendingConfig&&meterAutoCalPendingConfig.fullWorkflow)?meterFullAutoCalRunId||undefined:undefined,
 		    full_autocal_phase:(meterAutoCalPendingConfig&&meterAutoCalPendingConfig.fullWorkflow)?'first-greyscale':undefined,
-		    full_autocal_post_commit_polish:(meterAutoCalPendingConfig&&meterAutoCalPendingConfig.fullWorkflow)?meterFullAutoCalPostCommitPolishEnabled():undefined,
-		    post_commit_polish:postCommitPolishEnabled,
 		    post_commit_verify:postCommitVerifyEnabled,
-		    post_commit_body_polish:postCommitPolishEnabled?undefined:false,
-		    post_commit_top_window:postCommitPolishEnabled?undefined:false,
 		    post_commit_body_verify:postCommitVerifyEnabled,
 		    post_commit_final_all_level_verify:postCommitVerifyEnabled,
 		    post_commit_final_top_window:postCommitVerifyEnabled,
-		    post_commit_polish_iterations:undefined,
-		    post_commit_low_shadow_iterations:undefined,
-		    post_commit_true_low_shadow:postCommitPolishEnabled?undefined:false,
-		    post_commit_low_shadow_committed_iterations:undefined,
-		    post_commit_settle_ms:undefined,
-		    post_commit_white_resettle_ms:undefined,
-		    post_commit_low_shadow_settle_ms:undefined,
-		    post_commit_low_shadow_read_settle_ms:undefined,
 	    refresh_rate:getMeterRefreshRate()||undefined,
     require_device_ready:false,
     max_iterations:36,
@@ -11374,7 +11125,6 @@ async function meterStartLg3dAutoCal(options){
  const preflightDdc=meterFullAutoCalConfig&&meterFullAutoCalConfig.preflightReset&&meterFullAutoCalConfig.preflightReset.ddc;
  const preflightPictureMode=preflightLut3d&&preflightLut3d.picture_mode?String(preflightLut3d.picture_mode):'';
  const skipPreprofileUnityReset=!!(fullWorkflow&&preflightLut3d&&preflightLut3d.upload_verified===true&&(!preflightPictureMode||preflightPictureMode===pictureMode));
- const fullPostCommitPolish=(options&&Object.prototype.hasOwnProperty.call(options,'postCommitPolishEnabled'))?options.postCommitPolishEnabled!==false:meterFullAutoCalPostCommitPolishEnabled();
  // HDR 3D: force ST.2084 (PQ) for the cube solve. Greyscale HDR AutoCal
  // still uses 2.2 via meterLgAutoCalGreyscaleTargetGammaValue() — that is
  // intentional (1D DPG vs 3D target space).
@@ -11459,7 +11209,6 @@ refresh_rate:getMeterRefreshRate()||undefined,
   full_workflow:fullWorkflow?true:undefined,
   full_autocal_run_id:fullWorkflow?meterFullAutoCalRunId||undefined:undefined,
   full_autocal_phase:fullWorkflow?'3d-lut':undefined,
-   full_autocal_post_commit_polish:fullWorkflow?fullPostCommitPolish:undefined,
    // Explicit 1/0 from the wizard's "Tone Mapping Shadow Fix" checkbox.
   // Presence of this key in the payload makes the server-side conf merge
   // (webui_meter_lg_3d_autocal_start) skip its PGenerator.conf fallback,
