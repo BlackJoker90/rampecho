@@ -20479,21 +20479,39 @@ function ccssPreviewRender(payload){
 
  const ctx=setupCanvasHiDPI(canvas);
  if(!ctx) return;
+ // The matrix view of a CCMX leaves 'middle' on this canvas; the chart places its text on the alphabetic line.
+ ctx.textBaseline='alphabetic';
  const ySteps=5;
  const yStep=maxValue/ySteps;
  const yPrecision=yStep>0
   ? Math.max(0,Math.min(6,1-Math.floor(Math.log10(yStep))))
   : 3;
+ const yLabel=(step,total)=>{
+  const value=maxValue*(step/total);
+  if(value===0) return '0';
+  // Only zeros behind a decimal point are padding: "20" stays "20".
+  const text=value.toFixed(yPrecision);
+  return text.indexOf('.')<0?text:text.replace(/0+$/,'').replace(/\.$/,'');
+ };
+ // A tick label is as long as the values are small ("0.00353"): the left margin holds the widest one
+ // behind the axis title (baseline at yTitleX, 3 px below it, 6 px apart; drawChartGrid ends a label
+ // 4 px before the plot), so no label is cut at the edge or drawn over the title.
+ const yTitleX=15;
+ ctx.font=pgChartFont(11);
+ let yLabelWidth=0;
+ for(let i=0;i<=ySteps;i++) yLabelWidth=Math.max(yLabelWidth,ctx.measureText(yLabel(i,ySteps)).width);
+ const pad={t:20,r:18,b:36,l:Math.max(50,yTitleX+3+6+Math.ceil(yLabelWidth)+4)};
+ // Nine wavelength labels where each has its width and 6 px; a chart narrower than that (a phone under
+ // 380 px) shows five.
+ const xLabel=(step,total)=>String(Math.round(minNm+((maxNm-minNm)*(step/total))));
+ let xLabelWidth=0;
+ for(let i=0;i<=8;i++) xLabelWidth=Math.max(xLabelWidth,ctx.measureText(xLabel(i,8)).width);
  const chart=drawChartGrid(ctx,{
-  pad:{t:20,r:18,b:36,l:50},
-  xSteps:8,
+  pad:pad,
+  xSteps:(ctx.w-pad.l-pad.r)/8>=xLabelWidth+6?8:4,
   ySteps:ySteps,
-  xLabel:(step,total)=>String(Math.round(minNm+((maxNm-minNm)*(step/total)))),
-  yLabel:(step,total)=>{
-   const value=maxValue*(step/total);
-   if(value===0) return '0';
-   return value.toFixed(yPrecision).replace(/0+$/,'').replace(/\.$/,'');
-  }
+  xLabel:xLabel,
+  yLabel:yLabel
  });
 
  const plotLeft=chart.pad.l;
@@ -20542,7 +20560,7 @@ function ccssPreviewRender(payload){
  ctx.textAlign='center';
  ctx.fillText('Wavelength (nm)',plotLeft+(plotWidth/2),ctx.h-8);
  ctx.save();
- ctx.translate(15,plotTop+(plotHeight/2));
+ ctx.translate(yTitleX,plotTop+(plotHeight/2));
  ctx.rotate(-Math.PI/2);
  ctx.fillText('Relative spectral power',0,0);
  ctx.restore();
@@ -20570,7 +20588,7 @@ function ccssPreviewRender(payload){
     : '';
    return '<div class="ccss-legend-item">'
     +'<span class="ccss-legend-swatch" style="background:'+color+'"></span>'
-    +'<span>'+label+'</span>'
+    +'<span class="ccss-legend-name" title="'+label+'">'+label+'</span>'
     +(peakText?'<span class="ccss-legend-peak">'+ccssPreviewEscapeHtml(peakText)+'</span>':'')
     +'</div>';
   }).join('');
