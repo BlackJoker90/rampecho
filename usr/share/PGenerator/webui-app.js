@@ -23429,6 +23429,9 @@ function meterSelectAutoCalDvProfile(){
 // directly instead of opening the post-cal report overlay.
 async function meterStartDvProfileStandalone(){
  if(meterBlockAutoCalForSimulation()) return;
+ if(typeof meterSettingsLoaded!=='undefined'&&!meterSettingsLoaded){
+  toast('The meter settings have not loaded from the Pi. Reload the page, then try again.',true); return;
+ }
  if(meterActionPending||meterAutoCalRunning||meterLg3dAutoCalRunning||meterFullAutoCalRunning||meterDvProfileStandaloneRunning||meterDvAutoCalProfileRunning){
   toast('The meter is busy with another reading. Wait for it to finish, or stop it first.',true); return;
  }

@@ -14446,6 +14446,7 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 		# (0-100% IRE); suppresses the low-IRE best-so-far revert and the
 		# final-state guard once armed.
 		my $acceptance_pending=0;
+		my $acceptance_resolved=0;
 		my $accepted_best_de=undef;
 		my $accepted_best_dpg=undef;
 		my $accepted_best_anchors=undef;
@@ -14944,14 +14945,20 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 				last;
 			}
 			if(!$acceptance_pending && defined($de) && $de+0 < $acceptance_de+0) {
-				$acceptance_pending=1;
-				$accepted_best_de=$de+0;
-				$accepted_best_dpg=[@{$current_dpg}];
-				$accepted_best_anchors=[map { +{ %$_ } } @done];
-				log_line("HDR20 1D DPG greyscale: ".$label." below acceptance (dE=".sprintf("%.4f",$de+0)." < ".sprintf("%.2f",$acceptance_de)."), trying one more move");
-				# fall through: the build below makes the one-more move
+				if($i < $budget) {
+					$acceptance_pending=1;
+					$accepted_best_de=$de+0;
+					$accepted_best_dpg=[@{$current_dpg}];
+					$accepted_best_anchors=[map { +{ %$_ } } @done];
+					log_line("HDR20 1D DPG greyscale: ".$label." below acceptance (dE=".sprintf("%.4f",$de+0)." < ".sprintf("%.2f",$acceptance_de)."), trying one more move");
+					# fall through: the build below makes the one-more move
+				} else {
+					log_line("HDR20 1D DPG greyscale: ".$label." below acceptance on final iteration (dE=".sprintf("%.4f",$de+0)." < ".sprintf("%.2f",$acceptance_de)."), keeping measured DPG without unread one-more move");
+					last;
+				}
 			} elsif($acceptance_pending) {
 				# This read is the result of the one-more move. Decide + move on.
+				$acceptance_resolved=1;
 				if(defined($de) && $de+0 < $accepted_best_de+0) {
 					log_line("HDR20 1D DPG greyscale: ".$label." one-more move improved to dE=".sprintf("%.4f",$de+0).", moving on");
 				} else {
@@ -15224,7 +15231,7 @@ sub lg_autocal_26_run_hdr20_dpg_greyscale {
 		# so the wire state matches (otherwise the next anchor reads a stale
 		# curve). Skip the re-upload when the last build already WAS the best
 		# (converged/reverted iters) to avoid a redundant WebOS call.
-		if(defined($best_de) && !$acceptance_pending) {
+		if(defined($best_de) && !$acceptance_resolved) {
 			my $_differs=0;
 			for(my $j=0;$j<@{$current_dpg};$j++) {
 				if(($current_dpg->[$j]+0) != ($best_dpg->[$j]+0)) { $_differs=1; last; }
@@ -15862,6 +15869,7 @@ sub lg_autocal_26_run_sdr_1d_dpg_greyscale_inner {
  my $_y_err_flips=0;
  my $_osc_damp=1.0;
  my $acceptance_pending=0;
+ my $acceptance_resolved=0;
  my $accepted_best_de=undef;
  my $accepted_best_dpg=undef;
  my $accepted_best_anchors=undef;
@@ -16205,7 +16213,7 @@ sub lg_autocal_26_run_sdr_1d_dpg_greyscale_inner {
   # above the 0.3 stop line but already "converged" to the user target.
   # One more move can clear a large residual Y error; if it worsens, revert.
   # Below acceptance_de never enters this path (stopped above).
-  my $_refine_converged=($conv_now && !$acceptance_pending && defined($de) && $de+0 >= $acceptance_de+0 && $i <= 3) ? 1 : 0;
+  my $_refine_converged=($conv_now && !$acceptance_pending && defined($de) && $de+0 >= $acceptance_de+0 && $i <= 3 && $i < $budget) ? 1 : 0;
   if(!$acceptance_pending && $_refine_converged) {
    $acceptance_pending=1;
    $accepted_best_de=$de+0;
@@ -16214,6 +16222,7 @@ sub lg_autocal_26_run_sdr_1d_dpg_greyscale_inner {
    log_line("SDR26 1D DPG greyscale: ".$label." converged early (dE=".sprintf("%.4f",$de+0)." <= ".sprintf("%.2f",$_effective_target_de+0)." at i".$i."), trying one more refinement move");
    # fall through: the build below makes the one-more move
   } elsif($acceptance_pending) {
+   $acceptance_resolved=1;
    if(defined($de) && $de+0 < $accepted_best_de+0) {
     log_line("SDR26 1D DPG greyscale: ".$label." one-more move improved to dE=".sprintf("%.4f",$de+0).", moving on");
    } else {
@@ -16610,7 +16619,7 @@ sub lg_autocal_26_run_sdr_1d_dpg_greyscale_inner {
  # final-state restore -- the same chart-fidelity bug existed here (the
  # operator saw the bad iter's dE on the chart while the panel was sitting
  # at best_de).
- if(defined($best_de) && !$acceptance_pending) {
+ if(defined($best_de) && !$acceptance_resolved) {
   my $_differs=0;
   for(my $j=0;$j<@{$current_dpg_ref};$j++) {
    if(($current_dpg_ref->[$j]+0) != ($best_dpg->[$j]+0)) { $_differs=1; last; }

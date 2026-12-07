@@ -9296,6 +9296,7 @@ async function meterStartAutoCal(options){
   return false;
  };
 	 if(meterSimulatedActive) return fail('AutoCal is not available with the Simulated Meter. Connect a real meter to calibrate a display.');
+	 if(!fullWorkflow&&!meterSettingsLoaded) return fail('The meter settings have not loaded from the Pi. Reload the page, then try again.');
 	 if(meterActionPending||meterAutoCalRunning||meterLg3dAutoCalRunning||(!fullWorkflow&&meterFullAutoCalRunning)) return fail('Meter operation already in progress');
 	 if(!(await meterEnsureDetected())) return fail('No meter detected');
  if(fullWorkflow||(meterSeriesTab==='autocal'&&meterAutoCalSeriesChoice==='greyscale')){
@@ -9449,9 +9450,11 @@ async function meterAutoCalUseCaseContinue(){
  const btn=document.getElementById('meterAutoCalUseCaseContinueBtn');
  const want=meterAutoCalUseCaseOutput(choice);
  if(want){
+  const pendingCfg=meterAutoCalPendingConfig;
   if(btn) btn.disabled=true;
   if(statusEl) statusEl.textContent='Applying output settings and restarting the signal…';
   const out=await meterAutoCalApplyUseCaseOutput(want);
+  if(meterAutoCalStopRequested||!meterAutoCalPendingConfig||meterAutoCalPendingConfig!==pendingCfg||meterAutoCalPhase!=='usecase') return;
   if(btn) btn.disabled=false;
   if(out.state!=='applied'){
    if(statusEl) statusEl.textContent=meterAutoCalUseCaseOutputFailure(out);
@@ -9483,9 +9486,25 @@ function meterAutoCalUseCaseOutput(choice){
 async function meterAutoCalApplyUseCaseOutput(want){
  let r=null;
  try{
-  r=await fetchJSON('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(want)});
+  r=await fetchJSON('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(want),_timeoutMs:30000,_quiet:true});
  }catch(e){ r=null; }
- if(!(r&&r.status==='ok')) return {state:'refused'};
+ if(!(r&&r.status==='ok')){
+  const msg=(r&&typeof r==='object'&&(r.message||r.error))?String(r.message||r.error):'';
+  if(!r){
+   try{
+    const cur=await fetchJSON('/api/config',{_quiet:true,_timeoutMs:10000});
+    if(cur&&typeof cur==='object'&&cur.status!=='error'&&typeof applyConfigState==='function'){
+     applyConfigState(cur);
+     if(String(getVal('color_format')||'0')===want.color_format
+      &&String(getVal('rgb_quant_range')||'0')===want.rgb_quant_range
+      &&String(getVal('max_bpc')||'8')===want.max_bpc){
+      return {state:'unconfirmed',message:'The reply to the output change was lost; the renderer restart was not confirmed.'};
+     }
+    }
+   }catch(e){}
+  }
+  return {state:'refused',message:msg};
+ }
  const posted=Date.now();
  // "ok": the Pi has saved them, so the page takes them now, whatever the
  // restart does. Quiet loadConfig() no-ops while the wizard overlay is open
@@ -9528,6 +9547,10 @@ async function meterAutoCalApplyUseCaseOutput(want){
 // it sends nothing and goes on: the text says so.
 function meterAutoCalUseCaseOutputFailure(out){
  if(out.state==='unconfirmed') return 'The Pi saved the output settings, but they were not confirmed on the HDMI output: '+out.message+' Nothing is measured on it. The settings stay saved: once the output is right, try again and it goes on with them.';
+ if(out&&out.message){
+  const m=String(out.message).trim();
+  return 'Failed to apply output settings: '+m+(/[.!?]$/.test(m)?'':'.')+' Check Display Settings and try again.';
+ }
  return 'Failed to apply output settings. Check Display Settings and try again.';
 }
 // Full Auto Cal applies the recorded use case once the run is confirmed, with
@@ -9545,6 +9568,10 @@ function meterAutoCalShowUseCase(){
  const sigMode=String((typeof getVal==='function'?getVal('signal_mode'):'')||'').toLowerCase();
  const hdrNote=document.getElementById('meterAutoCalUseCaseHdrNote');
  if(hdrNote) hdrNote.style.display=(sigMode==='hdr10'||sigMode==='dv')?'':'none';
+ const statusEl=document.getElementById('meterAutoCalUseCaseStatus');
+ if(statusEl) statusEl.textContent='';
+ const btn=document.getElementById('meterAutoCalUseCaseContinueBtn');
+ if(btn) btn.disabled=false;
  meterAutoCalPhase='usecase';
  meterAutoCalSetOverlay(true,{phase:'usecase',current_name:'Display Use Case',message:'Choose how this display is normally used.'});
 }
@@ -10365,6 +10392,10 @@ function meterLg3dModalProfileSourceChanged(){
 
 function meterOpenLg3dAutoCalModal(){
  if(meterBlockAutoCalForSimulation()) return;
+ if(!meterSettingsLoaded){
+  toast('The meter settings have not loaded from the Pi. Reload the page, then try again.',true);
+  return;
+ }
  if(meterActionPending||meterLg3dAutoCalRunning||meterAutoCalRunning||meterFullAutoCalRunning){
   toast('The meter is busy with another reading. Wait for it to finish, or stop it first.',true);
   return;
@@ -11195,6 +11226,7 @@ async function meterStartLg3dAutoCal(options){
   if(fullWorkflow) meterFullAutoCalResetState(false);
   return false;
  };
+ if(!fullWorkflow&&!meterSettingsLoaded) return fail('The meter settings have not loaded from the Pi. Reload the page, then try again.');
  if(meterActionPending||meterLg3dAutoCalRunning||(!fullWorkflow&&(meterAutoCalRunning||meterFullAutoCalRunning))) return fail('Meter operation already in progress');
  // Profiling method: full workflow / start modal pass options.method
  // (+ latticeSeriesId). Direct call without options falls back to modal fields.
