@@ -244,7 +244,7 @@ A near-black neutral ladder with one pale aqua voice, and three state hues that 
 ### Named Rules
 **The One Voice Rule.** Aqua is the only accent. It marks current, chosen or pending, never decoration. (Mesopic layer: the Glow look, which every theme has, replaces it with The Signal Orange Rule under "Glow look".)
 
-**The Data Colour Rule.** A calibration colour (swatch, preview, chart patch) is shown exactly: no tint, filter, blend, opacity, gradient or translucent layer over it.
+**The Data Colour Rule.** A calibration colour (swatch, preview, chart patch) is shown exactly: no tint, filter, blend, opacity, gradient or translucent layer over it. A pattern thumbnail's or Self-Test swatch's edge is a 1 px line outside it in the tiles' line colour (`--glow-line2`), never a ring over its pixels.
 
 **The Palette Override Rule.** The Mesopic tokens apply only without `data-palette`. The other themes (Volt, Natrium, OLED …) set their own colours; every theme, Glow included, draws them in the Glow look (section "Glow look").
 
@@ -395,7 +395,7 @@ out of it: the ground lies behind opaque cards, as in every theme.
 ### Don't:
 - **Don't** let a select, field or button take a share of the window on Desktop (`width:100%` in a fixed number of `1fr` columns): give it its module, or let the grid add columns.
 - **Don't** use monospace, typewriter, stencil or lettering faces for UI text, or anything retro or manual-like (the rejected "Service Manual" direction).
-- **Don't** draw 1 px frames around tiles, tabs or panels, beyond the lines the Glow look names for cards, tiles and keys.
+- **Don't** draw 1 px frames around tiles, tabs or panels, beyond the lines the Glow look names for cards, tiles and keys, and the edge line of a calibration colour (The Data Colour Rule).
 - **Don't** add a second accent colour or a gradient to the chrome (a ported theme keeps its original's, scoped to it; see "Ported themes").
 - **Don't** tint, blend, filter or overlay a calibration colour, and don't put a translucent layer or drop shadow where swatches scroll under it.
 - **Don't** load fonts or scripts from the internet; the Pi serves everything itself.

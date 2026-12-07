@@ -116,6 +116,8 @@ body.layout-desktop.desktop-utility-open .desktop-utility-drawer{transform:trans
 .signal-alert-dismiss{display:block;margin:8px 0 0 auto}
 .signal-alert[data-tone="owner"]{border-color:color-mix(in srgb,var(--status-calibration) 45%,var(--border));background:color-mix(in srgb,var(--status-calibration) 8%,var(--warn-base))}
 .signal-alert[data-tone="owner"] strong{color:var(--status-calibration)}
+/* Light themes: the orange lead is under 4.5:1 on the alert's ground; the warning text tone reads (as #hdmiWarnBadge). */
+[data-theme="light"] :is(.signal-alert:not([data-tone]),.desktop-utility-alert) strong{color:var(--warning-text)}
 /* Signal field groups (Display Settings, HDR, DV): a fieldset, so the lock
    while calibration software owns the signal overrides each field's own
    disabled state without touching it (pgSignalOwnerSync). */
@@ -258,7 +260,7 @@ body.meter-stop-active.layout-desktop .desktop-sidebar{filter:grayscale(.25);opa
 [data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(:disabled),
 [data-theme="light"] select:not(:disabled),[data-theme="light"] textarea:not(:disabled),[data-theme="light"] .meter-card-header-select,
 [data-theme="light"] .inline-select,[data-theme="light"] .pat-btn,[data-theme="light"] .meter-chart-inline-input,
-[data-theme="light"] .meter-inline-value input{background-color:var(--surface-field)!important;color:var(--text-primary)!important}
+[data-theme="light"] .meter-inline-value input:not([type=checkbox]):not(:disabled){background-color:var(--surface-field)!important;color:var(--text-primary)!important}
 [data-theme="light"] #meterSettingsGrid #meterHdrDiffuseWhite.meter-input-disabled{background-color:var(--surface-field)!important;color:var(--text-primary)!important}
 [data-theme="light"] .mode-select-wrap select{color:transparent!important}
 [data-theme="light"] .meter-card-header-select option,[data-theme="light"] .meter-card-header-select optgroup,
@@ -449,6 +451,7 @@ body.layout-tablet #meterEotfBlock,body.layout-tablet #meterLuminanceBlock{displ
 body.layout-tablet #meterEotfScroller,body.layout-tablet #meterLuminanceScroller{margin-top:auto}
 @media(max-width:700px){body.layout-tablet #meterEotfLuminanceGrid{grid-template-columns:minmax(0,1fr)!important}}
 body.layout-tablet .field label,body.layout-tablet .meter-header-label,body.layout-tablet .meter-target-inline-label,body.layout-tablet .meter-toggle,body.layout-tablet .meter-toggle-label,body.layout-tablet .meter-note-toggle,body.layout-tablet .meter-inline-unit,body.layout-tablet .stat-label,body.layout-tablet .stat-sub,body.layout-tablet .info-item .label,body.layout-tablet .diag-pattern-title,body.layout-tablet .dv-badge,body.layout-tablet .pat-btn,body.layout-tablet .theme-switch-btn span,body.layout-tablet .btn-sm,body.layout-tablet .ui-choice-note,body.layout-tablet .session-format-note,body.layout-tablet .site-footer-note,body.layout-tablet .desktop-nav-title,body.layout-tablet #meterSettingsGrid .meter-target-inline-label,body.layout-tablet #meterSettingsGrid .meter-target-measure-btn,body.layout-tablet #meterSettingsGrid .meter-target-use-measured{font-size:var(--fs-xs)}
+/* The patch strip's labels (12 px, set through style.cssText as "font-size: 12px") are not lifted: at 13 px two-line labels no longer fit their 28 px patch. */
 body.layout-tablet .dashboard [style*="font-size:var(--fs-2xs)"],body.layout-tablet .dashboard [style*="font-size:var(--fs-xs)"],body.layout-tablet .dashboard [style*="font-size:var(--fs-sm)"],body.layout-tablet .dashboard [style*="font-size:.5"],body.layout-tablet .dashboard [style*="font-size:.6"],body.layout-tablet .dashboard [style*="font-size:.7"],body.layout-tablet .dashboard [style*="font-size:0.6"],body.layout-tablet .dashboard [style*="font-size:0.7"],body.layout-tablet .dashboard [style*="font-size:11px"],body.layout-tablet .dashboard [style*="font-size:11px"],body.layout-tablet .dashboard [style*="font-size:11px"],body.layout-tablet .dashboard [style*="font-size: 0.6"],body.layout-tablet .dashboard [style*="font-size: 0.7"],body.layout-tablet .dashboard [style*="font-size:11px"],body.layout-tablet .dashboard [style*="font-size:11px"],body.layout-tablet .dashboard [style*="font-size: 11px"]{font-size:var(--fs-xs)!important}
 @media(pointer:coarse){body.layout-tablet .dashboard select,body.layout-tablet .dashboard input:not([type=checkbox]):not([type=radio]):not([type=range]),body.layout-tablet .dashboard textarea{font-size:16px}}
 @media(max-width:600px){
@@ -1214,6 +1217,9 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 
 /* A ticked box is a chosen option too (two radios carry the accent inline, hence !important). */
 :root[data-skin="glow"][data-theme] input:is([type=checkbox],[type=radio]){accent-color:var(--text-primary)!important}
+/* The box draws itself (appearance:none above), so accent-color does not reach it: it is lit as the chosen keys are. A disabled one keeps its own look. */
+:root[data-skin="glow"][data-theme] input[type=checkbox]:not(.pg-switch *):checked:not(:disabled){background:var(--glow-pressed);border-color:var(--text-primary)}
+:root[data-skin="glow"][data-theme] input[type=checkbox]:not(.pg-switch *):checked:not(:disabled)::after{border-color:var(--glow-lit)}
 
 /* ---- Phone and tablet dock ---- */
 :root[data-skin="glow"][data-theme] body.layout-tablet .tablet-jump-nav:not([hidden]){background:var(--glow-raised);border-radius:22px;box-shadow:inset 0 0 0 1px var(--glow-line2),0 34px 0 12px var(--surface-page)}
