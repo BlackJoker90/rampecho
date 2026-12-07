@@ -9452,7 +9452,7 @@ async function meterAutoCalUseCaseContinue(){
  if(want){
   const pendingCfg=meterAutoCalPendingConfig;
   if(btn) btn.disabled=true;
-  if(statusEl) statusEl.textContent='Applying output settings and restarting the signal…';
+  if(statusEl) statusEl.textContent=want._verifyLiveOnly?'Checking live HDMI output on the Pi…':'Applying output settings and restarting the signal…';
   const out=await meterAutoCalApplyUseCaseOutput(want);
   if(meterAutoCalStopRequested||!meterAutoCalPendingConfig||meterAutoCalPendingConfig!==pendingCfg||meterAutoCalPhase!=='usecase') return;
   if(btn) btn.disabled=false;
@@ -9460,7 +9460,7 @@ async function meterAutoCalUseCaseContinue(){
    if(statusEl) statusEl.textContent=meterAutoCalUseCaseOutputFailure(out);
    return;
   }
-  if(statusEl) statusEl.textContent='Output settings applied.';
+  if(statusEl) statusEl.textContent=want._verifyLiveOnly?'Output settings confirmed.':'Output settings applied.';
  }
  // Store the operator's use-case choice for the Display Type / Gamma Target steps
  // (e.g. window._meterAutoCalUseCaseChoice === 'pc' picks 2.2 as the recommended
@@ -9469,14 +9469,34 @@ async function meterAutoCalUseCaseContinue(){
  window._meterAutoCalUseCaseChoice=choice;
  meterAutoCalDisplayTypeStep();
 }
+// Tracks a use-case output saved on the Pi whose renderer/HDMI state was not
+// confirmed yet (RAM-90 / #55). The next try checks fresh live state via
+// GET /api/signal instead of blindly measuring or re-polling a stale restart id.
+let meterAutoCalUnconfirmedOutput=null;
+function meterAutoCalOutputMatches(a,b){
+ return !!(a&&b
+  &&String(a.color_format||'0')===String(b.color_format||'0')
+  &&String(a.rgb_quant_range||'0')===String(b.rgb_quant_range||'0')
+  &&String(a.max_bpc||'8')===String(b.max_bpc||'8'));
+}
 // The output settings a use case asks for, or null when it keeps the current ones.
 function meterAutoCalUseCaseOutput(choice){
  const want=METER_AUTOCAL_USECASE_OUTPUT[choice];
- if(!want) return null;
- const differs=String(getVal('color_format')||'0')!==want.color_format
-  ||String(getVal('rgb_quant_range')||'0')!==want.rgb_quant_range
-  ||String(getVal('max_bpc')||'8')!==want.max_bpc;
- return differs?want:null;
+ if(!want){
+  meterAutoCalUnconfirmedOutput=null;
+  return null;
+ }
+ const cur={
+  color_format:String(getVal('color_format')||'0'),
+  rgb_quant_range:String(getVal('rgb_quant_range')||'0'),
+  max_bpc:String(getVal('max_bpc')||'8')
+ };
+ const differs=!meterAutoCalOutputMatches(cur,want);
+ if(differs) return want;
+ if(meterAutoCalUnconfirmedOutput&&meterAutoCalOutputMatches(meterAutoCalUnconfirmedOutput,want)){
+  return Object.assign({_verifyLiveOnly:true},want);
+ }
+ return null;
 }
 // Applies a use case's output settings. The result's state is
 //  'refused'      the Pi did not take them, or its answer was lost;
@@ -9484,6 +9504,30 @@ function meterAutoCalUseCaseOutput(choice){
 //                 with a display on the cable (message: the Pi's reason);
 //  'applied'      saved and on the cable. Only this may go on to measure.
 async function meterAutoCalApplyUseCaseOutput(want){
+ if(want&&want._verifyLiveOnly){
+  let sig=null;
+  try{ sig=await fetchJSON('/api/signal',{_quiet:true,_timeoutMs:8000}); }catch(e){ sig=null; }
+  let why='';
+  if(!(sig&&sig.status==='ok')){
+   why='Could not confirm the live HDMI output status from the Pi.';
+  }else if(!sig.connected){
+   why='No HDMI display is connected.';
+  }else if(!sig.port||!sig.port.renderer){
+   why='The pattern renderer is not running on the HDMI output.';
+  }else if(sig.port.renderer_elsewhere){
+   why='The renderer is driving a different HDMI port than the connected display.';
+  }else if(!(sig.wire&&sig.wire.compared&&typeof sig.wire.compared==='object')){
+   why='The pattern renderer has not confirmed the new output frame yet.';
+  }else if(!meterAutoCalOutputMatches(sig.wire.compared,want)){
+   why='The running renderer is still on a different output format than the saved settings.';
+  }
+  if(why) return {state:'unconfirmed',message:why};
+  const since=(meterAutoCalUnconfirmedOutput&&meterAutoCalUnconfirmedOutput.at)||0;
+  const left=since?8000-(Date.now()-since):0;
+  if(left>0) await new Promise(res=>setTimeout(res,left));
+  meterAutoCalUnconfirmedOutput=null;
+  return {state:'applied'};
+ }
  let r=null;
  try{
   r=await fetchJSON('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(want),_timeoutMs:30000,_quiet:true});
@@ -9498,6 +9542,7 @@ async function meterAutoCalApplyUseCaseOutput(want){
      if(String(getVal('color_format')||'0')===want.color_format
       &&String(getVal('rgb_quant_range')||'0')===want.rgb_quant_range
       &&String(getVal('max_bpc')||'8')===want.max_bpc){
+      meterAutoCalUnconfirmedOutput={color_format:want.color_format,rgb_quant_range:want.rgb_quant_range,max_bpc:want.max_bpc,at:Date.now()};
       return {state:'unconfirmed',message:'The reply to the output change was lost; the renderer restart was not confirmed.'};
      }
     }
@@ -9527,7 +9572,7 @@ async function meterAutoCalApplyUseCaseOutput(want){
  try{ if(typeof captureSettings==='function') window._savedConfig=captureSettings(); }catch(e){}
  try{ if(typeof checkSettingsChanged==='function') checkSettingsChanged(); }catch(e){}
  try{ await loadConfig(true); }catch(e){}
- if(!r.restart) return {state:'applied'};
+ if(!r.restart){ meterAutoCalUnconfirmedOutput=null; return {state:'applied'}; }
  // Follow the renderer restart this change started, as Apply & Restart does.
  // Ready with hdmi 0: saved, but nothing is on the cable (no display, or a
  // video took the output).
@@ -9536,11 +9581,15 @@ async function meterAutoCalApplyUseCaseOutput(want){
   const status=await waitForRendererRestart(r.restart_id,60000);
   if(status.hdmi===0) why=status.message||'Nothing is on the HDMI output.';
  }catch(e){ why=(e&&e.message)||'The renderer restart was not confirmed.'; }
- if(why) return {state:'unconfirmed',message:why};
+ if(why){
+  meterAutoCalUnconfirmedOutput={color_format:want.color_format,rgb_quant_range:want.rgb_quant_range,max_bpc:want.max_bpc,at:posted};
+  return {state:'unconfirmed',message:why};
+ }
  // Give the display time to lock onto the new signal: the first read comes
  // at least 8 s after the change, as it always did.
  const left=8000-(Date.now()-posted);
  if(left>0) await new Promise(res=>setTimeout(res,left));
+ meterAutoCalUnconfirmedOutput=null;
  return {state:'applied'};
 }
 // A try after 'unconfirmed' finds the selects already on the saved output, so
@@ -9560,7 +9609,7 @@ async function meterFullAutoCalApplyUseCase(choice){
  if(!want) return true;
  applySettingsModalShow();
  const out=await meterAutoCalApplyUseCaseOutput(want);
- if(out.state==='applied') applySettingsModalSuccess('Output settings applied.');
+ if(out.state==='applied') applySettingsModalSuccess(want._verifyLiveOnly?'Output settings confirmed.':'Output settings applied.');
  else applySettingsModalError(meterAutoCalUseCaseOutputFailure(out),out.state==='unconfirmed'?'Output not confirmed':'',true);
  return out.state==='applied';
 }
@@ -21434,6 +21483,8 @@ async function deleteCustomCcss(filename){
 
 // Meter settings persistence — save to server so all clients share the same settings
 let meterSettingsLoaded=false;
+let meterSettingsLoadInFlight=false;
+let meterSettingsRetryTimer=null;
 let meterSettingsSavePromise=Promise.resolve(null);
 let meterDelayExplicit=false;
 function saveMeterSettings(){
@@ -21552,20 +21603,30 @@ async function flushMeterSettings(timeoutMs){
 }
 async function loadMeterSettings(attempt){
  attempt=Number(attempt)||0;
- if(meterCcssOptionsPromise) await meterCcssOptionsPromise;
- const requests=await Promise.all([
-  fetchJSON('/api/meter/settings?custom_series=0&_='+Date.now(),{_quiet:true,_timeoutMs:5000,cache:'no-store'}),
-  meterFetchCustomSeriesSnapshot()
- ]);
- if(!requests[0]){
-  // Keep the browser-local color settings visible during a cold start, then
-  // retry instead of treating a transient daemon outage as an empty config.
-  try{ meterLoadColorPrefs(); }catch(e){}
-  if(attempt<3) setTimeout(()=>loadMeterSettings(attempt+1),[1500,3000,6000][attempt]||6000);
-  return false;
- }
- const s=requests[0];
- const customSeriesPayload=requests[1];
+ if(meterSettingsLoadInFlight) return false;
+ if(meterSettingsRetryTimer){ clearTimeout(meterSettingsRetryTimer); meterSettingsRetryTimer=null; }
+ meterSettingsLoadInFlight=true;
+ try{
+  if(meterCcssOptionsPromise) await meterCcssOptionsPromise;
+  const rawSettings=await fetchJSON('/api/meter/settings?custom_series=0&_='+Date.now(),{_quiet:true,_timeoutMs:5000,cache:'no-store'});
+  const validSettings=!!(rawSettings&&typeof rawSettings==='object'&&!Array.isArray(rawSettings)&&rawSettings.status!=='error'&&!rawSettings.error);
+  if(!validSettings){
+   // Keep the browser-local color settings visible during a cold start or
+   // meter-lane 503 shed, and keep retrying with bounded backoff until the
+   // Pi's settings actually load (never flip meterSettingsLoaded on an error
+   // body or let the retry chain die permanently).
+   try{ meterLoadColorPrefs(); }catch(e){}
+   if(!meterSettingsLoaded){
+    const delay=[1500,3000,6000,15000][attempt]||15000;
+    meterSettingsRetryTimer=setTimeout(()=>{
+     meterSettingsRetryTimer=null;
+     if(!meterSettingsLoaded) loadMeterSettings(Math.min(attempt+1,3));
+    },delay);
+   }
+   return false;
+  }
+  const s=rawSettings;
+  const customSeriesPayload=await meterFetchCustomSeriesSnapshot();
  try{ meterSetSeriesCacheBootId(s.boot_id||''); }catch(e){}
  // Apply any locally-cached color prefs first — server values below will
  // overwrite them on first sync, but this keeps the UI warm during a brief
@@ -21825,6 +21886,9 @@ async function loadMeterSettings(attempt){
  // selection would.
  meterSetSeriesTab(meterSeriesTab,!!meterActiveSeriesType);
  return true;
+ }finally{
+  meterSettingsLoadInFlight=false;
+ }
 }
 // Add change listeners for auto-save
 ['meterDisplayType','meterMeasurementPort','meterTargetGamut','meterDelay','meterPatternDelay','meterPatchSize','meterRefreshRate',
@@ -22373,7 +22437,7 @@ function pgInitialRetry(name,fn,delays){
  refreshSavedSettingsSnapshot();
  await Promise.all([checkPing(),loadStats(true)]);
  loadMemory();
- setTimeout(()=>loadMeterSettings(),500);
+ setTimeout(()=>{ if(!meterSettingsLoaded&&!meterSettingsLoadInFlight) loadMeterSettings(); },500);
  meterAutoCalLoadTargetYDefault();
  // CEC: adapter init can be slow on boot. Retry twice on init so the
  // status card doesn't sit on "unknown" for the full 5s poll cycle.

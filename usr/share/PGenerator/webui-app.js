@@ -885,6 +885,7 @@ function pgFailMsg(what,r,next){
 function pgRetryLoads(){
  try{ checkPing(); }catch(e){}
  try{ loadConfig(true); }catch(e){}
+ try{ if(typeof meterSettingsLoaded!=='undefined'&&!meterSettingsLoaded&&typeof loadMeterSettings==='function') loadMeterSettings(0); }catch(e){}
  pgVisiblePolls.forEach(fn=>{try{fn();}catch(e){}});
 }
 async function fetchJSON(url,opts){
@@ -2182,6 +2183,12 @@ async function checkPing(){
   _pgEverConnected=true;
   setUiOffline(false);
   pgAnnounceStatus('connection','online','Connection to rampecho restored.');
+  if(typeof meterSettingsLoaded!=='undefined'&&!meterSettingsLoaded&&typeof loadMeterSettings==='function'){
+   const hasTimer=typeof meterSettingsRetryTimer!=='undefined'&&!!meterSettingsRetryTimer;
+   if(wasOffline||!hasTimer){
+    try{ loadMeterSettings(0); }catch(_e){}
+   }
+  }
   if(wasOffline){
    // Back from an outage: what was read before it is no verdict now.
    if(typeof pgSignalWireDrop==='function'){ pgSignalWireDrop(); pgSignalSummaryRefresh(); }
@@ -4740,8 +4747,11 @@ async function applySettings(){
    // once here; the Calibration Patches tip keeps showing it.
    const adjusted=Array.isArray(r.adjusted)?r.adjusted.join(' '):'';
    if(restart&&restart.hdmi===0) applySettingsModalSuccess(restart.message,6000);
-   else if(adjusted) applySettingsModalSuccess(adjusted,6000);
-   else applySettingsModalSuccess();
+   else{
+    if(typeof meterAutoCalUnconfirmedOutput!=='undefined') meterAutoCalUnconfirmedOutput=null;
+    if(adjusted) applySettingsModalSuccess(adjusted,6000);
+    else applySettingsModalSuccess();
+   }
    // Verdicts read before this apply belong to the output as it was.
    pgSignalWireDrop();
    // Read at once: until the new output has sent its own picture the fields say "Checking".
