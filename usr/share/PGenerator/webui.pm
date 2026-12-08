@@ -15108,9 +15108,11 @@ sub webui_playlist_show (@) {
   }
   $body='{"name":"'.$item->{name}.'"}';
  } elsif($item->{type} eq "window") {
+  my $mode=&webui_pattern_signal_mode("");
   my $ycc=int($pgenerator_conf{"color_format"} || 0) != 0;
-  my $limited=($ycc || int(&webui_preferred_rgb_quant_range() || 1) != 2) ? 1 : 0;
-  my $bits=int($pgenerator_conf{"max_bpc"} || 8) >= 10 ? 10 : 8;
+  my $range=(&webui_signal_owner() ne "") ? &effective_rgb_quant_range() : &webui_preferred_rgb_quant_range();
+  my $limited=($ycc || $mode eq "dv" || int($range || 1) != 2) ? 1 : 0;
+  my $bits=($mode eq "dv" && &pg_dv_tunnel_pg16_grid()) ? 8 : (int($pgenerator_conf{"max_bpc"} || 8) >= 10 ? 10 : 8);
   my $code=PGPlaylists::window_code($item->{level},$bits,$limited);
   my $max=$bits == 10 ? 1023 : 255;
   $body='{"name":"patch","r":'.$code.',"g":'.$code.',"b":'.$code.',"size":'.int($item->{size}).',"input_max":'.$max.'}';
@@ -15160,11 +15162,10 @@ sub webui_playlist_action (@) {
   &webui_pattern('{"name":"stop"}') if(!$req->{keep_pattern});
   return '{"status":"ok"}';
  }
- # start / step draw patterns: never over a calibration session or the self-test.
- if($calibration_client_ip ne "") {
-  my $sw=&_webui_json_escape($calibration_client_software || "Calibration software");
-  return '{"status":"error","message":"'.$sw.' is connected and owns the patterns. Disconnect it to use a playlist."}';
- }
+ # start / step draw patterns: never over the signal self-test. Playlists
+ # stay usable while calibration software is connected (e.g. stepping through
+ # reference images without dropping a Calman session); webui_pattern keeps
+ # the connected client's wire range intact.
  return '{"status":"error","message":"The signal self-test is running."}' if(&webui_selftest_running());
  my ($pl,$index);
  if($action eq "start") {
@@ -15774,13 +15775,19 @@ sub webui_remote_key (@) {
  return '{"status":"error","message":"Unknown key."}' if($key!~/^(?:up|down|left|right|ok|back|exit|menu|next|prev|[0-9]|timeout|open|close)$/);
  my $st=&webui_tvmenu_state();
  my $view=$st->{view} || "";
+ my $playlist_active=&webui_playlist_state() ? 1 : 0;
  if($calibration_client_ip ne "") {
+  # Keep the on-screen TV menu closed while calibration software is connected
+  # so stray remote presses cannot cover a measurement patch, but let the
+  # remote step or close a playlist the operator explicitly started.
   &webui_tvmenu_state_write({ view => "", sel => int($st->{sel} || 0) }) if($view ne "");
-  my $sw=&_webui_json_escape($calibration_client_software || "Calibration software");
-  return '{"status":"error","message":"'.$sw.' is connected and owns the patterns."}';
+  $view="";
+  if(!$playlist_active) {
+   my $sw=&_webui_json_escape($calibration_client_software || "Calibration software");
+   return '{"status":"error","message":"'.$sw.' is connected and owns the patterns."}';
+  }
  }
  return '{"status":"error","message":"The signal self-test is running."}' if(&webui_selftest_running());
- my $playlist_active=&webui_playlist_state() ? 1 : 0;
  $view="" if($view eq "playlist" && !$playlist_active);
  my $entries=&webui_tvmenu_entries();
  my $count=scalar(@$entries);
@@ -15799,6 +15806,10 @@ sub webui_remote_key (@) {
   return '{"status":"ok","view":""}' if($view eq "");
  } else {
   ($act,$arg)=PGTVMenu::menu_action($view,$key,$playlist_active);
+ }
+ if($calibration_client_ip ne "" && $act ne "" && $act ne "playlist" && $act ne "playlist_close") {
+  my $sw=&_webui_json_escape($calibration_client_software || "Calibration software");
+  return '{"status":"error","message":"'.$sw.' is connected and owns the patterns."}';
  }
  return '{"status":"ok","view":"'.$view.'","unchanged":true}' if($act eq "");
  if($act eq "move") {
@@ -18618,7 +18629,7 @@ sub webui_pattern (@) {
  # Refused settings (command.pm signal_gate_conf): while a calibration
  # program is left with settings that were refused, no patch is drawn on
  # the unchanged output. The idle pattern and the TV menu still work.
- if($name ne "stop" && !$_tvmenu_drawing) {
+ if($name ne "stop" && !($name eq "tv_menu" && $_tvmenu_drawing)) {
   my $why=&signal_patches_refused();
   if($why ne "") {
    # A step of the HDR Metadata Cycle that is refused ends its cycle.
@@ -18736,19 +18747,29 @@ sub webui_pattern (@) {
   &webui_hdr_cycle_end_locked("the signal is no longer HDR10",1,$cycle_token) if($cycle_token ne "");
   return '{"status":"error","message":"'.($name eq "hdr_steps" ? "HDR Steps is" : "The HDR Metadata Cycle is").' available only in HDR10 (PQ). Apply HDR10 in Output first."}';
  }
+ my $signal_owner=&webui_signal_owner();
  my ($signal_range)=$body=~/"signal_range"\s*:\s*"?(\d+)"?/;
  my ($pattern_signal_range)=$body=~/"pattern_signal_range"\s*:\s*"?(\d+)"?/;
  my ($transport_signal_range)=$body=~/"transport_signal_range"\s*:\s*"?(\d+)"?/;
- $transport_signal_range=$signal_range if(!defined $transport_signal_range || $transport_signal_range eq "");
- $transport_signal_range=&webui_preferred_rgb_quant_range() if(!defined $transport_signal_range || $transport_signal_range eq "");
- $pattern_signal_range=$signal_range if(!defined $pattern_signal_range || $pattern_signal_range eq "");
- $pattern_signal_range=$transport_signal_range if(!defined $pattern_signal_range || $pattern_signal_range eq "");
+ if($signal_owner ne "") {
+  # Calibration software owns the signal on the cable (Calman, ColourSpace,
+  # LightSpace): draw for the active wire range and never rewrite
+  # rgb_quant_range or take range ownership back to the WebUI.
+  $transport_signal_range=&effective_rgb_quant_range();
+  $signal_range=$transport_signal_range;
+  $pattern_signal_range=$transport_signal_range;
+ } else {
+  $transport_signal_range=$signal_range if(!defined $transport_signal_range || $transport_signal_range eq "");
+  $transport_signal_range=&webui_preferred_rgb_quant_range() if(!defined $transport_signal_range || $transport_signal_range eq "");
+  $pattern_signal_range=$signal_range if(!defined $pattern_signal_range || $pattern_signal_range eq "");
+  $pattern_signal_range=$transport_signal_range if(!defined $pattern_signal_range || $pattern_signal_range eq "");
+ }
  # A clip for the Pi player takes the range only once play_video has
  # accepted it: a range change restarts the renderer, which ends a playing
  # video, and a refused clip leaves the output as it is.
  my $diag_video_sequence=($name eq "uploaded_diag_video") ? &webui_uploaded_diag_video_request_sequence($body) : "";
  my $pi_video_request=($name eq "uploaded_diag_video" && $diag_video_sequence eq "") ? 1 : 0;
- &apply_source_rgb_quant_range("webui",$transport_signal_range) if(!$pi_video_request && !$main::pitpg_hdr_cycle_internal && $cycle_token eq "");
+ &apply_source_rgb_quant_range("webui",$transport_signal_range) if($signal_owner eq "" && !$pi_video_request && !$main::pitpg_hdr_cycle_internal && $cycle_token eq "");
  my ($color_format_body)=$body=~/"color_format"\s*:\s*"?(\d+)"?/;
  # The format of the link, read once: the codes and the range line below
  # are decided by the same value (the conf is shared between threads). HDR
@@ -18963,7 +18984,7 @@ elsif($pat eq "" && $name eq "uploaded_diag_video") {
   # the key the configured timing is kept, as before.
   my $match_rate=($body =~ /"match_frame_rate"\s*:\s*(?:true|1|"1"|"true")\s*[,}]/) ? 1 : 0;
   $video_result=&play_video("pg_diag_video_player",$requested_name,"1h-1",$w,$h,
-   sub { &apply_source_rgb_quant_range("webui",$transport_signal_range); },$match_rate);
+   ($signal_owner eq "" ? sub { &apply_source_rgb_quant_range("webui",$transport_signal_range); } : undef),$match_rate);
   return '{"status":"error","message":"'.&_webui_json_escape($video_result).'"}' if($video_result ne "OK");
   my $mode_note=defined($video_mode_note) ? $video_mode_note : "";
   return '{"status":"ok","pattern":"'.$name.'"'.($mode_note ne "" ? ',"video_mode":"'.&_webui_json_escape($mode_note).'"' : '').'}';

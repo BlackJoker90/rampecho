@@ -187,6 +187,7 @@ Press **OK or Menu on the TV remote** and a menu of every pattern appears on the
 
 - It dims itself in HDR and Dolby Vision and closes after ten idle minutes (OLED).
 - Playlists step the same way: right or down for next, left or up for back, a number key to jump, Exit to end.
+- Playlists can be started from the WebUI and stepped or ended from the WebUI or TV remote while calibration software is connected, without changing the signal range on the cable.
 - Three built-in playlists (Picture setup, Greyscale windows, Panel check), plus your own from G1 plates, test images, uploads and APL windows.
 - A deck on the page shows where you are.
 
