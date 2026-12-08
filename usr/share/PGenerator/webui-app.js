@@ -50,10 +50,16 @@ const pgDeleteButtons=new WeakMap();
 // time, not the end of a transition, so it holds with reduced motion too
 // (the fade of the two keys is nearly over by then: .14 s + .44 s). The
 // keyboard is not held back: it has to walk to Confirm (its click has
-// detail 0, a pointer's 1 and up). A press is timed by its own event
-// (pgEventTime), so a page that is busy for a moment does not make it look
-// later than it was.
+// detail 0, a pointer's 1 and up). Only time in which the page answered
+// counts (PG_DELETE_BUTTON_BEAT_MS), and no more than the press's own event
+// says (pgEventTime): a press that waited behind a busy page is handled
+// late, and an engine may stamp it then or on another clock; it must not
+// look later than it was.
 const PG_DELETE_BUTTON_ARM_MS=500;
+// The open tile counts its time in beats of this length, and the gap between
+// two of them counts for two at most: more than that was the page not
+// answering, and a press handed over after it gains nothing from it.
+const PG_DELETE_BUTTON_BEAT_MS=25;
 // How long the tile stays "wide" after it closes: its width transition
 // (.62 s, webui-theme.css) and a little more.
 const PG_DELETE_BUTTON_NARROW_MS=700;
@@ -106,8 +112,16 @@ function pgDeleteButtonStatus(el,status){
 }
 function pgDeleteButtonBind(el,opts){
  const trigger=el.querySelector('.pg-del-trigger');
- const b={timer:0,wide:0,keep:null,openedAt:0,downAt:0,downOnYes:false};
+ const b={timer:0,wide:0,keep:null,openedAt:0,answered:0,seen:0,beat:0,down:null};
  pgDeleteButtons.set(el,b);
+ // How long the tile had been open at a press or click e: the time the page
+ // answered since the opening, and no more than e's own time says.
+ const openFor=e=>{
+  const now=performance.now();
+  b.answered+=Math.min(now-b.seen,2*PG_DELETE_BUTTON_BEAT_MS);
+  b.seen=now;
+  return Math.min(b.answered,pgEventTime(e)-b.openedAt);
+ };
  // Closes an open button and leaves the file; false when it was not open.
  b.keep=()=>{
   if(el.dataset.state!=='open') return false;
@@ -122,18 +136,26 @@ function pgDeleteButtonBind(el,opts){
   document.querySelectorAll('.pg-del[data-state="open"]').forEach(o=>{ const ob=pgDeleteButtons.get(o); if(o!==el&&ob) ob.keep(); });
   pgDeleteButtonStatus(el,'idle');
   pgDeleteButtonOpen(el,true);
-  b.openedAt=performance.now();
+  b.openedAt=b.seen=performance.now();
+  b.answered=0;
+  // The beats run until Confirm takes a pointer, or the tile is closed or gone.
+  clearInterval(b.beat);
+  b.beat=setInterval(()=>{
+   if(el.dataset.state!=='open'||!el.isConnected||openFor()>=PG_DELETE_BUTTON_ARM_MS){ clearInterval(b.beat); b.beat=0; }
+  },PG_DELETE_BUTTON_BEAT_MS);
   // The press that opened the bin is used up. One on Confirm that is still
   // held (the bin was closed and opened again by the keyboard meanwhile)
   // stays on record: it began before this opening and deletes nothing.
-  if(!b.downOnYes) b.downAt=0;
+  if(b.down&&b.down.onYes) b.down.late=false; else b.down=null;
  });
- // Where and when the press began that a click on Confirm ends. A second
- // button pressed while one is held sends no pointerdown, only mousedown;
- // after a touch, mousedown comes late (at the release) and does not count.
- const onYes=e=>!!(e.target&&e.target.closest&&e.target.closest('.pg-del-yes'));
- el.addEventListener('pointerdown',e=>{ b.downAt=pgEventTime(e); b.downOnYes=onYes(e); });
- el.addEventListener('mousedown',e=>{ if(!b.downAt){ b.downAt=pgEventTime(e); b.downOnYes=onYes(e); } });
+ // Where the press began that a click on Confirm ends, and whether that was
+ // late enough after the opening. A second button pressed while one is held
+ // sends no pointerdown, only mousedown; after a touch, mousedown comes late
+ // (at the release) and does not count.
+ const press=e=>({onYes:!!(e.target&&e.target.closest&&e.target.closest('.pg-del-yes')),
+  late:el.dataset.state==='open'&&openFor(e)>=PG_DELETE_BUTTON_ARM_MS});
+ el.addEventListener('pointerdown',e=>{ b.down=press(e); });
+ el.addEventListener('mousedown',e=>{ if(!b.down) b.down=press(e); });
  el.querySelector('.pg-del-no').addEventListener('click',()=>{ if(b.keep()) trigger.focus(); });
  el.querySelector('.pg-del-yes').addEventListener('click',e=>{
   // The panel is still painted while it fades out: a click then asks nothing.
@@ -142,9 +164,9 @@ function pgDeleteButtonBind(el,opts){
    // A pointer's click: its press began on Confirm, after the time above.
    // A click that comes with no press at all (an assistive tool's) is
    // judged by its own time.
-   const began=b.downAt, onConfirm=b.downOnYes;
-   b.downAt=0; b.downOnYes=false;
-   if(began ? (!onConfirm||began-b.openedAt<PG_DELETE_BUTTON_ARM_MS) : (pgEventTime(e)-b.openedAt<PG_DELETE_BUTTON_ARM_MS)) return;
+   const down=b.down;
+   b.down=null;
+   if(down ? !(down.onYes&&down.late) : openFor(e)<PG_DELETE_BUTTON_ARM_MS) return;
   }
   pgDeleteButtonOpen(el,false);
   trigger.focus();
