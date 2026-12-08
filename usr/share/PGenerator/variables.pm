@@ -260,14 +260,14 @@ $is_rpi_kms_model=0;
 $is_kms=0;
 $tvservice_is_working=0;
 
-$var_dir="/var/lib/PGenerator/";
+$var_dir="/var/lib/PGenerator";
 # Set by play_video under renderer_lock before it stops the renderer, so a
 # pattern request in that window waits for the lock and then stops the
 # starting session. pattern_generator_stop's clean_files removes it; from
 # then on the stopped renderer sends pattern requests through the lock (a
 # renderer stuck in the HDMI driver stays "running", but then no player can
 # take DRM either).
-$video_starting_file="${var_dir}video_starting";
+$video_starting_file="$var_dir/video_starting";
 # What play_video did about the frame rate of the clip it was asked to
 # match (pattern.pm): text for the log and the WebUI's answer, "" otherwise.
 $video_mode_note="";
