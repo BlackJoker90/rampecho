@@ -1469,7 +1469,85 @@ transition:border-color .12s ease-out,background-color .12s ease-out,color .12s 
 .diag-bulk-row-name{font-size:var(--fs-sm);font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .diag-bulk-row-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-xs);color:var(--text2);font-variant-numeric:tabular-nums}
 .diag-bulk-row-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
-.diag-bulk-row-actions .diag-asset-delete{min-width:30px;min-height:var(--control-h);padding:0 8px}
+/* Icon tiles of a list row: Play, and the delete button that asks inside
+   itself (pgDeleteButtonHtml, maintainer 2026-12-07). Rounded squares, not
+   pills, by that brief. --pg-tile is the side of a tile, --pg-del-hit the
+   width one of the two answers takes of the panel, --pg-del-dot its circle. */
+.pg-tile-btn,.pg-del{--pg-tile:38px;--pg-del-hit:40px;--pg-del-dot:28px;--pg-del-ease:cubic-bezier(.32,.72,0,1);--pg-del-recess:color-mix(in srgb,#000 28%,var(--neutral-fill));--pg-del-dot-hover:color-mix(in srgb,var(--text-primary) 6%,var(--neutral-fill));--pg-del-lift:0 .5px 1px rgba(0,0,0,.35),0 1.5px 4px rgba(0,0,0,.25),inset 0 .5px 0 rgba(255,255,255,.07);flex:none;height:var(--pg-tile);border-radius:calc(var(--pg-tile)/3);background:var(--neutral-fill);color:var(--text2)}
+[data-theme="light"] .pg-del{--pg-del-recess:color-mix(in srgb,#000 9%,var(--neutral-fill));--pg-del-dot-hover:color-mix(in srgb,#fff 45%,var(--neutral-fill));--pg-del-lift:0 .5px 1px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.08),inset 0 .5px 0 rgba(255,255,255,.9)}
+.pg-tile-btn,.pg-del-trigger{display:grid;place-items:center;width:var(--pg-tile);height:var(--pg-tile);padding:0;border:0;border-radius:calc(var(--pg-tile)/3);font:inherit;cursor:pointer;transition:background-color .2s var(--pg-del-ease),color .2s var(--pg-del-ease),transform .2s var(--pg-del-ease)}
+.pg-del-trigger{position:relative;z-index:1;background:transparent;color:inherit}
+.pg-tile-btn:hover:not(:disabled),.pg-del-trigger:hover:not(:disabled){color:var(--text-primary)}
+.pg-tile-btn:hover:not(:disabled){background:color-mix(in srgb,var(--text-primary) 8%,var(--neutral-fill))}
+.pg-tile-btn:active:not(:disabled),.pg-del-trigger:active:not(:disabled){transform:scale(.94)}
+.pg-tile-btn:disabled,.pg-del-trigger:disabled{cursor:default}
+.pg-tile-btn:disabled,.pg-del[data-status="idle"] .pg-del-trigger:disabled{opacity:.45}
+.pg-tile-btn:focus-visible,.pg-del-trigger:focus-visible,.pg-del-yes:focus-visible .pg-del-dot,.pg-del-no:focus-visible .pg-del-dot{outline:2px solid var(--focus-ring);outline-offset:2px}
+.pg-del-yes:focus-visible,.pg-del-no:focus-visible{outline:none}
+.pg-tile-ico,.pg-del svg{display:block;width:20px;height:20px;overflow:visible;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pg-del{position:relative;width:var(--pg-tile);transition:width .62s var(--pg-del-ease)}
+.pg-del[data-state="open"]{width:calc(var(--pg-tile) + 2*var(--pg-del-hit))}
+/* The open tile takes its room from the name and the tags: tags that no
+   longer fit are cut, not wrapped, so the row keeps its height (until the
+   tile is narrow again: "kept" stands for that long). */
+@media(min-width:601px){.diag-manage-row:has(.pg-del[data-wide]) .diag-bulk-row-sub{flex-wrap:nowrap;white-space:nowrap;overflow:hidden}}
+/* The bin: the walls shorten from the top (a dash that ends earlier, which
+   every engine animates; the path's d does not animate in Safari) and the
+   lid turns about its left end, in the units of the drawing. */
+.pg-del-trigger svg{grid-area:1/1}
+.pg-del-bin{transition:opacity .22s var(--pg-del-ease)}
+.pg-del-walls{stroke-dasharray:44.28 60;stroke-dashoffset:0;transition:stroke-dasharray .56s var(--pg-del-ease),stroke-dashoffset .56s var(--pg-del-ease)}
+.pg-del-lid{transform-box:view-box;transform-origin:3px 6px;transition:transform .6s cubic-bezier(.34,1.1,.64,1)}
+.pg-del:is([data-state="open"],[data-status="pending"]) .pg-del-walls{stroke-dasharray:29.28 60;stroke-dashoffset:-7.5}
+.pg-del:is([data-state="open"],[data-status="pending"]) .pg-del-lid{transform:rotate(-35deg)}
+.pg-del[data-status="pending"] .pg-del-bin{opacity:.5}
+.pg-del[data-status="kept"] .pg-del-bin{animation:pg-del-nod .45s var(--pg-del-ease)}
+@keyframes pg-del-nod{50%{transform:scale(.86)}}
+.pg-del-done{color:var(--status-error);stroke-width:2.5;opacity:0;transform:scale(.6);transition:opacity .22s var(--pg-del-ease),transform .22s var(--pg-del-ease)}
+.pg-del-done path{stroke-dasharray:1;stroke-dashoffset:1}
+.pg-del[data-status="deleted"] .pg-del-bin{opacity:0}
+.pg-del[data-status="deleted"] .pg-del-done{opacity:1;transform:none}
+.pg-del[data-status="deleted"] .pg-del-done path{stroke-dashoffset:0;transition:stroke-dashoffset .45s var(--pg-del-ease) .1s}
+/* The panel with the two answers stands at the tile's right end from the
+   start; the tile grows to the left over it. Closed it is out of reach of
+   pointer and keyboard. The panel itself only fades: the boxes that take
+   the presses stand where they stay from the first frame (Keep on the bin's
+   place); what slides in is drawn inside them, the notch and the two dots. */
+.pg-del-panel,.pg-del-notch{background:var(--pg-del-recess);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s var(--pg-del-ease),transform .3s var(--pg-del-ease),visibility 0s linear .3s}
+.pg-del-notch{transform:translateX(-6px)}
+.pg-del-panel{position:absolute;top:0;bottom:0;right:0;width:calc(2*var(--pg-del-hit));display:flex;border-radius:inherit}
+.pg-del-notch{position:absolute;z-index:2;top:50%;right:calc(2*var(--pg-del-hit) - 1px);width:6px;height:10px;margin-top:-5px;clip-path:polygon(100% 0,0 50%,100% 100%)}
+.pg-del[data-state="open"] :is(.pg-del-panel,.pg-del-notch){opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .44s var(--pg-del-ease) .14s,transform .44s var(--pg-del-ease) .14s,visibility 0s linear}
+.pg-del-yes,.pg-del-no{display:grid;place-items:center;flex:none;width:var(--pg-del-hit);height:100%;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.pg-del-dot{display:grid;place-items:center;width:var(--pg-del-dot);height:var(--pg-del-dot);border-radius:50%;background:var(--neutral-fill);box-shadow:var(--pg-del-lift);opacity:0;translate:-6px 0;transform:scale(.9);transition:opacity .3s var(--pg-del-ease),translate .3s var(--pg-del-ease),transform .3s var(--pg-del-ease),background-color .2s var(--pg-del-ease)}
+.pg-del[data-state="open"] .pg-del-dot{opacity:1;translate:none;transform:none;transition:opacity .44s var(--pg-del-ease) .14s,translate .44s var(--pg-del-ease) .14s,transform .2s var(--pg-del-ease),background-color .2s var(--pg-del-ease)}
+.pg-del[data-state="open"] .pg-del-no .pg-del-dot{transition-delay:.21s,.21s,0s,0s}
+.pg-del-dot svg{width:14px;height:14px;stroke-width:3.5}
+.pg-del-yes .pg-del-dot svg{color:var(--status-error)}
+.pg-del-yes:hover .pg-del-dot,.pg-del-no:hover .pg-del-dot{background:var(--pg-del-dot-hover);transform:scale(1.03)}
+.pg-del-yes:active .pg-del-dot,.pg-del-no:active .pg-del-dot{transform:scale(.84)}
+/* A phone: the name has the first line to itself, up to two lines of it,
+   and stays whole while the bin asks; the tags and the two tiles share the
+   line below. The row must not change its height when the bin opens (a
+   dialog with few files is centred: the bin would move from under the
+   finger), so the open tile takes no room there: it reaches out to the left
+   over the tags, which step out of sight for that time. */
+@media(max-width:600px){
+.diag-manage-row{grid-template-areas:"check name name" "check sub actions";row-gap:4px}
+.diag-manage-row>input{grid-area:check}
+.diag-manage-row .diag-bulk-row-main{display:contents}
+.diag-manage-row .diag-bulk-row-name{grid-area:name;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+.diag-manage-row .diag-bulk-row-sub{grid-area:sub;transition:opacity .2s var(--pg-del-ease,ease),visibility 0s linear}
+.diag-manage-row .diag-bulk-row-actions{grid-area:actions}
+.diag-manage-row .pg-del{transition:width .62s var(--pg-del-ease),margin-left .62s var(--pg-del-ease)}
+.diag-manage-row .pg-del[data-state="open"]{margin-left:calc(-2*var(--pg-del-hit))}
+.diag-manage-row:has(.pg-del[data-state="open"]) .diag-bulk-row-sub{opacity:0;visibility:hidden}
+}
+@media(prefers-reduced-motion:reduce){.pg-tile-btn,.pg-del,.pg-del *,.diag-manage-row .diag-bulk-row-sub{transition:none!important;animation:none!important}.pg-tile-btn:active:not(:disabled),.pg-del-trigger:active:not(:disabled),.pg-del-yes:active .pg-del-dot,.pg-del-no:active .pg-del-dot,.pg-del-yes:hover .pg-del-dot,.pg-del-no:hover .pg-del-dot{transform:none}}
+/* Forced colours: a colour set on a drawing is not replaced, and the error red
+   does not keep 3:1 on every system ground; the tiles and the two round keys
+   lose their fill, so a line marks them. */
+@media(forced-colors:active){.pg-del-yes .pg-del-dot svg,.pg-del-done{color:ButtonText}.pg-tile-btn,.pg-del,.pg-del-dot{outline:1px solid ButtonText;outline-offset:-1px}}
 .diag-bulk-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:var(--fs-xs);font-weight:600;background:var(--surface-popover);color:var(--text2)}
 .diag-bulk-tag.is-video{color:var(--text-primary)}
 .diag-bulk-tag.is-image{color:var(--status-success)}

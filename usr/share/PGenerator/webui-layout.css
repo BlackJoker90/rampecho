@@ -441,7 +441,7 @@ body.layout-tablet .card h2::after{width:44px;height:44px;flex:0 0 44px}
 body.layout-tablet .pat-btn,body.layout-tablet .theme-switch-btn,body.layout-tablet .ui-choice{min-height:44px}
 body.layout-tablet .diag-custom-picker{grid-template-columns:minmax(0,1fr) 44px}
 body.layout-tablet .diag-custom-picker .btn,body.layout-tablet .diag-now-btn,body.layout-tablet .diag-bulk-btn-row .btn,body.layout-tablet .diag-bulk-tab,body.layout-tablet .diag-bulk-pill,body.layout-tablet .diag-bulk-row-actions .btn{min-height:44px}
-body.layout-tablet .diag-bulk-row-actions .diag-asset-delete{min-width:44px}
+body.layout-tablet :is(.pg-tile-btn,.pg-del){--pg-tile:44px;--pg-del-hit:48px;--pg-del-dot:32px}
 /* Help tips keep the 15px glyph; an invisible 44px square takes the tap. */
 body.layout-tablet .meter-help-tip::before{content:'';position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
 @media(pointer:coarse){.meter-help-tip::before{content:'';position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}}

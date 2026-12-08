@@ -19,6 +19,167 @@ const PG_BTN_ICO_PLAY=PG_BTN_ICO.play;
 function pgBtnIcon(btn,icon){
  if(btn&&Object.prototype.hasOwnProperty.call(PG_BTN_ICO,String(icon))) btn.insertAdjacentHTML('afterbegin',PG_BTN_ICO[icon]);
 }
+function pgReducedMotion(){
+ return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+// The delete button that asks inside itself (maintainer, 2026-12-07): a tile
+// with a bin. A click opens it: the lid lifts and a panel slides out with
+// Confirm (a check) and Keep (a cross). Confirm runs opts.onConfirm, Keep, a
+// second click on the bin, Escape and another delete button opening run
+// opts.onKeep. Nothing is deleted by the click that opens it: the tile
+// grows to the left, so the place of the bin is taken by Keep once it is
+// open, never by Confirm, and Confirm comes to stand where no button was.
+// For that the tile has no button on its left: in a row it stands before
+// Play, which keeps its place (maintainer, 2026-12-07). Confirm begins a few
+// pixels beside the bin's place and is there before it can be seen, so it
+// takes no pointer press in the first half second (PG_DELETE_BUTTON_ARM_MS;
+// t/webui_delete_button.t).
+// data-state is closed or open, data-status idle, kept (a short nod of the
+// bin), pending (the request is on its way: the lid stays up, nothing can be
+// clicked) or deleted (the check; the caller sets it after the answer).
+// name goes into attributes as it is: the caller escapes it (pgHtmlEsc).
+// locked draws the bin as it is, but out of reach (another delete of the
+// same list is running).
+const pgDeleteButtons=new WeakMap();
+// From the opening press until Confirm takes a pointer: the time in which a
+// second press counts as the other half of a double click or double tap,
+// which may land beside the first. What counts is when and where that press
+// began, not when it was let go: one that began earlier, or on the bin while
+// it slid to its place, deletes nothing however long it is held. It is a
+// time, not the end of a transition, so it holds with reduced motion too
+// (the fade of the two keys is nearly over by then: .14 s + .44 s). The
+// keyboard is not held back: it has to walk to Confirm (its click has
+// detail 0, a pointer's 1 and up). A press is timed by its own event
+// (pgEventTime), so a page that is busy for a moment does not make it look
+// later than it was.
+const PG_DELETE_BUTTON_ARM_MS=500;
+// How long the tile stays "wide" after it closes: its width transition
+// (.62 s, webui-theme.css) and a little more.
+const PG_DELETE_BUTTON_NARROW_MS=700;
+// When an event happened, on the clock of performance.now(): its timeStamp
+// where that is on this clock and not in the future or long past (an engine
+// may stamp pointer input on another clock, or a made-up event with 0),
+// else the time it is handled.
+function pgEventTime(e){
+ const now=performance.now(), at=e?e.timeStamp:0;
+ return at>0&&at<=now&&now-at<10000?at:now;
+}
+function pgDeleteButtonHtml(attrs,name,pending,locked){
+ const ico='viewBox="0 0 24 24" aria-hidden="true"';
+ return '<div class="pg-del" '+attrs+' data-state="closed" data-status="'+(pending?'pending':'idle')+'">'
+  +'<button class="pg-del-trigger" type="button" title="Delete '+name+'" aria-label="Delete '+name+'" aria-expanded="false"'+(pending||locked?' disabled':'')+'>'
+  +'<svg class="pg-del-bin" '+ico+'><path class="pg-del-walls" pathLength="44.28" d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><g class="pg-del-lid"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></g></svg>'
+  +'<svg class="pg-del-done" '+ico+'><path pathLength="1" d="M4 12.5 9.5 18 20 7"/></svg>'
+  +'</button><span class="pg-del-notch" aria-hidden="true"></span>'
+  +'<div class="pg-del-panel">'
+  +'<button class="pg-del-yes" type="button" title="Delete" aria-label="Confirm: delete '+name+'"><span class="pg-del-dot"><svg '+ico+'><path d="M4 12.5 9.5 18 20 7"/></svg></span></button>'
+  +'<button class="pg-del-no" type="button" title="Keep" aria-label="Keep '+name+'"><span class="pg-del-dot"><svg '+ico+'><path d="M6 6 18 18M18 6 6 18"/></svg></span></button>'
+  +'</div></div>';
+}
+function pgDeleteButtonOpen(el,open){
+ el.dataset.state=open?'open':'closed';
+ // data-wide: from the opening until the tile is narrow again, whatever
+ // closed it (Keep, Confirm, an answer of the Pi). The row cuts its tags for
+ // that long instead of wrapping them (webui-theme.css).
+ const b=pgDeleteButtons.get(el);
+ if(b){
+  clearTimeout(b.wide); b.wide=0;
+  if(open) el.dataset.wide='1';
+  else if(el.dataset.wide){
+   if(pgReducedMotion()) delete el.dataset.wide;
+   else b.wide=setTimeout(()=>{ b.wide=0; delete el.dataset.wide; },PG_DELETE_BUTTON_NARROW_MS);
+  }
+ }
+ const trigger=el.querySelector('.pg-del-trigger');
+ if(trigger) trigger.setAttribute('aria-expanded',open?'true':'false');
+}
+function pgDeleteButtonStatus(el,status){
+ if(!el||!el.dataset) return;
+ const b=pgDeleteButtons.get(el);
+ if(b&&b.timer){ clearTimeout(b.timer); b.timer=0; }
+ el.dataset.status=status;
+ const trigger=el.querySelector('.pg-del-trigger');
+ if(trigger) trigger.disabled=(status==='pending'||status==='deleted');
+ if(status==='pending'||status==='deleted') pgDeleteButtonOpen(el,false);
+ if(status==='kept'&&b) b.timer=setTimeout(()=>{ b.timer=0; if(el.dataset.status==='kept') el.dataset.status='idle'; },600);
+}
+function pgDeleteButtonBind(el,opts){
+ const trigger=el.querySelector('.pg-del-trigger');
+ const b={timer:0,wide:0,keep:null,openedAt:0,downAt:0,downOnYes:false};
+ pgDeleteButtons.set(el,b);
+ // Closes an open button and leaves the file; false when it was not open.
+ b.keep=()=>{
+  if(el.dataset.state!=='open') return false;
+  pgDeleteButtonOpen(el,false);
+  pgDeleteButtonStatus(el,'kept');
+  if(opts&&opts.onKeep) opts.onKeep();
+  return true;
+ };
+ trigger.addEventListener('click',()=>{
+  if(el.dataset.status==='pending'||el.dataset.status==='deleted') return;
+  if(el.dataset.state==='open'){ b.keep(); return; }
+  document.querySelectorAll('.pg-del[data-state="open"]').forEach(o=>{ const ob=pgDeleteButtons.get(o); if(o!==el&&ob) ob.keep(); });
+  pgDeleteButtonStatus(el,'idle');
+  pgDeleteButtonOpen(el,true);
+  b.openedAt=performance.now();
+  // The press that opened the bin is used up. One on Confirm that is still
+  // held (the bin was closed and opened again by the keyboard meanwhile)
+  // stays on record: it began before this opening and deletes nothing.
+  if(!b.downOnYes) b.downAt=0;
+ });
+ // Where and when the press began that a click on Confirm ends. A second
+ // button pressed while one is held sends no pointerdown, only mousedown;
+ // after a touch, mousedown comes late (at the release) and does not count.
+ const onYes=e=>!!(e.target&&e.target.closest&&e.target.closest('.pg-del-yes'));
+ el.addEventListener('pointerdown',e=>{ b.downAt=pgEventTime(e); b.downOnYes=onYes(e); });
+ el.addEventListener('mousedown',e=>{ if(!b.downAt){ b.downAt=pgEventTime(e); b.downOnYes=onYes(e); } });
+ el.querySelector('.pg-del-no').addEventListener('click',()=>{ if(b.keep()) trigger.focus(); });
+ el.querySelector('.pg-del-yes').addEventListener('click',e=>{
+  // The panel is still painted while it fades out: a click then asks nothing.
+  if(el.dataset.state!=='open') return;
+  if(e.detail>0){
+   // A pointer's click: its press began on Confirm, after the time above.
+   // A click that comes with no press at all (an assistive tool's) is
+   // judged by its own time.
+   const began=b.downAt, onConfirm=b.downOnYes;
+   b.downAt=0; b.downOnYes=false;
+   if(began ? (!onConfirm||began-b.openedAt<PG_DELETE_BUTTON_ARM_MS) : (pgEventTime(e)-b.openedAt<PG_DELETE_BUTTON_ARM_MS)) return;
+  }
+  pgDeleteButtonOpen(el,false);
+  trigger.focus();
+  if(opts&&opts.onConfirm) opts.onConfirm();
+ });
+}
+// Escape: closes the delete button that is open and on screen under root
+// and keeps its file. True when there was one.
+function pgDeleteButtonKeepOpen(root){
+ const el=Array.from((root||document).querySelectorAll('.pg-del[data-state="open"]')).find(o=>o.offsetParent!==null);
+ const b=el?pgDeleteButtons.get(el):null;
+ if(!b||!b.keep()) return false;
+ const trigger=el.querySelector('.pg-del-trigger');
+ if(trigger) trigger.focus();
+ return true;
+}
+// The delete buttons under root go out of sight (another tab, the dialog
+// closed): an open one closes without a word, so none asks unseen. After a
+// scroll (scrolled), only those no longer in view: what every box that
+// clips the button leaves of it, the list as well as the dialog around it.
+function pgDeleteButtonCloseAll(root,scrolled){
+ (root||document).querySelectorAll('.pg-del[data-state="open"]').forEach(el=>{
+  if(scrolled){
+   const r=el.getBoundingClientRect();
+   let top=0, bottom=window.innerHeight;
+   for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){
+    if(getComputedStyle(p).overflowY==='visible') continue;
+    const v=p.getBoundingClientRect();
+    top=Math.max(top,v.top); bottom=Math.min(bottom,v.bottom);
+   }
+   if(r.bottom>top&&r.top<bottom) return;
+  }
+  pgDeleteButtonOpen(el,false);
+ });
+}
 
 // A motion token from :root (".15s" or "150ms") in milliseconds, for a timer
 // that has to end together with a CSS transition. The fallback stands in
@@ -3245,6 +3406,12 @@ let diagBulkActiveUpload=null;
 let diagBulkActiveTab='upload';
 let diagManageFilter='all';
 let diagManageSelected=new Set();
+// One delete of the Manage list at a time: the key of the file whose single
+// delete is running, or the mark below while "Delete selected" runs, else empty.
+let diagManageDeleting='';
+const DIAG_MANAGE_DELETING_SELECTED='*';
+// The files of the rows as the list shows them now, by row number.
+let diagManageShown=[]; // no file's key: those begin with their kind and a colon
 let activePattern=null;
 function clearActive(){document.querySelectorAll('.pat-btn').forEach(b=>b.classList.remove('active'));if(document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('pat-btn'))document.activeElement.blur();activePattern=null;pgSetHeaderPattern('');}
 // The EDID check the Range Check draws (/api/pattern range_check,
@@ -3834,11 +4001,12 @@ function diagCloseBulkModal(){
   return;
  }
  const modal=document.getElementById('diagBulkModal');
- if(modal) modal.style.display='none';
+ if(modal){ pgDeleteButtonCloseAll(modal); modal.style.display='none'; }
  uiSyncBodyScrollLock();
 }
 function diagSwitchBulkTab(tab){
  diagBulkActiveTab=(tab==='manage')?'manage':'upload';
+ pgDeleteButtonCloseAll(document.getElementById('diagBulkModal'));
  const upTab=document.getElementById('diagBulkTabUpload');
  const mgTab=document.getElementById('diagBulkTabManage');
  const upPane=document.getElementById('diagBulkUploadPane');
@@ -4285,7 +4453,8 @@ function diagSyncManageSelectionUi(){
  }
  const count=diagManageSelected.size;
  if(delBtn){
-  delBtn.disabled=count===0;
+  // Off while its own delete runs (the list is drawn again meanwhile).
+  delBtn.disabled=count===0||diagManageDeleting===DIAG_MANAGE_DELETING_SELECTED;
   delBtn.textContent=count>0?('Delete selected ('+count+')'):'Delete selected';
  }
 }
@@ -4311,6 +4480,14 @@ function diagRenderManageList(){
  if(fImg) fImg.textContent='Images ('+ic+')';
 
  const rows=diagManageFilteredItems();
+ // The focus on a control of a row comes back to the same control of the
+ // same file once the list is drawn again (the catalog was read, another
+ // file was deleted): the old row is gone with its controls.
+ const act=document.activeElement;
+ const actRow=act&&listEl.contains(act)&&act.closest?act.closest('.diag-manage-row'):null;
+ const held=actRow?{key:diagManageShown[Number(actRow.dataset.manageIdx)],
+  sel:act.matches('[data-manage-check]')?'[data-manage-check]':(act.matches('[data-manage-play]')?'[data-manage-play]':(act.closest('.pg-del')?'.pg-del-trigger':''))}:null;
+ diagManageShown=rows.map(r=>diagManageItemKey(r.kind,r.filename));
  if(!rows.length){
   listEl.innerHTML='<div class="diag-manage-empty">'+(vc+ic===0?'No custom videos or images on the Pi yet. Use Upload or copy files over SCP/SFTP.':'No files match this filter.')+'</div>';
  } else {
@@ -4327,14 +4504,20 @@ function diagRenderManageList(){
     else modeBadge='<span class="diag-bulk-tag">Pi player</span>';
    }
    html+='<div class="diag-bulk-row diag-manage-row" data-manage-idx="'+idx+'">';
-   html+='<input type="checkbox" '+(checked?'checked':'')+' aria-label="Select '+pgHtmlEsc(r.filename)+'" data-manage-check="'+idx+'">';
+   html+='<input type="checkbox" '+(checked?'checked':'')+(diagManageDeleting===key?' disabled':'')+' aria-label="Select '+pgHtmlEsc(r.filename)+'" data-manage-check="'+idx+'">';
    html+='<div class="diag-bulk-row-main">';
    html+='<div class="diag-bulk-row-name" title="'+pgHtmlEsc(r.filename)+'">'+pgHtmlEsc(diagAssetDisplayLabel(r.filename))+'</div>';
    html+='<div class="diag-bulk-row-sub"><span class="diag-bulk-tag '+tagClass+'">'+tagLabel+'</span>'+modeBadge+(r.size?'<span>'+diagFormatBytes(r.size)+'</span>':'')+'</div>';
    html+='</div>';
    html+='<div class="diag-bulk-row-actions">';
-   html+='<button class="btn btn-sm btn-secondary" type="button" data-manage-play="'+idx+'">Play</button>';
-   html+='<button class="btn btn-sm btn-secondary diag-asset-delete" type="button" data-manage-del="'+idx+'" title="Delete '+pgHtmlEsc(r.filename)+'" aria-label="Delete '+pgHtmlEsc(r.filename)+'">&times;</button>';
+   // Named by the whole file name, as the checkbox is: "Plate.mp4" and
+   // "Plate.png" show the same label.
+   const name=pgHtmlEsc(r.filename);
+   const busy=diagManageDeleting===key;
+   // The bin stands before Play: it opens to the left, over the name or the
+   // tags, and Play keeps its place at the end of the row.
+   html+=pgDeleteButtonHtml('data-manage-del="'+idx+'"',name,busy,!!diagManageDeleting&&!busy);
+   html+='<button class="pg-tile-btn" type="button" data-manage-play="'+idx+'" title="Play '+name+'" aria-label="Play '+name+'"'+(busy?' disabled':'')+'><svg class="pg-tile-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>';
    html+='</div></div>';
   });
   listEl.innerHTML=html;
@@ -4350,12 +4533,16 @@ function diagRenderManageList(){
     if(r) diagManagePlayItem(r.kind,r.filename);
    });
   });
-  listEl.querySelectorAll('[data-manage-del]').forEach(btn=>{
-   btn.addEventListener('click',()=>{
-    const r=rows[Number(btn.dataset.manageDel)];
-    if(r) diagManageDeleteOne(r.kind,r.filename);
+  listEl.querySelectorAll('[data-manage-del]').forEach(el=>{
+   const r=rows[Number(el.dataset.manageDel)];
+   if(r) pgDeleteButtonBind(el,{
+    onConfirm:()=>diagManageDeleteOne(r.kind,r.filename,el),
+    onKeep:()=>toast('Kept '+r.filename) // read out, not shown
    });
   });
+  const at=held&&held.sel&&held.key?diagManageShown.indexOf(held.key):-1;
+  const again=at>=0?listEl.querySelector('.diag-manage-row[data-manage-idx="'+at+'"] '+held.sel):null;
+  if(again&&!again.disabled) again.focus();
  }
  if(footEl){
   const vBytes=(diagCustomAssetMeta.video||[]).reduce((a,x)=>a+(x.size||0),0);
@@ -4382,26 +4569,77 @@ async function diagManagePlayItem(kind,filename){
  }
  await diagShowUploadedAsset(kind,filename,true);
 }
-async function diagManageDeleteOne(kind,filename){
- if(!await pgConfirm({title:'Delete custom diagnostic '+kind+'?',body:'"'+diagAssetDisplayLabel(filename)+'" is removed from the generator.',acceptLabel:'Delete '+kind,destructive:true})) return;
+// One file of the Manage list. Its delete button asked already (the bin opens
+// to Confirm and Keep, pgDeleteButtonBind), so there is no dialog here. The
+// file is the one the button was drawn for: kind and name come from the
+// caller, never from a row index read now. One delete at a time: until this
+// one is over and the list is drawn without the file, no other bin opens, so
+// no question stands open while the rows move. The check is drawn only after
+// the Pi answered ok; anything else brings the bin back and says why.
+async function diagManageDeleteOne(kind,filename,el){
+ if(diagManageDeleting) return false;
+ const key=diagManageItemKey(kind,filename);
+ const keyOf=r=>diagManageItemKey(r.kind,r.filename);
+ diagManageDeleting=key;
+ const list=document.getElementById('diagManageList');
+ const row=el&&el.closest?el.closest('.diag-manage-row'):null;
+ // For the focus afterwards: the files as the list shows them now.
+ const order=diagManageFilteredItems().map(keyOf);
+ if(row) row.querySelectorAll('button,input').forEach(c=>{ c.disabled=true; });
+ if(list) list.querySelectorAll('.pg-del-trigger').forEach(c=>{ c.disabled=true; });
+ pgDeleteButtonStatus(el,'pending');
+ let ok=false;
  try{
-  if(activePattern===diagAssetPatternToken(kind,filename)) await stopPattern();
-  const r=await fetchJSON('/api/diagnostic/delete',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({kind:kind,filename:filename}),
-   _timeoutMs:8000
-  });
-  if(!r||r.status!=='ok') throw new Error(r&&r.message?r.message:'Delete failed');
-  diagManageSelected.delete(diagManageItemKey(kind,filename));
-  await diagRefreshCustomAssets();
+  try{
+   if(activePattern===diagAssetPatternToken(kind,filename)) await stopPattern();
+   const r=await fetchJSON('/api/diagnostic/delete',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:kind,filename:filename}),
+    _timeoutMs:8000
+   });
+   if(!r||r.status!=='ok') throw new Error(r&&r.message?r.message:'Delete failed');
+   ok=true;
+  }catch(e){
+   toast(e&&e.message?e.message:'Delete failed',true);
+  }
+  if(ok){
+   diagManageSelected.delete(key);
+   // The check stands for a moment where the button still is (the row may
+   // be gone already: Refresh, a filter), then the catalog is read again,
+   // which draws the list without the file. A timer, not the end of the
+   // drawing: nothing here waits for an animation.
+   if(el&&el.isConnected){
+    pgDeleteButtonStatus(el,'deleted');
+    await new Promise(res=>setTimeout(res,pgReducedMotion()?250:650));
+   }
+   await diagRefreshCustomAssets();
+   toast('Deleted '+filename); // read out, not shown
+  }
+ } finally {
+  diagManageDeleting='';
   diagRenderManageList();
-  toast('Deleted '+diagAssetDisplayLabel(filename));
- }catch(e){
-  toast(e&&e.message?e.message:'Delete failed',true);
+  // The focus stood on the bin of this row (Confirm hands it there) and has
+  // no place now (the row is gone, or was drawn again): it goes to the bin
+  // of the same file after a failure, else of the file that followed it,
+  // else of the one before, else to the filter. A focus that went elsewhere
+  // meanwhile stays there.
+  const lost=!document.activeElement||document.activeElement===document.body;
+  if(lost&&list&&list.offsetParent){
+   const shown=diagManageFilteredItems().map(keyOf);
+   const at=order.indexOf(key);
+   const there=k=>shown.indexOf(k)>=0;
+   const target=there(key)?key:(order.slice(at+1).find(there)||order.slice(0,Math.max(at,0)).reverse().find(there));
+   const bin=target?list.querySelector('[data-manage-del="'+shown.indexOf(target)+'"] .pg-del-trigger'):null;
+   const next=bin||document.getElementById('diagManageSearch');
+   if(next&&next.focus) next.focus();
+  }
  }
+ return ok;
 }
 async function diagDeleteSelectedManageItems(){
+ // One delete at a time: a file whose own delete is running is not sent again.
+ if(diagManageDeleting){ toast('Wait for the running delete to finish',true); return; }
  const items=[];
  for(const key of diagManageSelected){
   const sep=key.indexOf(':');
@@ -4412,6 +4650,9 @@ async function diagDeleteSelectedManageItems(){
  if(!await pgConfirm({title:'Delete '+items.length+' custom file'+(items.length===1?'':'s')+'?',body:'The selected custom videos and images are removed from the generator.',acceptLabel:'Delete '+items.length+' file'+(items.length===1?'':'s'),destructive:true})) return;
  const btn=document.getElementById('diagManageDeleteSelectedBtn');
  if(btn) btn.disabled=true;
+ // The other way round as well: while these files go, no bin opens.
+ diagManageDeleting=DIAG_MANAGE_DELETING_SELECTED;
+ diagRenderManageList();
  try{
   if(activePattern&&items.some(it=>activePattern===diagAssetPatternToken(it.kind,it.filename))){
    await stopPattern();
@@ -4431,6 +4672,8 @@ async function diagDeleteSelectedManageItems(){
  }catch(e){
   toast(e&&e.message?e.message:'Bulk delete failed',true);
  } finally {
+  diagManageDeleting='';
+  diagRenderManageList();
   diagSyncManageSelectionUi();
  }
 }
@@ -4547,9 +4790,19 @@ document.getElementById('diagCustomImageInput').addEventListener('change',evt=>d
  document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
    const m=document.getElementById('diagBulkModal');
-   if(m&&m.style.display!=='none') diagCloseBulkModal();
+   if(!m||m.style.display==='none') return;
+   // An open delete button takes the key first, wherever the focus is
+   // (Safari on a Mac does not focus a button that was clicked).
+   if(pgDeleteButtonKeepOpen(m)) return;
+   diagCloseBulkModal();
   }
  });
+ // A bin scrolled out of view no longer asks (Escape would close it, unseen,
+ // instead of the dialog): by the list, or by the dialog itself in a low
+ // window. Scroll events do not bubble, so they are caught on the way down.
+ const manageList=document.getElementById('diagManageList');
+ const bulkModal=document.getElementById('diagBulkModal');
+ if(bulkModal) bulkModal.addEventListener('scroll',()=>pgDeleteButtonCloseAll(manageList,true),{capture:true,passive:true});
 })();
 function buildCalPatterns(){
  // Greyscale, Color Checker and Saturation Sweep grids were removed from the
