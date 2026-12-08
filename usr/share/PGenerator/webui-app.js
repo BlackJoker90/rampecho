@@ -53,12 +53,17 @@ const pgDeleteButtons=new WeakMap();
 // detail 0, a pointer's 1 and up). Only time in which the page answered
 // counts (PG_DELETE_BUTTON_BEAT_MS), and no more than the press's own event
 // says (pgEventTime): a press that waited behind a busy page is handled
-// late, and an engine may stamp it then or on another clock; it must not
-// look later than it was.
+// late, and an engine may stamp it then or on another clock. So a press is
+// taken once the page has answered for this long in all since the opening;
+// one that comes before deletes nothing and has to be made again, also
+// right after a busy stretch.
 const PG_DELETE_BUTTON_ARM_MS=500;
-// The open tile counts its time in beats of this length, and the gap between
-// two of them counts for two at most: more than that was the page not
-// answering, and a press handed over after it gains nothing from it.
+// The open tile counts its time in beats of this length, and at every press
+// it judges. The gap between two counts counts for two beats at most: the
+// rest of it was the page not answering. A stretch in which the page did not
+// answer so adds 50 ms at most to the time, however long it was; where the
+// engine does not stamp a press with the time it was made, a press made
+// that much before the half second, per such stretch, can be taken.
 const PG_DELETE_BUTTON_BEAT_MS=25;
 // How long the tile stays "wide" after it closes: its width transition
 // (.62 s, webui-theme.css) and a little more.
@@ -71,6 +76,14 @@ function pgEventTime(e){
  const now=performance.now(), at=e?e.timeStamp:0;
  return at>0&&at<=now&&now-at<10000?at:now;
 }
+// A finger or a pen was lifted and nothing has been pressed since: a
+// mousedown that comes now is the one the browser makes up for that touch at
+// its release. Known by the order of the events, not by their time (an
+// engine may stamp the two on different clocks, and a busy page hands them
+// over late). Listened for once, for the whole page.
+let pgTouchLifted=false;
+document.addEventListener('pointerdown',()=>{ pgTouchLifted=false; },true);
+document.addEventListener('pointerup',e=>{ pgTouchLifted=!!e.pointerType&&e.pointerType!=='mouse'; },true);
 function pgDeleteButtonHtml(attrs,name,pending,locked){
  const ico='viewBox="0 0 24 24" aria-hidden="true"';
  return '<div class="pg-del" '+attrs+' data-state="closed" data-status="'+(pending?'pending':'idle')+'">'
@@ -151,11 +164,18 @@ function pgDeleteButtonBind(el,opts){
  // Where the press began that a click on Confirm ends, and whether that was
  // late enough after the opening. A second button pressed while one is held
  // sends no pointerdown, only mousedown; after a touch, mousedown comes late
- // (at the release) and does not count.
+ // (at the release) and does not count. Where it is all the tile gets of a
+ // touch, the finger went down outside the tile, on the place Confirm took
+ // when the keyboard or a mouse opened the bin under it: that press did not
+ // begin on Confirm and deletes nothing.
  const press=e=>({onYes:!!(e.target&&e.target.closest&&e.target.closest('.pg-del-yes')),
   late:el.dataset.state==='open'&&openFor(e)>=PG_DELETE_BUTTON_ARM_MS});
  el.addEventListener('pointerdown',e=>{ b.down=press(e); });
- el.addEventListener('mousedown',e=>{ if(!b.down) b.down=press(e); });
+ el.addEventListener('mousedown',e=>{
+  if(b.down) return;
+  if(pgTouchLifted){ pgTouchLifted=false; b.down={onYes:false,late:false}; }
+  else b.down=press(e);
+ });
  el.querySelector('.pg-del-no').addEventListener('click',()=>{ if(b.keep()) trigger.focus(); });
  el.querySelector('.pg-del-yes').addEventListener('click',e=>{
   // The panel is still painted while it fades out: a click then asks nothing.
