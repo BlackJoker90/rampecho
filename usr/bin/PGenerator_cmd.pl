@@ -1215,13 +1215,126 @@ sub hdmi_connector_props(@) {
 ###############################################
 #                Halt function                #
 ###############################################
+# HALT [key value ...]: the pairs are PGenerator.conf settings for the next
+# start (the WebUI's power-off sends SDR 1080p 60 Hz, webui.pm
+# webui_power_off_next_start). They are written here, once the daemon and
+# the renderer are stopped: nothing reads the conf any more, so the picture
+# and the codes stay what they were until the power goes, and nothing still
+# running takes the conf of the next start for the signal it sends now.
+# The power-off goes on whatever becomes of the write.
 sub halt(@) {
+ my @next_start=@ARGV[1..$#ARGV];
  &persist_meter_settings_legacy();
+ &halt_watchdog_pause(1);
  # Same teardown as reboot(): see stop_renderer_for_shutdown().
  &process_pid("$pattern_generator.pl","kill");
  &stop_renderer_for_shutdown();
+ if(@next_start) {
+  my $why=eval { &halt_conf_write(@next_start) } // "the write died";
+  &boot_time_mark("shutdown: settings for the next start ".($why eq "" ? "written" : "not written ($why)"));
+ }
  &reset_hdmi_output();
- system("$halt");
+ my $down=system("$halt");
+ &halt_watchdog_pause(0) if($down != 0);
+ # $halt returns while the system is still going down. The lock stays
+ # held for that time (halt_conf_write); a power-off that did not start
+ # gives it back at once, the next conf write would wait on it for ever.
+ if($halt_conf_lock) {
+  sleep(20) if($down == 0);
+  close($halt_conf_lock);
+  undef $halt_conf_lock;
+ }
+}
+
+# The WebUI watchdog (pgenerator-webui-watchdog.sh, cron each minute) starts
+# a daemon it finds dead again: during the halt that would bring daemon and
+# renderer up once more, from the conf just written. Its pause file holds it
+# off. The stamp is set back so that the pause ends by itself after
+# $halt_watchdog_pause seconds, also where /tmp outlives the power-off (the
+# watchdog drops a pause older than its PAUSE_MAX_SECONDS).
+# A pause that lasts longer, an update's, is left as it is; one still
+# running that ends sooner is made to last as long as the halt's, and stays
+# the other's. halt_watchdog_pause(0) (the power-off did not start) takes
+# away only a pause this halt set up where there was none and that still
+# holds its stamp: never another halt's or an update's.
+# Set at compile time: the actions at the top of this file run before the
+# statements down here.
+BEGIN {
+ $watchdog_pause_file="/tmp/pgenerator-watchdog.pause";
+ $watchdog_pause_max=1800;
+ $halt_watchdog_pause=120;
+}
+sub halt_watchdog_pause_stamp (@) {
+ open(my $fh,"<",$watchdog_pause_file) or return undef;
+ my $has=<$fh>;
+ close($fh);
+ return (defined $has && $has =~/^(\d{1,15})\s*\z/) ? $1 : undef;
+}
+sub halt_watchdog_pause (@) {
+ my $on=shift;
+ my $has=&halt_watchdog_pause_stamp();
+ if(!$on) {
+  unlink($watchdog_pause_file) if(defined $halt_watchdog_paused && defined $has && $has == $halt_watchdog_paused);
+  undef $halt_watchdog_paused;
+  return;
+ }
+ my $now=time();
+ my $stamp=$now-$watchdog_pause_max+$halt_watchdog_pause;
+ return if(defined $has && $has >= $stamp);
+ my $running=(defined $has && $has+$watchdog_pause_max > $now) ? 1 : 0;
+ if(open(my $fh,">",$watchdog_pause_file)) {
+  print $fh "$stamp\n";
+  $halt_watchdog_paused=$stamp if(close($fh) && !$running);
+ }
+}
+
+# The lock on PGenerator.conf taken for the halt's write and kept until
+# this process ends: a helper still in flight (the daemon that started it
+# is gone, the helper is not) waits on it and so cannot write after the
+# halt's write.
+our $halt_conf_lock;
+
+# Lays the HALT pairs over PGenerator.conf (an empty value deletes the
+# key). Returns "" once the conf reads back as written, else why it was
+# not written; the conf is then the old one. A key or value the conf
+# writers refuse drops the whole list, a half-written set of signal keys
+# is no signal. A conf that is not there is not made from the list alone.
+# The lock is waited for 3 s at most: a helper that hangs with it must not
+# hold the power-off up, the write is then made without.
+sub halt_conf_write (@) {
+ my @pairs=@_;
+ return "no key for the last value" if(@pairs % 2);
+ return "no conf" if(!-e $pattern_conf);
+ for(my $i=0; $i < $#pairs; $i+=2) {
+  return "key refused" if($pairs[$i] !~/^\w+\z/ || $pairs[$i] =~/^(ip_pattern|port_pattern|update_repo)\z/);
+  return "value of $pairs[$i] refused" if(!&pgenerator_conf_value_ok($pairs[$i+1]));
+ }
+ my $locked=0;
+ if(open($halt_conf_lock,">>","$pattern_conf.lock")) {
+  for(my $i=0; $i < 30; $i++) {
+   last if($locked=flock($halt_conf_lock,LOCK_EX|LOCK_NB) ? 1 : 0);
+   select(undef,undef,undef,0.1);
+  }
+ } else {
+  undef $halt_conf_lock;
+ }
+ my $written=eval { &pgenerator_conf_update(sub {
+  my $content = shift;
+  for(my $i=0; $i < $#pairs; $i+=2) {
+   $content = &pgenerator_conf_set_pair($content,$pairs[$i],$pairs[$i+1]);
+  }
+  return $content;
+ },{locked=>$locked}) };
+ if(!$written) {
+  # Nothing of the halt's to keep others from writing after.
+  close($halt_conf_lock) if($halt_conf_lock);
+  undef $halt_conf_lock;
+  return defined $written ? "conf not written" : "the write died";
+ }
+ # The power goes within seconds: the write must not stay in the page
+ # cache (the read-back above reads it from there).
+ system("timeout 3 $sync >/dev/null 2>&1");
+ return "";
 }
 
 sub persist_meter_settings_legacy(@) {
@@ -1594,9 +1707,15 @@ sub read_pgenerator_conf_text (@) {
 # back for that case.
 sub pgenerator_conf_update (@) {
  my $change = shift;
+ # The halt's write brings the lock it took, or failed to take, and keeps
+ # it (halt_conf_write): {locked=>0|1}. A second handle here would wait on
+ # the first one for ever.
+ my $held = shift;
  my $lock;
  my $locked = 0;
- if(open($lock,">>","$pattern_conf.lock")) {
+ if($held) {
+  $locked = $held->{locked} ? 1 : 0;
+ } elsif(open($lock,">>","$pattern_conf.lock")) {
   $locked = flock($lock,LOCK_EX) ? 1 : 0;
  } else {
   undef $lock;

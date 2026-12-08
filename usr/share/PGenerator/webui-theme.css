@@ -1064,6 +1064,10 @@ transition:opacity .15s ease-out,transform .15s ease-out;z-index:999;pointer-eve
 .pg-modal-in>:first-child{animation:pg-modal-card-in var(--duration-fast) var(--ease-out)}
 body.layout-desktop :is(#customCcssEditorModal,#meterLutToolsModal,#meterIccProfileModal).pg-modal-in,
 body.layout-desktop :is(#customCcssEditorModal,#meterLutToolsModal,#meterIccProfileModal).pg-modal-in>:first-child{animation:none}
+/* A choice dialog's box or radio with its label is one target: the row, not
+   the 16 px control (24 px under a fine pointer, 44 px on touch). */
+.pg-choice-row{box-sizing:border-box;min-height:24px;padding:2px 0}
+@media(pointer:coarse){.pg-choice-row{min-height:44px;padding:12px 0}}
 @media(prefers-reduced-motion:reduce){.pg-modal-in>:first-child{animation:none}}
 /* Apply Settings modal: full-screen mask with a small centered card.
    Shown when the operator clicks "Apply & Restart" on the display-settings

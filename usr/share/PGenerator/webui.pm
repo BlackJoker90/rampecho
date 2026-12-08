@@ -2841,13 +2841,27 @@ sub webui_handle_request (@) {
    elsif($path eq "/api/power") {
     # Power-off request. Reply before issuing HALT so the client sees a
     # clean response before the kernel brings userspace down.
+    # With "safe_mode" (the default) the HALT carries the conf of the next
+    # start, SDR 1080p 60 Hz, for the root helper to write once the daemon
+    # and the renderer are stopped (webui_power_off_next_start). What was
+    # handed over is in the reply; nothing of it stops the power-off.
     my $r='{"status":"ok","message":"Shutting down..."}';
+    my @halt=("HALT");
+    if(&webui_power_safe_mode_wanted($body)) {
+     my ($next,@pairs)=&webui_power_off_next_start();
+     push(@halt,@pairs);
+     $r='{"status":"ok","message":"Shutting down...","safe_mode":{"planned":'.($next->{"planned"} ? 'true' : 'false').
+        ',"signal_mode":"'.&_webui_json_escape($next->{"signal_mode"}).'","mode_idx":"'.&_webui_json_escape($next->{"mode_idx"}).
+        '","mode":"'.&_webui_json_escape($next->{"mode"}).'","reason":"'.&_webui_json_escape($next->{"reason"}).'"}}';
+    }
     my $len=length($r);
     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$r";
     close($client);
     undef $client;
-    my $cmd_b64=encode_base64("HALT","");
-    system("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
+    # The words as sudo() encodes them: an empty value (a key to delete)
+    # keeps its place.
+    my $words=&sudo_words(@halt);
+    system("(sleep 2 && $pg_cmd_env=\"$words\" sudo /usr/bin/PGenerator_cmd.pl) &");
    }
    elsif($path eq "/api/modes") {
     my $json=&webui_modes_json();
@@ -12299,11 +12313,143 @@ sub webui_apply_conf_only (@) {
  return wantarray ? ($result,0) : $result;
 }
 
+# POST /api/power: does the request ask for SDR 1080p 60 Hz at the next
+# start? The default is yes, so a client that sends no body (curl, a page
+# from before this option) gets it; only an explicit false (JSON false, 0,
+# "0", "false", "no", "off") turns it off. A body that is not a JSON object
+# names nothing and counts as the default: the power-off is not refused.
+sub webui_power_safe_mode_wanted (@) {
+ my $body=shift;
+ return 1 if(!defined($body) || $body!~/\S/);
+ my $decoded=eval { require JSON::PP; JSON::PP->new->decode($body) };
+ return 1 if(ref($decoded) ne "HASH" || !defined($decoded->{"safe_mode"}));
+ my $v=$decoded->{"safe_mode"};
+ return 0 if(ref($v) eq "JSON::PP::Boolean" && !$v);
+ return 0 if(!ref($v) && $v=~/^(?:0|false|no|off)$/i);
+ return 1;
+}
+
+# The EDID's 1920x1080 progressive 60.00 Hz mode of the connected display in
+# "modetest -c" output: (index, timing, modes listed). The userdef copy of
+# the video= boot mode does not count: it has no CTA sync polarity and goes
+# out with VIC 0 and a full-range AVI. Of several the preferred one, else
+# the lowest index. Index and timing are undef without such a mode.
+sub webui_power_off_mode (@) {
+ my $mt=shift;
+ my %types;
+ my $timings=&mode_timing_modes($mt,\%types);
+ my @fit=grep { $timings->{$_}=~/^1920x1080\@(\d+(?:\.\d+)?):/ && abs($1-60) < 0.01 && ($types{$_} // "")!~/userdef/ } sort { $a <=> $b } keys %$timings;
+ my ($idx)=((grep { $types{$_}=~/preferred/ } @fit),@fit);
+ return (defined $idx ? ($idx,$timings->{$idx}) : (undef,undef),scalar(keys %$timings));
+}
+
+# The conf of the next start for a power-off that asks for it: SDR at the
+# display's 1920x1080 60 Hz mode. Returns ($out,@pairs). The pairs (key,
+# value, ...; an empty value deletes the key) go to the root helper with
+# HALT, which writes them once the daemon and the renderer are stopped
+# (PGenerator_cmd.pl halt): until the power goes the conf is the running
+# signal's, and nothing here changes it, the picture or the codes. (The
+# plan reads the conf file into memory first, as every settings request
+# does: where the two differed, memory is the file's from then on.)
+# $out is the reply's "safe_mode": "planned" (the pairs were handed over;
+# whether they reached the conf is in the Boot Times log and in /api/signal
+# after the next start), "signal_mode" and "mode_idx" (what the pairs set),
+# "mode" ("1920x1080 60 Hz" when the mode is part of them) and "reason"
+# (why not, or why SDR only). Without such a mode in the display's list,
+# without a display, or when SDR with that mode is not accepted, only SDR is
+# set and the mode stays.
+# What the pairs hold is worked out by webui_apply_config in its plan mode,
+# so the coupled keys and the way out of Dolby Vision are the ones of every
+# settings change. They name every signal key, changed or not: a conf write
+# between this request and the halt (calibration software, another browser)
+# then leaves no mix of two signals behind. The HDR metadata keys are not
+# among them: a running HDR Metadata Cycle is not ended here, the daemon's
+# next start puts its saved values back (webui_hdr_cycle_end).
+# Never dies and does not wait on anything but one read of the mode list
+# (3 s at most).
+sub webui_power_off_next_start (@) {
+ my $out={planned=>0,signal_mode=>"",mode_idx=>"",mode=>"",reason=>""};
+ my @pairs=eval { &_webui_power_off_next_start($out) };
+ if($@) {
+  my $err=$@; $err=~s/\s+/ /g; $err=~s/^ | $//g; $err=substr($err,0,160);
+  @pairs=();
+  @$out{qw(planned signal_mode mode_idx mode)}=(0,"","","");
+  $out->{"reason"}="The settings for the next start could not be worked out ($err).";
+ }
+ &log("WebUI: power-off, next start: ".($out->{"planned"} ? "SDR".($out->{"mode"} ne "" ? " $out->{mode} (mode_idx $out->{mode_idx})" : ", mode left as it is") : "left as it is").($out->{"reason"} ne "" ? ": $out->{reason}" : ""));
+ return ($out,@pairs);
+}
+
+sub _webui_power_off_next_start (@) {
+ my $out=shift;
+ # The display's mode list is read once and handed to the plan: one list
+ # for the choice of the mode and for every check, and one wait of 3 s at
+ # most when the display does not answer.
+ my $mt=`timeout 3 $modetest -c 2>/dev/null`;
+ $mt="" if(!defined $mt);
+ my ($idx,$timing,$listed)=&webui_power_off_mode($mt);
+ my %set=("signal_mode"=>"sdr");
+ if(defined $idx) {
+  $set{"mode_idx"}="$idx";
+ } elsif(!$listed) {
+  $out->{"reason"}="No mode list could be read (no HDMI display connected, or it did not answer), so only SDR is set and the mode stays.";
+ } else {
+  $out->{"reason"}="This display lists no 1920x1080 60 Hz mode, so only SDR is set and the mode stays.";
+ }
+ my $refusal=sub {
+  my $r=eval { JSON::PP->new->decode($_[0]) };
+  return (ref($r) eq "HASH" && defined($r->{"message"}) && $r->{"message"} ne "") ? $r->{"message"} : "The settings were not accepted.";
+ };
+ my ($plan)=&webui_apply_config(JSON::PP->new->canonical->encode(\%set),{local=>1,plan=>1,modes=>$mt});
+ if(ref($plan) ne "HASH" && defined $idx) {
+  # SDR with the mode was not accepted (the signal check does not take
+  # it): SDR alone then.
+  &log("WebUI: power-off, next start: 1920x1080 60 Hz (mode_idx $idx) not accepted: ".$refusal->($plan));
+  undef $idx;
+  delete $set{"mode_idx"};
+  ($plan)=&webui_apply_config(JSON::PP->new->canonical->encode(\%set),{local=>1,plan=>1,modes=>$mt});
+  $out->{"reason"}="The 1920x1080 60 Hz mode was not accepted, so only SDR is set and the mode stays.";
+ }
+ if(ref($plan) ne "HASH") {
+  $out->{"reason"}=$refusal->($plan);
+  return ();
+ }
+ my %target=%{$plan->{"changes"}};
+ # The timing goes with the mode: a port or display change before the next
+ # start makes mode_idx_follow_timing (command.pm) follow the recorded
+ # timing, which would be the old mode's.
+ @target{qw(mode_timing mode_timing_idx)}=($timing,"$idx") if(defined $idx && defined $target{"mode_idx"} && $target{"mode_idx"} eq "$idx");
+ delete @target{qw(ip_pattern port_pattern update_repo)};
+ foreach my $k (@signal_conf_keys,qw(mode_timing mode_timing_idx pre_dv_rgb_quant_range pre_dv_max_bpc pre_dv_color_format)) {
+  $target{$k}=defined($plan->{"conf"}->{$k}) ? "$plan->{conf}->{$k}" : "" if(!exists $target{$k});
+ }
+ # In the order of an apply: by key, the deletes last (the helper writes
+ # dv_metadata and dv_map_mode as a pair, so the order decides the result).
+ my @pairs=((map { ($_,"$target{$_}") } grep { "$target{$_}" ne "" } sort keys %target),
+            (map { ($_,"") } grep { "$target{$_}" eq "" } sort keys %target));
+ $out->{"planned"}=1;
+ $out->{"signal_mode"}="sdr";
+ $out->{"mode_idx"}=$target{"mode_idx"};
+ $out->{"mode"}="1920x1080 60 Hz" if(defined $idx);
+ return @pairs;
+}
+
 # $opts->{local}: the request came from this device (the self-test posts
 # over 127.0.0.1). Internal calls pass no $opts and count as local.
+# $opts->{plan}: work out what the request would put into the conf and
+# return it as {changes=>{...},conf=>{...}} (the derived keys, and the conf
+# they were derived from) for a caller that has it written later, once
+# nothing reads the conf any more (the power-off: webui_power_off_next_start).
+# Nothing is written, restarted or remembered; an HDR Metadata Cycle keeps
+# running, and calibration software that holds the signal is not asked: its
+# signal is not touched. A request that would be refused is, as otherwise.
 sub webui_apply_config (@) {
  my $body=shift;
  my $opts=shift || {local=>1};
+ # A plan brings the display's mode list it was made from ("" when it
+ # could not be read): every check below then uses that one list and none
+ # reads it again.
+ my $plan_modes=($opts->{plan} && defined $opts->{modes}) ? "$opts->{modes}" : undef;
  my $need_restart=0;
  my %changed_restart_keys=();
  &webui_reload_pgenerator_conf();
@@ -12361,7 +12507,7 @@ sub webui_apply_config (@) {
  # A running HDR Metadata Cycle holds its step's Max Luma and MaxCLL in the
  # conf. A post that touches the signal ends it first: what follows then
  # compares against, and keeps, the values that were set before the cycle.
- &webui_hdr_cycle_end("settings are applied",1) if(-e &webui_hdr_cycle_state_file() && grep { exists $changes{$_} } (@signal_conf_keys,@signal_metadata_keys));
+ &webui_hdr_cycle_end("settings are applied",1) if(!$opts->{plan} && -e &webui_hdr_cycle_state_file() && grep { exists $changes{$_} } (@signal_conf_keys,@signal_metadata_keys));
   # As posted, before the derivations below: what was quietly changed is
   # reported back (adjusted).
   my %posted=%changes;
@@ -12370,7 +12516,7 @@ sub webui_apply_config (@) {
  # one is refused before anything is derived or written. Judged on what was
  # posted, so another setting still saves. The self-test stops on its own
  # when such a session starts; its restore passes.
- if(!$selftest) {
+ if(!$selftest && !$opts->{plan}) {
   my $owner_change=0;
   foreach my $k (@signal_conf_keys,qw(min_luma max_luma max_cll max_fall)) {
    next if(!exists $posted{$k});
@@ -12539,8 +12685,8 @@ sub webui_apply_config (@) {
   push(@tries,{%pre_dv_floor});
   # One modetest read for the trials (signal_mode_info runs it per check
   # otherwise); none to be had: each check reads it itself.
-  my $modetest_out=`timeout 3 $modetest -c 2>/dev/null`;
-  $modetest_out=undef if(!defined $modetest_out || $modetest_out eq "");
+  my $modetest_out=defined($plan_modes) ? $plan_modes : `timeout 3 $modetest -c 2>/dev/null`;
+  $modetest_out=undef if(!defined($plan_modes) && (!defined $modetest_out || $modetest_out eq ""));
   my %tried;
   foreach my $i (0..$#tries) {
    my $try=$tries[$i];
@@ -12615,7 +12761,7 @@ sub webui_apply_config (@) {
    return wantarray ? ($result,0) : $result;
   }
   my $mode_idx=$changes{"mode_idx"};
-  my $mt=`timeout 3 $modetest -c 2>/dev/null`;
+  my $mt=defined($plan_modes) ? $plan_modes : `timeout 3 $modetest -c 2>/dev/null`;
   if($mt=~/^\s*#$mode_idx\s+\S+\s+[\d.]+\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s+(\d+)\s+/m) {
    $requested_mode_clock=$1;
   } else {
@@ -12781,7 +12927,7 @@ sub webui_apply_config (@) {
   $signal_changed=1 if("$changes{$k}" ne (defined($pgenerator_conf{$k}) ? "$pgenerator_conf{$k}" : ""));
  }
  if($signal_changed) {
-  my ($check,$req)=eval { &signal_check_conf(\%signal_after) };
+  my ($check,$req)=eval { &signal_check_conf(\%signal_after,$plan_modes) };
   if($check && !$check->{ok}) {
    my $alt=@{$check->{alternatives} || []} ? " Works here: ".join(", ",@{$check->{alternatives}})."." : "";
    &log("WebUI: settings refused (".&signal_request_label($req)."): $check->{reason}");
@@ -12813,6 +12959,7 @@ sub webui_apply_config (@) {
     dv_status is_ll_dovi is_std_dovi dv_interface dv_profile dv_packet dv_metadata dv_color_space dv_map_mode dv_transport dv_ll_rgb
     dv_signal_range dv_pq_source);
 
+  return {changes=>{%changes},conf=>{%pgenerator_conf}} if($opts->{plan});
   my @conf_writes=();
   my @conf_deletes=();
   my %conf_written=();

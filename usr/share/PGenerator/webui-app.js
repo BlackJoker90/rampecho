@@ -5925,12 +5925,44 @@ function pgRebootProgress(bootId){
 }
 let _powerOffRequested=false;
 async function shutdownDevice(){
- if(!await pgConfirm({title:'Power off the Pi?',body:'The WebUI will become unreachable until you power-cycle the device.',acceptLabel:'Power off Pi',destructive:true})) return;
+ // The box is ticked every time the dialog opens (not remembered): the next
+ // start then begins in SDR 1080p 60 Hz, whatever was set last. The Pi
+ // writes that as it halts; the signal on the cable stays until then.
+ const choice=await meterShowChoiceModal({title:'Power off the Pi?',body:'The WebUI will become unreachable until you power-cycle the device.',
+  acceptLabel:'Power off Pi',cancelLabel:'Cancel',destructive:true,
+  checkboxes:[{id:'safe_mode',label:'Set SDR 1080p 60 Hz for the next start',checked:true}]});
+ if(!choice) return;
+ const safe=!(typeof choice==='object'&&choice.safe_mode===false);
  _powerOffRequested=true;
  setPowerButtonState(false);
  toast('Shutting down…');
  await flushMeterSettings(3000);
- try{ await fetchJSON('/api/power',{method:'POST'}); }catch(e){}
+ let reply=null;
+ // The Pi reads the display's mode list before it answers, so allow more
+ // than the default 8 s; the power-off follows the answer, and a request
+ // that got no answer says nothing the user can act on once the Pi is going
+ // down.
+ const asked=Date.now();
+ try{ reply=await fetchJSON('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({safe_mode:safe}),_quiet:true,_timeoutMs:20000}); }catch(e){}
+ // An error answer is the one case with something to act on: the Pi
+ // answers before it queues the halt, so it refused the request and stays
+ // on (a body that did not arrive whole, for one). The button comes back.
+ const failed=!reply&&_pgFetchFail&&_pgFetchFail.at>=asked&&_pgFetchFail.kind==='http';
+ if(failed||(reply&&reply.status==='error')){
+  _powerOffRequested=false;
+  setPowerButtonState(true);
+  const why=String((reply&&reply.message)||'').trim();
+  toast('The Pi did not accept the power-off and is still on.'+(why?' '+why+(/[.!?…]$/.test(why)?'':'.'):'')+' Try again.',true);
+  return;
+ }
+ const sm=reply&&reply.safe_mode;
+ if(!safe||!sm) return;
+ // "planned": handed to the halt, which writes it. Only what falls short of
+ // SDR 1080p 60 Hz is shown; the Pi says why.
+ const why=String(sm.reason||'').trim();
+ if(sm.planned&&sm.mode) toast('Next start: SDR 1080p 60 Hz. Shutting down…');
+ else if(sm.planned) toast('The next start will be SDR, but not 1080p 60 Hz. '+(why?why+' ':'')+'Shutting down…','warn');
+ else toast('The next start will use the signal as it is now. '+(why?why+' ':'')+'Shutting down…','warn');
 }
 function setPowerButtonState(online){
  const b=document.getElementById('pwrBtn');

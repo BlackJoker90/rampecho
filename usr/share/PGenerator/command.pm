@@ -55,8 +55,11 @@ sub auto_select_4k_mode (@) {
 # {idx => timing} of the first connected connector in modetest -c output.
 # Timing: name@refresh:h,v timings:clock:flags, e.g.
 # 1920x1080@60.00:1920,2008,2052,2200,1080,1084,1089,1125:148500:phsync,pvsync
+# A hash ref as second argument is filled with {idx => type}, the text
+# after "type:" ("preferred, driver", "userdef, driver").
 sub mode_timing_modes (@) {
  my $out=shift;
+ my $types=shift;
  my %modes;
  my $in=0;
  foreach my $line (split(/\n/,defined $out ? $out : "")) {
@@ -66,11 +69,12 @@ sub mode_timing_modes (@) {
    next;
   }
   next if(!$in);
-  if($line=~/^\s*#(\d+)\s+(\S+)\s+([\d.]+)\s+((?:\d+\s+){8})(\d+)\s+flags:\s*([^;]*);/) {
-   my ($idx,$name,$refresh,$t,$clock,$flags)=($1,$2,$3,$4,$5,$6);
+  if($line=~/^\s*#(\d+)\s+(\S+)\s+([\d.]+)\s+((?:\d+\s+){8})(\d+)\s+flags:\s*([^;]*);\s*(?:type:\s*(.*))?/) {
+   my ($idx,$name,$refresh,$t,$clock,$flags,$type)=($1,$2,$3,$4,$5,$6,$7);
    $t=~s/\s+$//; $t=~s/\s+/,/g;
    $flags=~s/\s+//g;
    $modes{$idx}="$name\@$refresh:$t:$clock:$flags";
+   $types->{$idx}=defined $type ? $type : "" if(ref($types) eq "HASH");
   }
  }
  return \%modes;
@@ -3604,17 +3608,22 @@ sub stats(@) {
 # The helper splits $PG_CMD on spaces and decodes each word. An empty
 # argument encodes to nothing and would vanish, shifting every later one
 # into its place: it goes as "=", which decodes to "".
-sub sudo(@) {
+sub sudo_words (@) {
  my @arg_base64 = ();
  for(@_) {
   my $arg = defined($_) ? $_ : "";
   push(@arg_base64,($arg eq "") ? "=" : encode_base64($arg,""));
  }
+ return "@arg_base64";
+}
+
+sub sudo(@) {
+ my $words = &sudo_words(@_);
  # Seconds an action may run. WIFI_APPLYCONF waits up to 20 s for the
  # association and up to 18 s for the DHCP lease (wifi_apply_conf); cut at
  # 15 s it printed nothing and the WebUI reported a failed join (#22).
  my $limit=((defined($_[0]) ? $_[0] : "") eq "WIFI_APPLYCONF") ? 60 : 15;
- return `$pg_cmd_env="@arg_base64" timeout $limit $sudo_cmd`;
+ return `$pg_cmd_env="$words" timeout $limit $sudo_cmd`;
 }
 
 ###############################################

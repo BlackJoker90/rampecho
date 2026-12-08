@@ -642,7 +642,7 @@ Layout, zoom, **14 themes** in a Dark and a Light group (Glow is the default), S
 
 **Don't need the meter tools?** Settings → UI Settings → **Measure Workspaces → Hide** removes Calibration, Meter Profiler, 3D LUT and Display Profiler from the navigation, along with the meter status in the header. Saved measurements, profiles and LUTs are kept, and **Show** brings everything back. The choice is stored per browser.
 
-The header shows the connection, HDMI display, calibration software, meter and temperature at a glance. Restart and power-off are one tap away.
+The header shows the connection, HDMI display, calibration software, meter and temperature at a glance. Restart and power-off are one tap away. The power-off dialog has a box, ticked every time, that sets SDR 1080p 60 Hz for the next start: the Pi writes it into its configuration as it halts, once the output has stopped, so the signal on the cable stays as it is until then and the next start begins in SDR 1920x1080 60 Hz instead of the last signal you set (for example HDR10 or Dolby Vision). Untick it to keep the signal as it is. Without a 1080p 60 Hz mode in the display's list, or without a display, only SDR is set and the mode stays; the page says so before the Pi goes down. Calibration software that is connected keeps its signal until the halt as well; the next start is SDR all the same.
 
 <details>
 <summary><b>Custom Diagnostic Video: Pi player limits</b></summary>
@@ -935,6 +935,7 @@ All endpoints are on port 80 and return JSON.
 - **GET** `/api/modes`: HDMI modes from the display EDID
 - **POST** `/api/restart`: Restart the pattern generator
 - **POST** `/api/reboot`: Reboot the device
+- **POST** `/api/power`: Power off the device. Body `{"safe_mode":true|false}`, default `true` (also for a POST without a body): the next start begins in SDR at the display's 1920x1080 60 Hz mode, with the colour format, bit depth and range you had (from before Dolby Vision when it was on). Nothing changes while the Pi runs: the settings are written as it halts, once the output has stopped. The reply carries `safe_mode` with `planned` (the settings were handed to the halt; the Boot Times log then says `shutdown: settings for the next start written`, or why not), `signal_mode` and `mode_idx` (what they set), `mode` (`1920x1080 60 Hz` when the mode is part of them) and `reason` (why SDR only: no such mode in the display's list, where a userdef copy of the boot mode does not count, no display, or a mode the signal check did not accept; or why nothing is planned)
 - **GET / POST** `/api/ui/move`: One-time hand-over of the browser's WebUI settings from the old address to `rampecho.local`: POST `{"items":{…}}` returns a token, GET `?token=` within ten minutes returns the items, POST `{"ack":"<token>"}` confirms they are stored, GET `?check=<token>` tells whether that happened (used by the page at `/rampecho-move`; at most four kept)
 - **GET / POST** `/api/ui/bootscreen-theme`: Read / store the theme colours for the TV's start and restart screen (`theme`, `colors`: nine `#rrggbb` values); the WebUI sends the latest theme choice in order, reports save failures with Retry, and retries an unsaved choice after a page reload
 - **GET** `/api/wifi/scan`: Scan for Wi-Fi networks

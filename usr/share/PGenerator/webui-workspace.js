@@ -6495,7 +6495,9 @@ function meterShowChoiceModal(options){
   card.setAttribute('aria-labelledby','meterAutoCalChoiceTitle');
   card.setAttribute('aria-describedby','meterAutoCalChoiceBody');
   card.tabIndex=-1;
-  card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--border,#1d2230);border-radius:10px;max-width:480px;width:100%;padding:20px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
+  // A card taller than the screen scrolls in itself, so its buttons stay in
+  // reach (dvh where the browser has it: the visible height on a phone).
+  card.style.cssText='background:var(--panel,#0f1320);border:1px solid var(--border,#1d2230);border-radius:10px;max-width:480px;width:100%;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow-y:auto;box-sizing:border-box;padding:20px;color:var(--text,#e3e6ef);box-shadow:0 18px 60px rgba(0,0,0,0.6);font-family:inherit';
   const title=document.createElement('div');
   title.style.cssText='font-size:1.0rem;font-weight:700;margin-bottom:12px;color:var(--text,#e3e6ef)';
   title.textContent=String(opts.title||'Confirm');
@@ -6510,7 +6512,7 @@ function meterShowChoiceModal(options){
    if(!opts.body) body.textContent='';
    body.appendChild(opts.bodyNode);
   }
-  if(opts.wide){ card.style.maxWidth='640px'; card.style.maxHeight='calc(100vh - 40px)'; card.style.overflowY='auto'; }
+  if(opts.wide) card.style.maxWidth='640px';
   const checks=Array.isArray(opts.checkboxes)?opts.checkboxes:[];
   const checkInputs={};
   const checkHost=document.createElement('div');
@@ -6518,6 +6520,8 @@ function meterShowChoiceModal(options){
   checks.forEach(c=>{
    if(!c||!c.id) return;
    const lab=document.createElement('label');
+   // The whole row is the target (pg-choice-row: 24 px, 44 px on touch).
+   lab.className='pg-choice-row';
    lab.style.cssText='display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-sm);color:var(--text,#e3e6ef);cursor:pointer;line-height:1.4';
    const inp=document.createElement('input');
    inp.type='checkbox';
@@ -6549,6 +6553,7 @@ function meterShowChoiceModal(options){
    g.options.forEach(opt=>{
     if(!opt||opt.value==null) return;
     const lab=document.createElement('label');
+    lab.className='pg-choice-row';
     lab.style.cssText='display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-sm);color:var(--text,#e3e6ef);cursor:pointer;line-height:1.4';
     const inp=document.createElement('input');
     inp.type='radio';
@@ -6616,7 +6621,9 @@ function meterShowChoiceModal(options){
   document.addEventListener('keydown',onKey,true);
   // Destructive confirms (reboot, power off, install, delete, discard) focus
   // Cancel so a stray Enter never commits them.
-  try{ (opts.destructive?cancelBtn:acceptBtn).focus(); }catch(e){}
+  // A card that scrolls opens at its title, not at the focused button.
+  try{ (opts.destructive?cancelBtn:acceptBtn).focus({preventScroll:true}); }catch(e){}
+  card.scrollTop=0;
  });
 }
 
