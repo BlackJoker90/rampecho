@@ -76,26 +76,45 @@ function pgEventTime(e){
  const now=performance.now(), at=e?e.timeStamp:0;
  return at>0&&at<=now&&now-at<10000?at:now;
 }
-// The finger or pen that was lifted and whose mousedown has not come yet
-// (its pointerId, null when there is none): the browser makes one up for a
-// touch at its release. pgMouseMadeUpFor is that id for the mousedown being
-// handled, null for a real press of a mouse button. Known by the order of
-// the events, not by their time (an engine may stamp the two on different
-// clocks, and a busy page hands them over late). A mouse does not end the
-// wait: its press comes as pointerdown with its own mousedown right behind
-// (pgMouseOwnNext), and may fall between the lift and the mousedown made up
-// for it. What ends it is that mousedown, wherever it lands, the click of
-// the finger or pen (a pen's mousedown comes at its press), or a finger or
-// pen that goes down again. Listened for once, for the whole page and
-// before any other handler.
-let pgTouchLifted=null, pgMouseMadeUpFor=null, pgMouseOwnNext=false;
-document.addEventListener('pointerdown',e=>{ pgMouseOwnNext=e.pointerType==='mouse'; if(!pgMouseOwnNext) pgTouchLifted=null; },true);
-document.addEventListener('pointerup',e=>{ pgMouseOwnNext=false; if(e.pointerType&&e.pointerType!=='mouse') pgTouchLifted=e.pointerId; },true);
-document.addEventListener('mousedown',()=>{
- if(pgMouseOwnNext){ pgMouseOwnNext=false; pgMouseMadeUpFor=null; return; }
- pgMouseMadeUpFor=pgTouchLifted; pgTouchLifted=null;
+// The fingers and pens that were lifted and whose mousedown has not come yet
+// (their pointerIds): the browser makes one up for a touch at
+// its release. pgMouseMadeUpFor holds them for the mousedown being handled,
+// null for a real press of a mouse button. Known by the order of the events,
+// not by their time (an engine may stamp the two on different clocks, and a
+// busy page hands them over late). A mouse does not end the wait: its press
+// comes as pointerdown with its own mousedown right behind (pgMouseOwnNext),
+// or, as the second button of two, as a mousedown whose buttons name the
+// other one (a made-up mousedown names one button or none); either may fall
+// between the lift and the mousedown made up for it. What ends it is that
+// mousedown, wherever it lands (every lift is used up by it: one that got
+// no mousedown, a touch a handler took, costs one press at most), the pointer's
+// own click where the engine names the pointer in it (a pen's mousedown
+// comes at its press), or a finger or pen that goes down again. Listened
+// for once, for the whole page and before any other handler.
+let pgTouchLifted=[], pgMouseMadeUpFor=null, pgMouseOwnNext=false;
+// Where each finger or pen went down, the last few of them: an engine that
+// names the pointer in its click (Chrome does, with real input:
+// t/webui_delete_button_touch.t) lets Confirm ask for that pointer's own
+// press, whatever order the events of several pointers came in.
+const pgPressStart=new Map();
+document.addEventListener('pointerdown',e=>{
+ pgMouseOwnNext=e.pointerType==='mouse';
+ if(pgMouseOwnNext) return;
+ pgTouchLifted=[];
+ pgPressStart.delete(e.pointerId); pgPressStart.set(e.pointerId,e.target);
+ if(pgPressStart.size>16) pgPressStart.delete(pgPressStart.keys().next().value);
 },true);
-document.addEventListener('click',e=>{ if(e.pointerType&&e.pointerType!=='mouse') pgTouchLifted=null; },true);
+document.addEventListener('pointerup',e=>{
+ pgMouseOwnNext=false;
+ if(e.pointerType&&e.pointerType!=='mouse'&&pgTouchLifted.indexOf(e.pointerId)<0) pgTouchLifted.push(e.pointerId);
+},true);
+document.addEventListener('mousedown',e=>{
+ if(pgMouseOwnNext||(e.buttons&~([1,4,2,8,16][e.button]||0))){ pgMouseOwnNext=false; pgMouseMadeUpFor=null; return; }
+ pgMouseMadeUpFor=pgTouchLifted.length?pgTouchLifted:null; pgTouchLifted=[];
+},true);
+document.addEventListener('click',e=>{
+ if(e.pointerType&&e.pointerType!=='mouse') pgTouchLifted=pgTouchLifted.filter(id=>id!==e.pointerId);
+},true);
 function pgDeleteButtonHtml(attrs,name,pending,locked){
  const ico='viewBox="0 0 24 24" aria-hidden="true"';
  return '<div class="pg-del" '+attrs+' data-state="closed" data-status="'+(pending?'pending':'idle')+'">'
@@ -188,7 +207,7 @@ function pgDeleteButtonBind(el,opts){
   // press did not begin on Confirm and deletes nothing, whatever another
   // pointer left on record.
   if(pgMouseMadeUpFor!==null){
-   if(!b.down||b.down.id!==pgMouseMadeUpFor) b.down={onYes:false,late:false,id:pgMouseMadeUpFor};
+   if(!b.down||pgMouseMadeUpFor.indexOf(b.down.id)<0) b.down={onYes:false,late:false,id:pgMouseMadeUpFor[0]};
    return;
   }
   // A second button pressed while one is held sends no pointerdown, only
@@ -200,6 +219,12 @@ function pgDeleteButtonBind(el,opts){
   // The panel is still painted while it fades out: a click then asks nothing.
   if(el.dataset.state!=='open') return;
   if(e.detail>0){
+   // Where the click names a finger or pen whose press is known, that press
+   // decides before anything on record: one that went down anywhere else
+   // than on this Confirm deletes nothing, and leaves what another pointer
+   // has on record to that pointer's own click.
+   const start=e.pointerType&&e.pointerType!=='mouse'?pgPressStart.get(e.pointerId):null;
+   if(start&&!(start.closest&&start.closest('.pg-del-yes')===e.currentTarget)) return;
    // A pointer's click: its press began on Confirm, after the time above.
    // A click that comes with no press at all (an assistive tool's) is
    // judged by its own time.
