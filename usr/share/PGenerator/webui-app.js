@@ -76,14 +76,26 @@ function pgEventTime(e){
  const now=performance.now(), at=e?e.timeStamp:0;
  return at>0&&at<=now&&now-at<10000?at:now;
 }
-// A finger or a pen was lifted and nothing has been pressed since: a
-// mousedown that comes now is the one the browser makes up for that touch at
-// its release. Known by the order of the events, not by their time (an
-// engine may stamp the two on different clocks, and a busy page hands them
-// over late). Listened for once, for the whole page.
-let pgTouchLifted=false;
-document.addEventListener('pointerdown',()=>{ pgTouchLifted=false; },true);
-document.addEventListener('pointerup',e=>{ pgTouchLifted=!!e.pointerType&&e.pointerType!=='mouse'; },true);
+// The finger or pen that was lifted and whose mousedown has not come yet
+// (its pointerId, null when there is none): the browser makes one up for a
+// touch at its release. pgMouseMadeUpFor is that id for the mousedown being
+// handled, null for a real press of a mouse button. Known by the order of
+// the events, not by their time (an engine may stamp the two on different
+// clocks, and a busy page hands them over late). A mouse does not end the
+// wait: its press comes as pointerdown with its own mousedown right behind
+// (pgMouseOwnNext), and may fall between the lift and the mousedown made up
+// for it. What ends it is that mousedown, wherever it lands, the click of
+// the finger or pen (a pen's mousedown comes at its press), or a finger or
+// pen that goes down again. Listened for once, for the whole page and
+// before any other handler.
+let pgTouchLifted=null, pgMouseMadeUpFor=null, pgMouseOwnNext=false;
+document.addEventListener('pointerdown',e=>{ pgMouseOwnNext=e.pointerType==='mouse'; if(!pgMouseOwnNext) pgTouchLifted=null; },true);
+document.addEventListener('pointerup',e=>{ pgMouseOwnNext=false; if(e.pointerType&&e.pointerType!=='mouse') pgTouchLifted=e.pointerId; },true);
+document.addEventListener('mousedown',()=>{
+ if(pgMouseOwnNext){ pgMouseOwnNext=false; pgMouseMadeUpFor=null; return; }
+ pgMouseMadeUpFor=pgTouchLifted; pgTouchLifted=null;
+},true);
+document.addEventListener('click',e=>{ if(e.pointerType&&e.pointerType!=='mouse') pgTouchLifted=null; },true);
 function pgDeleteButtonHtml(attrs,name,pending,locked){
  const ico='viewBox="0 0 24 24" aria-hidden="true"';
  return '<div class="pg-del" '+attrs+' data-state="closed" data-status="'+(pending?'pending':'idle')+'">'
@@ -161,20 +173,27 @@ function pgDeleteButtonBind(el,opts){
   // stays on record: it began before this opening and deletes nothing.
   if(b.down&&b.down.onYes) b.down.late=false; else b.down=null;
  });
- // Where the press began that a click on Confirm ends, and whether that was
- // late enough after the opening. A second button pressed while one is held
- // sends no pointerdown, only mousedown; after a touch, mousedown comes late
- // (at the release) and does not count. Where it is all the tile gets of a
- // touch, the finger went down outside the tile, on the place Confirm took
- // when the keyboard or a mouse opened the bin under it: that press did not
- // begin on Confirm and deletes nothing.
+ // Where the press began that a click on Confirm ends, whether that was
+ // late enough after the opening, and whose it was (id: its pointer; a
+ // mousedown has none). Only the main button, a finger or a pen's tip press:
+ // another button's press ends in no click and would stay on record.
  const press=e=>({onYes:!!(e.target&&e.target.closest&&e.target.closest('.pg-del-yes')),
-  late:el.dataset.state==='open'&&openFor(e)>=PG_DELETE_BUTTON_ARM_MS});
- el.addEventListener('pointerdown',e=>{ b.down=press(e); });
+  late:el.dataset.state==='open'&&openFor(e)>=PG_DELETE_BUTTON_ARM_MS,id:e.pointerId});
+ el.addEventListener('pointerdown',e=>{ if(e.button===0) b.down=press(e); });
  el.addEventListener('mousedown',e=>{
-  if(b.down) return;
-  if(pgTouchLifted){ pgTouchLifted=false; b.down={onYes:false,late:false}; }
-  else b.down=press(e);
+  // After a touch, mousedown comes late (at the release) and does not stand
+  // in for that touch's press, which stays on record. Where the tile has
+  // none of this touch, the finger went down outside it, on the place
+  // Confirm took when the keyboard or a mouse opened the bin under it: that
+  // press did not begin on Confirm and deletes nothing, whatever another
+  // pointer left on record.
+  if(pgMouseMadeUpFor!==null){
+   if(!b.down||b.down.id!==pgMouseMadeUpFor) b.down={onYes:false,late:false,id:pgMouseMadeUpFor};
+   return;
+  }
+  // A second button pressed while one is held sends no pointerdown, only
+  // this.
+  if(e.button===0&&!b.down) b.down=press(e);
  });
  el.querySelector('.pg-del-no').addEventListener('click',()=>{ if(b.keep()) trigger.focus(); });
  el.querySelector('.pg-del-yes').addEventListener('click',e=>{
