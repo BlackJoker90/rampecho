@@ -23,9 +23,9 @@ use warnings;
 use Exporter qw(import);
 
 our @EXPORT_OK=qw(
- $TED_FOLDER @CHECK_NAMES @HDR_STEPS_NAMES @IMAGE_EXTS @CLIP_EXTS @TED_DEFAULT_DIRS
+ $TED_FOLDER @CHECK_NAMES @HDR_STEPS_NAMES @DIAG_PATTERN_NAMES @IMAGE_EXTS @CLIP_EXTS @TED_DEFAULT_DIRS
  find_ted_root resolve_path ted_match_path list_folder
- check_pattern_name hdr_steps_kind is_image_name is_clip_name clip_resolve
+ check_pattern_name hdr_steps_kind diag_pattern_name is_image_name is_clip_name clip_resolve
  render_check_pattern probe_image_file ted_16bit_replicate_buf
 );
 
@@ -39,6 +39,32 @@ our @HDR_STEPS_NAMES=(
  "PiTPG HDR Steps.png",
  "PiTPG HDR Steps Metadata Cycle.png",
 );
+our %DIAG_PATTERN_MAP=(
+ "Rampecho Black Clipping.png"                 => "black_clipping",
+ "Rampecho Overscan.png"                       => "overscan",
+ "Rampecho Range Check.png"                    => "range_check",
+ "Rampecho White Clipping.png"                 => "white_clipping",
+ "Rampecho G1 Alignment.png"                   => "g1_alignment",
+ "Rampecho G1 ANSI Checkerboard 4x4.png"       => "g1_checker_4n",
+ "Rampecho G1 ANSI Checkerboard 4x4 Inverted.png" => "g1_checker_4i",
+ "Rampecho G1 ANSI Checkerboard 5x5.png"       => "g1_checker_5n",
+ "Rampecho G1 ANSI Checkerboard 5x5 Inverted.png" => "g1_checker_5i",
+ "Rampecho G1 Basic Alignment.png"             => "g1_basic_alignment",
+ "Rampecho G1 Brightness.png"                  => "g1_brightness",
+ "Rampecho G1 Color Bars.png"                  => "g1_color_bars",
+ "Rampecho G1 Contrast.png"                    => "g1_contrast",
+ "Rampecho G1 Granger Rainbow.png"             => "g1_granger",
+ "Rampecho G1 Grayscale Steps 21.png"          => "g1_stair21",
+ "Rampecho G1 Grayscale Steps 51.png"          => "g1_stair51",
+ "Rampecho G1 Horizontal Ramp.png"             => "g1_ramp",
+ "Rampecho G1 Screen Saver.png"                => "g1_screensaver",
+ "Rampecho G1 Sharpness.png"                   => "g1_sharpness",
+ "Rampecho G1 Skin Tones.png"                  => "g1_skintones",
+ "Rampecho G1 SMPTE Bars.png"                  => "g1_smpte",
+ "Rampecho G1 Tint.png"                        => "g1_tint",
+ "Rampecho G1 Warm-Up.png"                     => "g1_warmup",
+);
+our @DIAG_PATTERN_NAMES=sort { $a cmp $b } keys %DIAG_PATTERN_MAP;
 our @IMAGE_EXTS=qw(.tga .png .jpg .jpeg .tif .tiff);
 our @CLIP_EXTS=qw(.mp4 .mkv .mov .m4v .ts .m2ts .mts .webm);
 our @TED_DEFAULT_DIRS=(
@@ -183,6 +209,16 @@ sub hdr_steps_kind {
  return 0;
 }
 
+# Internal webui_pattern name when $file is "images/Rampecho <Chart>.png",
+# "" otherwise.
+sub diag_pattern_name {
+ my ($file)=@_;
+ return "" if(!defined($file));
+ (my $p=$file)=~s{^/+}{};
+ return "" if($p!~m{^images/([^/]+)\z}i);
+ return $DIAG_PATTERN_MAP{$1} // "";
+}
+
 # Resolve a video clip request ("images/<clip>.<ext>.png"): strips ".png",
 # checks clip extension and looks in video_dir (play_video_root only plays
 # files under $video_dir). Returns ($basename, $full_path) or ().
@@ -238,6 +274,7 @@ sub list_folder {
  if($res->{is_root}) {
   $add->(@CHECK_NAMES);
   $add->(@HDR_STEPS_NAMES);
+  $add->(@DIAG_PATTERN_NAMES);
   my $video_dir=defined($opt->{video_dir}) ? $opt->{video_dir} : "/var/lib/PGenerator/video";
   _scan_dir_files($video_dir,1,\%seen,\@names);
  }

@@ -1139,6 +1139,7 @@ sub calman_render_g1_pattern (@) {
   $ps.="FRAME_NAME=G1_${key}_$i\nFRAME=$f->{ms}\n";
  }
  if(!&create_tmp_file($ps,$source_range)) { &output_pattern_end($locked);return 0; }
+ $main::pitpg_diag_present_hook->() if($load && ref($main::pitpg_diag_present_hook) eq "CODE");
  # Not loaded (a video that cannot be ended): the plate is not shown.
  my $loaded=$load ? &load_new_pattern_file("calman") : 1;
  &output_pattern_end($locked);

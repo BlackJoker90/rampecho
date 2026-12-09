@@ -18898,7 +18898,7 @@ sub webui_pattern (@) {
  my ($signal_range)=$body=~/"signal_range"\s*:\s*"?(\d+)"?/;
  my ($pattern_signal_range)=$body=~/"pattern_signal_range"\s*:\s*"?(\d+)"?/;
  my ($transport_signal_range)=$body=~/"transport_signal_range"\s*:\s*"?(\d+)"?/;
- if($signal_owner ne "") {
+ if($signal_owner ne "" || $main::pitpg_diag_internal) {
   # Calibration software owns the signal on the cable (Calman, ColourSpace,
   # LightSpace): draw for the active wire range and never rewrite
   # rgb_quant_range or take range ownership back to the WebUI.
@@ -18916,7 +18916,7 @@ sub webui_pattern (@) {
  # video, and a refused clip leaves the output as it is.
  my $diag_video_sequence=($name eq "uploaded_diag_video") ? &webui_uploaded_diag_video_request_sequence($body) : "";
  my $pi_video_request=($name eq "uploaded_diag_video" && $diag_video_sequence eq "") ? 1 : 0;
- &apply_source_rgb_quant_range("webui",$transport_signal_range) if($signal_owner eq "" && !$pi_video_request && !$main::pitpg_hdr_cycle_internal && $cycle_token eq "");
+ &apply_source_rgb_quant_range("webui",$transport_signal_range) if($signal_owner eq "" && !$pi_video_request && !$main::pitpg_hdr_cycle_internal && !$main::pitpg_diag_internal && $cycle_token eq "");
  my ($color_format_body)=$body=~/"color_format"\s*:\s*"?(\d+)"?/;
  # The format of the link, read once: the codes and the range line below
  # are decided by the same value (the conf is shared between threads). HDR
@@ -18951,9 +18951,9 @@ sub webui_pattern (@) {
   my $g1_key=$1;
   return '{"status":"error","message":"Unknown pattern: '.$name.'"}' if(!grep { $_ eq $g1_key } &PGG1Patterns::g1_pattern_keys());
   return '{"status":"error","message":"G1 patterns are available only in SDR"}' if($signal_mode ne "sdr");
-  local $calman_rgb_quant_range=(int($transport_signal_range || 0) == 1) ? 1 : 2;
   $pattern_load_video_not_ended=0;
-  if(!&calman_render_g1_pattern($g1_key,$name)) {
+  my $g1_opt=($link_color_format != 0) ? {source_range => "LIMITED"} : undef;
+  if(!&calman_render_g1_pattern($g1_key,$name,$g1_opt)) {
    return '{"status":"error","message":"'.&webui_video_not_ended_message().'"}' if($pattern_load_video_not_ended);
    return '{"status":"error","message":"Failed to render G1 pattern"}';
   }
@@ -19262,6 +19262,7 @@ elsif($pat eq "" && $name eq "uploaded_diag_video") {
   &webui_hdr_cycle_end_locked("the pattern could not be written",1,$cycle_token,undef,{unwritten => $cycle_step}) if($cycle_token ne "");
   return '{"status":"error","message":"Pattern could not be written (see the log)"}';
  }
+ $main::pitpg_diag_present_hook->() if(ref($main::pitpg_diag_present_hook) eq "CODE");
  &create_return_file();
  # Record what is now on screen for the simulated meter. Patch/stabilization
  # captured raw codes above; named solid fields map to their 8-bit authoring

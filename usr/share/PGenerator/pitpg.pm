@@ -101,17 +101,28 @@ sub pitpg_closed (@) {
  my $put_back=&pitpg_putback_retry();
  if(!$pitpg_clients) {
   &pitpg_hdr_cycle_stop("PiTPG client closed",1,0);
-  my $n=&pitpg_clear_patch_state() || 0;
-  # The DV keys the session changed go back (in any signal mode).
-  my @back=&pitpg_session_back(\%pitpg_session_before);
-  if(!@back || &pitpg_conf_write(@back)) {
-   $n+=@back/2;
+  # Merge temporary per-patch/image overrides and pre-session values into one
+  # write so net-zero unwinds (e.g. auto-10 HDR10 + 8-bit patch from pre-session
+  # 8-bit) do no intermediate writes and cannot apply a half-unwound state.
+  my @pairs=&pitpg_restore_pairs(\%pitpg_client_value,\%pitpg_session_before);
+  my $n=0;
+  %pitpg_depth_refused=();
+  if(!@pairs || &pitpg_conf_write(@pairs)) {
+   $n=@pairs/2;
+   &log("PiTPG: client bit depth and range cleared") if($pitpg_bit_depth || $pitpg_patch_range >= 0);
+   %pitpg_client_value=();
    %pitpg_session_before=();
+   $pitpg_bit_depth=0;
+   $pitpg_patch_range=-1;
+   $pitpg_auto_bpc=0;
    &pitpg_client_values_store();
+  } else {
+   &log("PiTPG: client settings from this session could not be put back");
   }
   # The client's settings end with it: a new session reads the conf, and
   # looks at the renderer's form again (pitpg_dv_session_form).
   %pitpg_settings=();
+  $pitpg_apply_seq++;
   $pitpg_form_checked=0;
   # Settings still not put back must not become the output through what follows.
   if(!$put_back) {
@@ -139,6 +150,8 @@ our @pitpg_ted_dirs=@PGPiTPGImages::TED_DEFAULT_DIRS;
 # Dynamically scoped by pitpg_hdr_cycle_show when starting webui_pattern's
 # hdr_metadata_cycle on behalf of a PiTPG client.
 our $pitpg_hdr_cycle_internal=0;
+our $pitpg_diag_internal=0;
+our $pitpg_diag_present_hook=undef;
 
 sub pitpg_image_opts (@) {
  return {
@@ -445,7 +458,7 @@ sub pitpg_wait_presented (@) {
  my $shown=sub {
   my @n=@_;
   return 0 if(!@n);
-  return $n[1] > $before[1] ? 1 : 0 if(@before && $n[0] == $before[0]);
+  return ($n[1] > $before[1] && $n[3] >= $written_us) ? 1 : 0 if(@before && $n[0] == $before[0]);
   return $n[3] >= $written_us ? 1 : 0;
  };
  my @now;
@@ -498,19 +511,24 @@ our %pitpg_client_value=();
 # puts the client's own values back at its next start
 # (pitpg_client_values_recover). A subdirectory: clean_files keeps it.
 our $pitpg_client_values_file="$var_dir/pitpg/client-values";
-# Dolby Vision keys a session changes, as they were before it (the
-# operator's transport, a classic client's PQ and container, no PQ source):
-# put back when the last client closes, so a session that follows (Calman,
-# HCFR, the WebUI) gets the form it got before. Kept in the same file.
-our @pitpg_session_keys=qw(dv_transport dv_profile dv_minpq dv_maxpq dv_pq_source);
+# Dolby Vision keys (and any HDR10/HLG auto-promoted bit depth) a session
+# changes, as they were before it (the operator's transport, a classic
+# client's PQ and container, no PQ source, pre-session max_bpc): put back when
+# the last client closes, so a session that follows (Calman, HCFR, the WebUI)
+# gets the form it got before. Kept in the same file.
+our @pitpg_session_keys=qw(dv_transport dv_profile dv_minpq dv_maxpq dv_pq_source max_bpc);
 our %pitpg_session_key=map { ($_ => 1) } @pitpg_session_keys;
 our %pitpg_session_before=();
+# 1 while HDR10/HLG auto-promoted max_bpc to 10 for a client that sent no
+# explicit max_bpc (ColourSpace's PiTPG Options has no bit depth control).
+our $pitpg_auto_bpc=0;
 # Settings written at apply, together (pitpg_dv_kind_write).
 # max_bpc and dv_interface too: their single write normalized the DV conf
 # while it still held DV, over the request's own is_hdr/eotf/max_bpc.
 our $pitpg_kind_keys="(?:dv_status|is_ll_dovi|is_std_dovi|color_format|rgb_quant_range|max_bpc|dv_interface)";
 # The last patch (window, colours, depth): test patterns are drawn in it.
 our %pitpg_last_patch=();
+our $pitpg_apply_seq=0;
 
 sub pitpg_backend (@) {
  my $connection=shift;
@@ -592,26 +610,39 @@ sub pitpg_conf_dv_on (@) {
          int($pgenerator_conf{"is_std_dovi"} || 0) == 1) ? 1 : 0;
 }
 
-# The pairs that give the session's keys back: those that differ now.
+# Pairs to restore from temporary per-patch/image overrides ($client) and
+# pre-session values ($session): pre-session values win on overlapping keys.
 # dv_transport goes back while DV runs only when the display's Dolby block
 # is known to have the kind it names: low latency on a display without
 # TV-led (or one not read, as a boot without the display) would switch to
-# a tunnel the display may not take. At worst the operator's choice is
-# lost: kept past the session it could later write over a transport the
-# operator set since.
-sub pitpg_session_back (@) {
- my $before=shift;
- my @back;
- foreach my $k (sort keys %$before) {
-  next if(($pgenerator_conf{$k} // "") eq $before->{$k});
-  if($k eq "dv_transport" && &pitpg_conf_dv_on()) {
-   my (undef,$dv)=&signal_display_caps();
-   my $kind=(lc($before->{$k}) eq "lldv") ? "low_latency" : "standard";
-   next if(!$dv || $dv->{error} || !$dv->{$kind});
+# a tunnel the display may not take. max_bpc is left to DV while DV is active.
+sub pitpg_restore_pairs (@) {
+ my ($client,$session)=@_;
+ my %merged=ref($client) eq "HASH" ? %$client : ();
+ if(ref($session) eq "HASH") {
+  foreach my $k (sort keys %$session) {
+   if($k eq "dv_transport" && &pitpg_conf_dv_on()) {
+    my (undef,$dv)=&signal_display_caps();
+    my $kind=(lc($session->{$k}) eq "lldv") ? "low_latency" : "standard";
+    next if(!$dv || $dv->{error} || !$dv->{$kind});
+   }
+   next if($k eq "max_bpc" && &pitpg_conf_dv_on());
+   $merged{$k}=$session->{$k};
   }
-  push(@back,$k,$before->{$k});
  }
- return @back;
+ delete $merged{max_bpc} if(&pitpg_conf_dv_on());
+ if(exists($merged{max_bpc}) && ($pgenerator_conf{max_bpc} // "") ne $merged{max_bpc} && $is_kms && defined(&signal_check_conf)) {
+  my %probe=(%pgenerator_conf,%merged);
+  my ($r_new)=eval { &signal_check_conf(\%probe) };
+  if($r_new && !$r_new->{ok}) {
+   my %keep=%probe;
+   if(exists $pgenerator_conf{max_bpc}) { $keep{max_bpc}=$pgenerator_conf{max_bpc}; }
+   else { delete $keep{max_bpc}; }
+   my ($r_cur)=eval { &signal_check_conf(\%keep) };
+   delete $merged{max_bpc} if($r_cur && $r_cur->{ok});
+  }
+ }
+ return map { ($_,$merged{$_}) } grep { ($pgenerator_conf{$_} // "") ne $merged{$_} } sort keys %merged;
 }
 
 # A key's value before the session, once (see @pitpg_session_keys).
@@ -674,13 +705,13 @@ sub pitpg_client_values_store (@) {
 sub pitpg_client_values_recover (@) {
  my $f=$pitpg_client_values_file;
  open(my $fh,"<",$f) or return 0;
- my (@pairs,%session);
+ my (%client,%session);
  while(my $l=<$fh>) {
-  push(@pairs,$1,$2) if($l=~/^(max_bpc|rgb_quant_range|dv_signal_range)=(\d*)\s*$/);
-  $session{$1}=$2 if($l=~/^session\.(dv_transport|dv_profile|dv_minpq|dv_maxpq|dv_pq_source)=([\w.]*)\s*$/);
+  $client{$1}=$2 if($l=~/^(max_bpc|rgb_quant_range|dv_signal_range)=(\d*)\s*$/);
+  $session{$1}=$2 if($l=~/^session\.(dv_transport|dv_profile|dv_minpq|dv_maxpq|dv_pq_source|max_bpc)=([\w.]*)\s*$/);
  }
  close($fh);
- push(@pairs,&pitpg_session_back(\%session));
+ my @pairs=&pitpg_restore_pairs(\%client,\%session);
  if(@pairs) {
   my %prev;
   for(my $i=0; $i+1 <= $#pairs; $i+=2) {
@@ -802,15 +833,93 @@ sub pitpg_dv_kind_write (@) {
   # TV-led: none (a later low-latency switch from the WebUI is 4:2:2).
   $want{dv_ll_rgb}=($ll && &pitpg_setting_value("color_format") eq "0") ? "1" : "";
  }
+ # ColourSpace's PiTPG Options has no bit-depth control (bit depth only comes
+ # on patches and test patterns). When a client switches into HDR10/HLG without
+ # naming max_bpc and the conf still holds 8-bit (factory/power-off default),
+ # raise the link to 10-bit when the mode and display carry it, and drop that
+ # auto-promotion back if a later mode/format cannot carry 10-bit or leaves HDR.
+ $pitpg_auto_bpc=0 if(exists $pitpg_settings{max_bpc});
+ my $was_dv=(grep { int($pgenerator_conf{$_} || 0) } qw(dv_status is_ll_dovi is_std_dovi)) ? 1 : 0;
+ my %cand=(%pgenerator_conf,%want);
+ my $cand_dv=(grep { int($cand{$_} || 0) } qw(dv_status is_ll_dovi is_std_dovi)) ? 1 : 0;
+ my $cand_hdr=(!$cand_dv && int($cand{is_hdr} || 0) == 1) ? 1 : 0;
+ my $keep_session_bpc=0;
+ if($cand_dv) {
+  $pitpg_auto_bpc=0;
+  # Remember pre-session max_bpc before DV overwrites it with 8 (TV-led) or
+  # 12 (LLDV), so leaving DV later without an explicit max_bpc can restore it.
+  $keep_session_bpc=1 if(!$was_dv && !exists($pitpg_settings{max_bpc}));
+ } elsif(!exists $pitpg_settings{max_bpc}) {
+  if($cand_hdr) {
+   my $cur_bpc=int($cand{max_bpc} || 8);
+   my %probe=(%cand,signal_mode=>(int($cand{eotf} || 0) == 3 ? "hlg" : "hdr10"),colorimetry=>"9");
+   if($cur_bpc < 10 || ($was_dv && $cur_bpc > 10)) {
+    my ($r10)=$is_kms ? eval { &signal_check_conf({%probe,max_bpc=>"10"}) } : ({ok=>1});
+    if($r10 && $r10->{ok}) {
+     $want{max_bpc}="10";
+     $pitpg_auto_bpc=1;
+     $keep_session_bpc=1 if(!$was_dv);
+    } elsif($was_dv && $cur_bpc > 10) {
+     my ($r8)=$is_kms ? eval { &signal_check_conf({%probe,max_bpc=>"8"}) } : ({ok=>1});
+     if($r8 && $r8->{ok}) {
+      $want{max_bpc}="8";
+      $pitpg_auto_bpc=0;
+     }
+    }
+   } elsif($cur_bpc >= 10 && $is_kms) {
+    my ($rc)=eval { &signal_check_conf({%probe,max_bpc=>"$cur_bpc"}) };
+    if($rc && !$rc->{ok}) {
+     my $picked;
+     for my $try ($cur_bpc > 10 ? ("10","8") : ("8")) {
+      my ($rt)=eval { &signal_check_conf({%probe,max_bpc=>$try}) };
+      if($rt && $rt->{ok}) { $picked=$try; last; }
+     }
+     if(defined $picked) {
+      $want{max_bpc}=$picked;
+      $pitpg_auto_bpc=($picked eq "10") ? 1 : 0;
+      $keep_session_bpc=1 if(!$was_dv);
+     }
+    }
+   }
+  } elsif($was_dv || $pitpg_auto_bpc) {
+   my $cur_bpc=int($cand{max_bpc} || 8);
+   my $target;
+   if(exists($pitpg_session_before{max_bpc}) && $pitpg_session_before{max_bpc} ne "") {
+    $target=$pitpg_session_before{max_bpc};
+   } elsif($was_dv && $cur_bpc > 10) {
+    # Leaving pre-session LLDV (12-bit) to SDR without explicit max_bpc: drop
+    # DV-only 12-bit to 8-bit.
+    $target="8";
+   } elsif($pitpg_auto_bpc && $cur_bpc == 10 && $is_kms) {
+    my %probe=(%cand,signal_mode=>"sdr");
+    my ($r10)=eval { &signal_check_conf({%probe,max_bpc=>"10"}) };
+    if($r10 && !$r10->{ok}) {
+     my ($r8)=eval { &signal_check_conf({%probe,max_bpc=>"8"}) };
+     $target="8" if($r8 && $r8->{ok});
+    }
+   }
+   if(defined($target) && $is_kms && int($target) > 8) {
+    my %probe=(%cand,signal_mode=>"sdr");
+    my ($rt)=eval { &signal_check_conf({%probe,max_bpc=>"$target"}) };
+    if($rt && !$rt->{ok}) {
+     my ($r8)=eval { &signal_check_conf({%probe,max_bpc=>"8"}) };
+     $target="8" if($r8 && $r8->{ok});
+    }
+   }
+   $want{max_bpc}=$target if(defined $target);
+   $pitpg_auto_bpc=0;
+  }
+ }
  my @pairs=map { ($_,$want{$_}) } grep { ($pgenerator_conf{$_} // "") ne $want{$_} } sort keys %want;
  my $what=($ll != $std) ? "Dolby Vision ".($ll ? "low latency".(($want{dv_ll_rgb} // "") eq "1" ? " in RGB" : "") : "TV-led") : "The colour settings";
  if(@pairs) {
   &pitpg_session_keep("dv_transport") if(exists $want{dv_transport});
+  &pitpg_session_keep("max_bpc") if($keep_session_bpc);
   # The client switches Dolby Vision on from off: a visit of its own
   # (forget_pre_dv_format_depth, command.pm). These flags do not pass
   # pgenerator_cmd, which does the same for the classic protocol.
   my %after=(%pgenerator_conf,%want);
-  if((grep { int($after{$_} || 0) } qw(dv_status is_ll_dovi is_std_dovi)) && !(grep { int($pgenerator_conf{$_} || 0) } qw(dv_status is_ll_dovi is_std_dovi))) {
+  if((grep { int($after{$_} || 0) } qw(dv_status is_ll_dovi is_std_dovi)) && !$was_dv) {
    &forget_pre_dv_format_depth("a PiTPG client");
   }
   return "$what could not be set: the setting could not be written." if(!&pitpg_conf_write(@pairs));
@@ -838,7 +947,8 @@ sub pitpg_snapshot (@) {
   }
  }
  return {conf=>\%conf,settings=>{%pitpg_settings},client=>{%pitpg_client_value},mode_error=>$pitpg_mode_error,
-         bit_depth=>$pitpg_bit_depth,patch_range=>$pitpg_patch_range};
+         bit_depth=>$pitpg_bit_depth,patch_range=>$pitpg_patch_range,auto_bpc=>$pitpg_auto_bpc,
+         session_bpc=>exists($pitpg_session_before{max_bpc}) ? $pitpg_session_before{max_bpc} : undef};
 }
 
 our $pitpg_cycle_stopped_for_restore=0;
@@ -868,6 +978,9 @@ sub pitpg_restore (@) {
  }
  %pitpg_settings=%{$s->{settings}};
  %pitpg_client_value=%{$s->{client}};
+ $pitpg_auto_bpc=$s->{auto_bpc} || 0;
+ if(defined $s->{session_bpc}) { $pitpg_session_before{max_bpc}=$s->{session_bpc}; }
+ else { delete $pitpg_session_before{max_bpc}; }
  &pitpg_client_values_store();
  $pitpg_mode_error=$s->{mode_error};
  $pitpg_bit_depth=$s->{bit_depth};
@@ -1004,7 +1117,14 @@ sub pitpg_apply_settings (@) {
  }
  &log("PiTPG: ".join(",",map { $unset[$_] } grep { !($_ % 2) } 0..$#unset)." written for the session") if(@unset);
  my $apply_err=&pitpg_apply_output("PiTPG settings");
- $pitpg_cycle_stopped_for_restore=0 if($apply_err eq "");
+ if($apply_err eq "") {
+  $pitpg_apply_seq++;
+  $pitpg_cycle_stopped_for_restore=0;
+  if(exists($pitpg_settings{max_bpc}) && exists($pitpg_session_before{max_bpc})) {
+   delete $pitpg_session_before{max_bpc};
+   &pitpg_client_values_store();
+  }
+ }
  return $apply_err;
 }
 
@@ -1342,7 +1462,9 @@ sub pitpg_set_patch_range (@) {
 # A depth that passes goes through the gate as before. The write is checked:
 # the renderer reads the depth from the conf file.
 sub pitpg_set_bit_depth (@) {
- my $bits=shift;
+ my ($bits,$what)=@_;
+ $what="patch" if(!defined($what) || $what eq "");
+ my $prev_depth=$pitpg_bit_depth;
  $pitpg_bit_depth=$bits;
  return ("") if(&legacy_external_dv_active());
  return ("") if(&pitpg_link_bits() == $bits);
@@ -1350,9 +1472,10 @@ sub pitpg_set_bit_depth (@) {
  return ("") if($bits == 8 && int($pgenerator_conf{"color_format"} || 0) == 2);
  my $refused=&pitpg_depth_refused($bits);
  if($refused ne "") {
-  $pitpg_bit_depth=0;
-  &log("PiTPG: $bits-bit patch refused, the output stays as it is: $refused");
-  return ("bit_depth","10-bit patch, but the output cannot be 10-bit here. $refused Set ColourSpace to 8-bit.") if($bits == 10);
+  $pitpg_bit_depth=($what eq "image") ? $prev_depth : 0;
+  &log("PiTPG: $bits-bit $what refused, the output stays as it is: $refused");
+  return ("bit_depth","This image needs a 10-bit output, but the output cannot be 10-bit here. $refused Use an 8-bit image, or choose a mode that carries 10-bit.") if($what eq "image" && $bits == 10);
+  return ("bit_depth","10-bit $what, but the output cannot be 10-bit here. $refused Set ColourSpace to 8-bit.") if($bits == 10);
   return ("settings_not_applied","The 8-bit output could not be applied. $refused");
  }
  my $have=$pgenerator_conf{"max_bpc"} // "";
@@ -1363,17 +1486,20 @@ sub pitpg_set_bit_depth (@) {
   # Memory reads as the file (pitpg_conf_write); a keep made here goes when
   # the file still holds the depth before it.
   &pitpg_client_value_drop("max_bpc") if(!$kept && ($pgenerator_conf{"max_bpc"} // "") eq $have);
-  $pitpg_bit_depth=0;
+  $pitpg_bit_depth=($what eq "image") ? $prev_depth : 0;
   &log("PiTPG: bit depth $bits could not be written");
+  return ("settings_not_applied","The 10-bit image could not switch the output to 10-bit: the bit depth could not be written.") if($what eq "image");
   return ("settings_not_applied","The $bits-bit output could not be applied: the bit depth could not be written.");
  }
- my $why=&pitpg_apply_output("PiTPG bit depth");
+ my $why=&pitpg_apply_output($what eq "image" ? "PiTPG 10-bit image" : "PiTPG bit depth");
  if($why ne "") {
-  $pitpg_bit_depth=0;
-  return ("bit_depth","10-bit patch, but the output cannot be 10-bit here. $why Set ColourSpace to 8-bit.") if($bits == 10);
+  &pitpg_client_value_drop("max_bpc") if(!$kept && ($pgenerator_conf{"max_bpc"} // "") eq $have);
+  $pitpg_bit_depth=($what eq "image") ? $prev_depth : 0;
+  return ("bit_depth","This image needs a 10-bit output, but the output is 8-bit. $why") if($what eq "image" && $bits == 10);
+  return ("bit_depth","10-bit $what, but the output cannot be 10-bit here. $why Set ColourSpace to 8-bit.") if($bits == 10);
   return ("settings_not_applied","The 8-bit output could not be applied. $why");
  }
- &log("PiTPG: client bit depth: $bits");
+ &log($what eq "image" ? "PiTPG: 10-bit image: output raised to 10-bit" : "PiTPG: client bit depth: $bits");
  return ("");
 }
 
@@ -1579,7 +1705,7 @@ sub pitpg_patch (@) {
  # -1 centres (as pitpgd).
  $x=int(($W-$w)/2) if($x == -1);
  $y=int(($H-$h)/2) if($y == -1);
- %pitpg_last_patch=(x=>$x,y=>$y,w=>$w,h=>$h,rgb=>[@{$p->{rgb}}],bg=>[@{$p->{bg}}],bits=>$p->{bits});
+ %pitpg_last_patch=(x=>$x,y=>$y,w=>$w,h=>$h,rgb=>[@{$p->{rgb}}],bg=>[@{$p->{bg}}],bits=>$p->{bits},apply_seq=>$pitpg_apply_seq);
  # Standard DV: the patch's own codes at its own depth.
  my $fb=&pitpg_dv_tv_led() ? $p->{bits} : &pitpg_fb_bits();
  my $frame=&pitpg_show($fb,[&pitpg_patch_frame($W,$H,$fb)]);
@@ -1670,17 +1796,29 @@ sub pitpg_level_code (@) {
  return $c < 0 ? 0 : ($c > $top ? $top : $c);
 }
 
+sub pitpg_restore_last_patch (@) {
+ my ($W,$H,$label)=@_;
+ my $patch_current=(%pitpg_last_patch && ($pitpg_last_patch{apply_seq} // -1) == $pitpg_apply_seq) ? 1 : 0;
+ if($patch_current && defined($pitpg_last_patch{bits}) && $pitpg_last_patch{bits} != $pitpg_bit_depth) {
+  my @e=&pitpg_set_bit_depth($pitpg_last_patch{bits},"patch");
+  return @e if($e[0] ne "");
+ }
+ if($patch_current && ($pitpg_last_patch{bits} || 8) == 10 && !&pitpg_dv_tv_led() && &pitpg_link_bits() < 10) {
+  return ("bit_depth","10-bit patch, but the output is 8-bit (max_bpc ".($pgenerator_conf{"max_bpc"} || 8)."). Set ColourSpace to 8-bit.");
+ }
+ my $pfb=&pitpg_dv_tv_led() ? ($pitpg_last_patch{bits} || 8) : &pitpg_fb_bits();
+ my $frame=&pitpg_show($pfb,[&pitpg_patch_frame($W,$H,$pfb)]);
+ return $frame ? ("",$frame) : ("failed",&pitpg_not_shown($label));
+}
+
 sub pitpg_test_pattern (@) {
  my $p=shift;
  &pitpg_hdr_cycle_stop("PiTPG test pattern",1,1);
  my ($W,$H)=&pitpg_screen();
- my $fb=&pitpg_fb_bits();
  my $name=uc($p->{name});
  if($p->{off} || $name eq "PATCH") {
   &log("PiTPG: test pattern off - patches again");
-  my $pfb=&pitpg_dv_tv_led() ? ($pitpg_last_patch{bits} || 8) : $fb;
-  my $frame=&pitpg_show($pfb,[&pitpg_patch_frame($W,$H,$pfb)]);
-  return $frame ? ("",$frame) : ("failed",&pitpg_not_shown("The patch"));
+  return &pitpg_restore_last_patch($W,$H,"The patch");
  }
  return ("failed","Unknown test pattern '$p->{name}'.") if(!$pitpg_test_pattern_known{$name});
  my $bits=$p->{bits} // 8;
@@ -1688,6 +1826,14 @@ sub pitpg_test_pattern (@) {
  my $max=$p->{max} // 255;
  return ("failed","Test pattern levels must be min < max < ".(2**$bits).".") if($min >= $max || $max >= 2**$bits);
  return ("failed","GRANGER is not available while Dolby Vision is on here.") if($name eq "GRANGER" && &legacy_external_dv_active());
+ if(defined($p->{bits}) && $p->{bits} != $pitpg_bit_depth) {
+  my @e=&pitpg_set_bit_depth($p->{bits},"test pattern");
+  return @e if($e[0] ne "");
+ }
+ if(defined($p->{bits}) && $p->{bits} == 10 && !&pitpg_dv_tv_led() && &pitpg_link_bits() < 10) {
+  return ("bit_depth","10-bit test pattern, but the output is 8-bit (max_bpc ".($pgenerator_conf{"max_bpc"} || 8)."). Set ColourSpace to 8-bit.");
+ }
+ my $fb=&pitpg_dv_tv_led() ? $bits : &pitpg_fb_bits();
  # The window: the last patch clipped to the screen; none or empty is the
  # full screen.
  my @win=%pitpg_last_patch ? &pitpg_clip(@pitpg_last_patch{qw(x y w h)},$W,$H) : ();
@@ -1973,20 +2119,34 @@ sub pitpg_require_image_bits (@) {
  if(&legacy_external_dv_active()) {
   return ("bit_depth","10-bit images are not supported while Dolby Vision is active (the renderer uses an 8-bit image path in Dolby Vision). Use an 8-bit image or switch to SDR/HDR10.");
  }
- if($pitpg_bit_depth == 8) {
-  my $had_client=exists($pitpg_client_value{max_bpc}) ? 1 : 0;
+ if($pitpg_bit_depth == 8 && exists($pitpg_client_value{max_bpc}) && int($pitpg_client_value{max_bpc} || 8) >= 10) {
   my $orig=$pitpg_client_value{max_bpc};
-  $pitpg_bit_depth=0;
-  if($had_client) {
-   if(!&pitpg_conf_write("max_bpc",$orig)) {
-    $pitpg_bit_depth=8;
-    return ("settings_not_applied","The 10-bit image could not restore the configured bit depth.");
-   }
-   &pitpg_client_value_drop("max_bpc");
-   &log("PiTPG: 10-bit image: the 8-bit depth stated for patches no longer applies");
-   my $why=&pitpg_apply_output("PiTPG 10-bit image");
-   return ("bit_depth","This image needs a 10-bit output, but the output is 8-bit. $why") if($why ne "");
+  my $target=$orig;
+  my $refused=&pitpg_depth_refused($target);
+  if($refused ne "" && int($target) == 12) {
+   my $r10=&pitpg_depth_refused(10);
+   if($r10 eq "") { $target=10; $refused=""; }
   }
+  if($refused ne "") {
+   &log("PiTPG: 10-bit image refused, the output stays as it is: $refused");
+   return ("bit_depth","This image needs a 10-bit output, but the output cannot be 10-bit here. $refused Use an 8-bit image, or choose a mode that carries 10-bit.");
+  }
+  if(!&pitpg_conf_write("max_bpc",$target)) {
+   return ("settings_not_applied","The 10-bit image could not restore the configured bit depth.");
+  }
+  &log("PiTPG: 10-bit image: the 8-bit depth stated for patches no longer applies");
+  my $why=&pitpg_apply_output("PiTPG 10-bit image");
+  return ("bit_depth","This image needs a 10-bit output, but the output is 8-bit. $why") if($why ne "");
+  if("$target" eq "$orig") {
+   $pitpg_bit_depth=0;
+   &pitpg_client_value_drop("max_bpc");
+  } else {
+   $pitpg_bit_depth=10;
+  }
+ }
+ if(&pitpg_link_bits() < 10) {
+  my @e=&pitpg_set_bit_depth(10,"image");
+  return @e if($e[0] ne "");
  }
  if(&pitpg_link_bits() < 10) {
   return ("bit_depth","This image needs a 10-bit output, but the output is set to 8-bit. Set the bit depth to 10-bit, or use an 8-bit image.");
@@ -2107,8 +2267,41 @@ sub pitpg_hdr_steps_show (@) {
  return ("",$frame);
 }
 
+sub pitpg_diag_pattern_show (@) {
+ my ($name)=@_;
+ return ("failed","Diagnostic patterns are not available in this configuration.") if(!defined(&webui_pattern));
+ if($name ne "range_check" && $name !~ /^g1_/) {
+  $pitpg_form_why=&pitpg_dv_session_form();
+  return ("failed",$pitpg_form_why) if($pitpg_form_why ne "");
+ }
+ my @before=&pitpg_presented();
+ my $written=&pitpg_monotonic_us();
+ my $ans;
+ {
+  local $pitpg_diag_internal=1;
+  local $pitpg_diag_present_hook=sub {
+   @before=&pitpg_presented();
+   $written=&pitpg_monotonic_us();
+  };
+  $ans=&webui_pattern('{"name":"'.$name.'"}');
+ }
+ my $dec=eval { require JSON::PP; JSON::PP::decode_json($ans // ""); };
+ if(ref($dec) ne "HASH" || ($dec->{status} // "") ne "ok") {
+  my $msg=(ref($dec) eq "HASH" && defined($dec->{message}) && $dec->{message} ne "") ? "$dec->{message}" : "The diagnostic pattern could not be started.";
+  return ("failed",$msg);
+ }
+ my ($frame,$shown)=&pitpg_wait_presented($written,@before);
+ return ("failed",&pitpg_not_shown("The diagnostic pattern")) if(!$shown);
+ &log("PiTPG: diagnostic pattern $name shown");
+ return ("",$frame);
+}
+
 sub pitpg_image_show (@) {
  my $p=shift;
+ my @in_frames=@{$p->{frames} || []};
+ return ("bad_request","The template has no image.") if(!@in_frames);
+ my @diag_names=grep { $_ ne "" } map { PGPiTPGImages::diag_pattern_name($_->{file}) } @in_frames;
+ return ("bad_request","Built-in diagnostic charts cannot be combined in a multi-frame template.") if(@diag_names && @in_frames > 1);
  &pitpg_hdr_cycle_stop("PiTPG image",1,1);
  if($p->{range} >= 0 && $p->{range} != $pitpg_patch_range) {
   my @e=&pitpg_set_patch_range($p->{range});
@@ -2119,8 +2312,7 @@ sub pitpg_image_show (@) {
  }
  my ($W,$H)=&pitpg_screen();
  my $opts=&pitpg_image_opts();
- my @in_frames=@{$p->{frames} || []};
- return ("bad_request","The template has no image.") if(!@in_frames);
+ return &pitpg_diag_pattern_show($diag_names[0]) if(@diag_names);
 
  # Video clip (listed in images_list with ".png" appended): play via play_video.
  my ($clip_base,$clip_path)=PGPiTPGImages::clip_resolve($in_frames[0]{file},$opts);
@@ -2194,10 +2386,8 @@ sub pitpg_image_show (@) {
 sub pitpg_image_off (@) {
  &pitpg_hdr_cycle_stop("PiTPG image off",1,1);
  my ($W,$H)=&pitpg_screen();
- my $pfb=&pitpg_dv_tv_led() ? ($pitpg_last_patch{bits} || 8) : &pitpg_fb_bits();
  &log("PiTPG: image off - patches again");
- my $frame=&pitpg_show($pfb,[&pitpg_patch_frame($W,$H,$pfb)]);
- return $frame ? ("",$frame) : ("failed",&pitpg_not_shown("The last patch"));
+ return &pitpg_restore_last_patch($W,$H,"The last patch");
 }
 
 1;
