@@ -415,8 +415,16 @@ sub file_write_text (@) {
  my $tmp="$path.tmp";
  open(my $fh,">",$tmp) or return 0;
  binmode($fh);
- print $fh $text;
- close($fh);
+ # A full card fails the write at print or at the flush in close: keep the
+ # old file then, never a truncated one in its place.
+ my $ok=(print $fh $text) ? 1 : 0;
+ $ok=0 if(!close($fh));
+ if(!$ok) {
+  my $err=$!;
+  unlink($tmp);
+  $!=$err;
+  return 0;
+ }
  return rename($tmp,$path) ? 1 : 0;
 }
 
@@ -1014,7 +1022,8 @@ sub lg_register_session_with_compatibility (@) {
    && $response_type eq "response" && ref($response->{"payload"}) eq "HASH" && ($response->{"payload"}{"pairingType"}||"") ne "") ? 1 : 0;
   if($stored_key_refused) {
    &websocket_close($session);
-   &lg_registration_key_memo_store($ip,$client_key,"test-remote-prompt");
+   &diag_log_append("register:key-memo-write-failed",{ ip => $ip, path => &lg_registration_key_memo_path($ip,$client_key), error => "$!" })
+    if(!&lg_registration_key_memo_store($ip,$client_key,"test-remote-prompt"));
    &diag_log_append("register:test-remote-stored-key-generic",{ ip => $ip, pairing_type => $response->{"payload"}{"pairingType"} });
    my $retry=&lg_register_retry_on_fresh_socket($ip,$client_key,$pairing_type,$force_pairing,$connect_timeout,$memo_key,"generic",{});
    $retry->{"identity_repair_hint"}="This TV can pair with LG's signed test remote identity, which can grant calibration access. The saved pairing uses the older identity: remove the PGenerator/LG Remote App entry under LG Connect Apps on the TV, then pair from Display again."
@@ -6510,6 +6519,21 @@ sub lg_picture_value_matches (@) {
    $all=0 if(!$m);
   }
   return $all;
+ }
+ # A scalar written to a key the TV keeps per signal type (blackLevel on
+ # C5/C1/C2: {ntsc:"auto",pal:"auto",...}): every entry equal is applied,
+ # none equal is not applied, a mix says nothing about this write.
+ if(!ref($want) && ref($got) eq "HASH") {
+  return undef if(!%{$got});
+  my ($hit,$miss)=(0,0);
+  foreach my $key (keys(%{$got})) {
+   my $m=&lg_picture_value_matches($want,$got->{$key});
+   return undef if(!defined($m));
+   if($m) { $hit++; } else { $miss++; }
+  }
+  return 1 if(!$miss);
+  return 0 if(!$hit);
+  return undef;
  }
  if(ref($want) eq "HASH" || ref($got) eq "HASH") {
   return undef if(ref($want) ne "HASH" || ref($got) ne "HASH" || !%{$want});
