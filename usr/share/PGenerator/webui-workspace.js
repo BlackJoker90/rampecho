@@ -4317,7 +4317,9 @@ async function meterAutoCalWritePanelLight(key,value,omitPictureMode){
   headers:{'Content-Type':'application/json'},
   body:JSON.stringify(payload),
   _quiet:true,
-  _timeoutMs:20000
+  // Above the helper's 45 s budget: every acknowledged-but-ignored route
+  // costs ~3 s of readback before the next one is tried.
+  _timeoutMs:50000
  });
  if((!r||r.status!=='ok')&&!omitPictureMode&&meterAutoCalPanelLightWriteNeedsFallback(r&&(r.repair_hint||r.message))){
   return meterAutoCalWritePanelLight(key,value,true);
@@ -4329,6 +4331,7 @@ async function meterAutoCalWritePanelLight(key,value,omitPictureMode){
   if(Math.abs(readback-value)>0.1) throw new Error('LG TV reported '+readback+' after the panel-light write.');
   return readback;
  }
+ if(r.write_verified===false) throw new Error(r.message||'LG TV did not confirm the panel-light write.');
  return value;
 }
 

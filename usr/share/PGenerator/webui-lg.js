@@ -1176,9 +1176,18 @@ async function lgDisplayControlCommit(key){
    method:'POST',
    headers:{'Content-Type':'application/json'},
    body:JSON.stringify({settings:settings,picture_mode:lgDisplayControlPictureMode(),signal_mode:lgSignalModeKey(),ignore_calibration_picture_mode:true,readback_keys:[key,'pictureMode']}),
-   _timeoutMs:30000
+   // Above the helper's 45 s budget: a TV that acknowledges a write route
+   // and ignores it costs a few seconds of readback per route.
+   _timeoutMs:50000
   });
-  if(r&&r.status==='ok'){
+  if(r&&r.status==='ok'&&r.write_verified===false){
+   // Acknowledged, but the TV did not read the value back: show what the
+   // TV reports, never the value that was sent.
+   const picture=r.picture_settings||{};
+   lgDisplayControlValues[key]=(picture[key]!==undefined)?picture[key]:previousValue;
+   toast(label+' sent, but the TV did not confirm it. Check the setting on the TV.','warn');
+   refreshAfter=true;
+  }else if(r&&r.status==='ok'){
    const picture=r.picture_settings||{};
    lgDisplayControlValues[key]=(picture[key]!==undefined)?picture[key]:value;
    if(picture.pictureMode){

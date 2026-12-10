@@ -302,6 +302,18 @@ $LG_REMOTE_APP_SIGNATURE=(
  "2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQoj".
  "oa7NQnAtw=="
 );
+# The signed 2013 com.lge.test test remote manifest (upstream
+# BigShoots/PGenerator-Plus 4787ce5b), used for webOS 11 and later.
+$LG_TEST_REMOTE_APP_SIGNATURE=(
+ "eyJhbGdvcml0aG0iOiJSU0EtU0hBMjU2Iiwia2V5SWQiOiJ0ZXN0LXNpZ25pbm".
+ "ctY2VydCIsInNpZ25hdHVyZVZlcnNpb24iOjF9.CHgjyv0gsB4sHNSJ2VVHFdk".
+ "4yvc+XdMCxOtQChuXKqFNMVGYb9PmcsiDI98tP4ylQVWZDJfjQgjktez7ccQq9".
+ "DLFmKpiF/RRlPz8RycRAkJkAzlZfwIUrIFC9QCxnigPVKk4BYiTmUf/dyijz9w".
+ "FdmLujMtLsD8K53/tf5tjDIuUbz46OfIsrMr+9YaAlhrQz9HJPL8mWhKIRPX18".
+ "5ObbZTXyr+tp6/XLbas0G/jW8Q5d9d3YaFt9cYVadiS7cDU3uGL4kLZO59L3r9".
+ "CvLtwfd6N11P5DIumA1o8vIx3fM//eX2JNk8UYDJ4huAhK69qh26EGiIJ+iTyn".
+ "VJerrv4Xg=="
+);
 
 ###############################################
 #              JSON Helpers                   #
@@ -752,10 +764,11 @@ sub lg_registration_manifest_style (@) {
   my $profile=lc(defined($hello_info) ? "$hello_info" : "");
   return "unsigned" if($profile eq "unsigned");
   return "generic" if($profile eq "generic");
+  return "test_remote" if($profile eq "test_remote");
   return "legacy";
  }
  my $release=$hello_info->{"deviceOSReleaseVersion"}||"";
- return "generic" if($release =~ /^(\d+)/ && int($1) >= 11);
+ return "test_remote" if($release =~ /^(\d+)/ && int($1) >= 11);
  return "legacy";
 }
 
@@ -793,6 +806,44 @@ sub lg_registration_manifest (@) {
      "UPDATE_FROM_REMOTE_APP","READ_LGE_TV_INPUT_EVENTS","READ_TV_CURRENT_TIME"
     ],
     serial => "2f930e2d2cfe083771f68e4fe7bb07",
+    vendorId => "com.lge",
+   },
+  };
+ }
+
+ # webOS 11 and later: the signed 2013 test remote manifest. Upstream
+ # (BigShoots/PGenerator-Plus 4787ce5b) saw a C2 on webOS 11.2 grant it the
+ # calibration writes the unsigned generic identity does not reach; on a
+ # webOS 11.2 C5 the generic identity got "401 insufficient permissions" for
+ # every ssap picture write (issue #38). Not yet confirmed on other models.
+ if($style eq "test_remote") {
+  return {
+   appVersion => "1.0",
+   manifestVersion => 1,
+   permissions => [
+    "LAUNCH","LAUNCH_WEBAPP","TEST_OPEN","TEST_PROTECTED",
+    "CONTROL_AUDIO","CONTROL_DISPLAY","CONTROL_INPUT_JOYSTICK","CONTROL_INPUT_MEDIA_RECORDING",
+    "CONTROL_INPUT_MEDIA_PLAYBACK","CONTROL_INPUT_TV","CONTROL_POWER","CONTROL_INPUT_TEXT",
+    "CONTROL_MOUSE_AND_KEYBOARD","READ_APP_STATUS","READ_CURRENT_CHANNEL","READ_INPUT_DEVICE_LIST",
+    "READ_NETWORK_STATE","READ_INSTALLED_APPS","READ_TV_CHANNEL_LIST","READ_SETTINGS",
+    "WRITE_NOTIFICATION_TOAST"
+   ],
+   signatures => [{ signature => $LG_TEST_REMOTE_APP_SIGNATURE, signatureVersion => 1 }],
+   signed => {
+    appId => "com.lge.test",
+    created => "20130630",
+    localizedAppNames => {
+     "" => "Test Remote App",
+     "ko-KR" => "Test \x{B9AC}\x{BAA8}\x{CEE8} \x{C571}",
+     "zxx-XX" => "\x{041B}\x{0413} Test R\x{044D}\x{043C}ot\x{044D} A\x{041F}\x{041F}",
+    },
+    localizedVendorNames => { "" => "LG Electronics" },
+    permissions => [
+     "TEST_SECURE","READ_RUNNING_APPS","READ_LGE_SDX","READ_LGE_TV_INPUT_EVENTS",
+     "READ_NOTIFICATIONS","SEARCH","WRITE_SETTINGS","WRITE_NOTIFICATION_ALERT",
+     "READ_UPDATE_INFO","UPDATE_FROM_REMOTE_APP"
+    ],
+    serial => "3c6f8f1519ac979d1ce1064329e0f2e7",
     vendorId => "com.lge",
    },
   };
@@ -867,38 +918,122 @@ sub lg_message_register (@) {
  };
 }
 
-# Successful registration manifests are memoized per TV for the daemon's
-# life, keyed by ip+model, so the paired webOS 26 set does not pay a
-# signed-probe, socket teardown, and full re-handshake on EVERY subsequent
-# command. A different TV appearing on the same address re-probes; a failed
-# memoized registration clears its entry so the next attempt re-probes too.
-my %_lg_registration_manifest_for;
+# Successful registration manifests are memoized per TV for the life of this
+# helper process (each helper run is its own process), keyed by ip+model. A
+# different TV appearing on the same address re-probes; a failed memoized
+# registration clears its entry so the next attempt re-probes too.
+our %_lg_registration_manifest_for;
+
+# Field override: force the generic PGenerator identity whatever the hello
+# says (upstream e6c3dad2), as a way back should a TV refuse the test remote
+# identity. PGEN_LG_MANIFEST=generic in the helper environment, or this
+# (empty) marker file.
+our $LG_FORCE_GENERIC_MANIFEST_MARKER="/etc/PGenerator/lg_force_generic_manifest";
+
+# Client keys paired with the generic identity (3.0.27 and earlier on webOS
+# 11+) that a TV did not take for the test remote identity, per ip+key across
+# helper runs (each run is its own process). Such a key registers with the
+# generic identity directly, so the TV is not asked to pair on every command;
+# pairing again mints a new key, which gets the test remote identity.
+our $LG_REGISTRATION_KEY_MEMO_DIR="/var/lib/PGenerator/lg/manifest";
+
+sub lg_registration_key_memo_path (@) {
+ my ($ip,$client_key)=@_;
+ return "" if(($LG_REGISTRATION_KEY_MEMO_DIR||"") eq "" || ($client_key||"") eq "");
+ my $token=sha1_base64(($ip||"")."|".$client_key);
+ $token =~ tr{+/}{-_};
+ return $LG_REGISTRATION_KEY_MEMO_DIR."/".$token.".json";
+}
+
+sub lg_registration_key_memo_load (@) {
+ my $path=&lg_registration_key_memo_path(@_);
+ return "" if($path eq "" || !-f $path);
+ my $record=eval { &file_read_json($path) };
+ return (ref($record) eq "HASH" && ($record->{"manifest"}||"") eq "generic") ? "generic" : "";
+}
+
+sub lg_registration_key_memo_store (@) {
+ my ($ip,$client_key,$reason)=@_;
+ my $path=&lg_registration_key_memo_path($ip,$client_key);
+ return 0 if($path eq "");
+ return eval { &file_write_json($path,{ manifest => "generic", reason => $reason||"", recorded_at => time() }) } ? 1 : 0;
+}
+
+sub lg_force_generic_manifest (@) {
+ my $env=lc($ENV{"PGEN_LG_MANIFEST"}||"");
+ $env =~ s/^\s+|\s+$//g;
+ return 1 if($env eq "generic");
+ return 1 if(($LG_FORCE_GENERIC_MANIFEST_MARKER||"") ne "" && -e $LG_FORCE_GENERIC_MANIFEST_MARKER);
+ return 0;
+}
+
+# A registration error that is the operator's answer on the TV, not a
+# manifest rejection: never retried, the retry would prompt again.
+sub lg_registration_error_is_user_denial (@) {
+ my $error=shift;
+ $error="" if(!defined($error));
+ return ($error=~/pairing[^a-z]*(?:denied|rejected|cancel)|(?:denied|cancel)[^a-z]*pairing|user[^a-z]*(?:denied|cancel)/i) ? 1 : 0;
+}
 
 # Older LG generations need the certified registration manifest for calibration
-# and DDC permissions. webOS 26 selects the generic PGenerator identity from
-# hello metadata. An unclassified TV that rejects the certificate still gets
-# one bounded fresh-socket retry with the minimal unsigned manifest.
+# and DDC permissions. webOS 11 and later select the signed test remote
+# manifest from the hello metadata; should such a TV reject it, one fresh
+# socket retries with the generic PGenerator identity. An unclassified TV that
+# rejects the 2014 certificate still gets one bounded fresh-socket retry with
+# the minimal unsigned manifest.
 sub lg_register_session_with_compatibility (@) {
  my ($ip,$session,$client_key,$pairing_type,$force_pairing,$connect_timeout,$hello_info,$system_info)=@_;
  $hello_info={} if(ref($hello_info) ne "HASH");
  $system_info={} if(ref($system_info) ne "HASH");
  my $response;
  my $memo_key=$ip."|".($system_info->{"modelName"}||"");
+ my $forced_manifest=&lg_force_generic_manifest() ? "generic" : "";
  my $memo_manifest=$_lg_registration_manifest_for{$memo_key}||"";
- my $hello_manifest=(&lg_registration_manifest_style($hello_info) eq "generic") ? "generic" : "";
- my $direct_manifest=$memo_manifest || $hello_manifest;
+ my $hello_style=&lg_registration_manifest_style($hello_info);
+ my $hello_manifest=($hello_style eq "test_remote") ? "test_remote" : "";
+ # A stored key the TV did not take for the test remote identity stays on
+ # the generic identity it was issued to; a pairing (force_pairing) does not.
+ $hello_manifest="generic" if($hello_manifest eq "test_remote" && !$force_pairing && &lg_registration_key_memo_load($ip,$client_key) eq "generic");
+ # The hello outranks the in-process memo: that only remembers what an
+ # unclassified TV accepted, and must not hold a webOS 11 TV on another
+ # identity.
+ my $direct_manifest=$forced_manifest || $hello_manifest || $memo_manifest;
 
- if($direct_manifest eq "unsigned" || $direct_manifest eq "generic") {
+ if($direct_manifest eq "unsigned" || $direct_manifest eq "generic" || $direct_manifest eq "test_remote") {
   if(!&websocket_send_json($session,&lg_message_register($client_key,$pairing_type,$force_pairing,$direct_manifest))) {
    &websocket_close($session);
    return &json_error("Unable to send LG registration request");
   }
   $response=&websocket_recv_json($session,$connect_timeout + 2,"");
-  if(ref($response) ne "HASH" || ($response->{"type"}||"") eq "error") {
-   delete($_lg_registration_manifest_for{$memo_key});
-   my $unsigned_error=(ref($response) eq "HASH") ? ($response->{"error"}||"LG registration failed") : "No LG registration response";
+  my $response_type=(ref($response) eq "HASH") ? ($response->{"type"}||"") : "";
+  # A stored key from the generic identity (3.0.27 and earlier) is not one
+  # the TV knows for the test remote identity: it asks to pair. Outside a
+  # pairing, register the key with the identity it was issued to and
+  # remember that, so the TV does not ask on every command.
+  my $stored_key_refused=($direct_manifest eq "test_remote" && !$force_pairing && ($client_key||"") ne ""
+   && $response_type eq "response" && ref($response->{"payload"}) eq "HASH" && ($response->{"payload"}{"pairingType"}||"") ne "") ? 1 : 0;
+  if($stored_key_refused) {
    &websocket_close($session);
-   return &json_error($unsigned_error,{ unsigned_registration_error => $unsigned_error });
+   &lg_registration_key_memo_store($ip,$client_key,"test-remote-prompt");
+   &diag_log_append("register:test-remote-stored-key-generic",{ ip => $ip, pairing_type => $response->{"payload"}{"pairingType"} });
+   my $retry=&lg_register_retry_on_fresh_socket($ip,$client_key,$pairing_type,$force_pairing,$connect_timeout,$memo_key,"generic",{});
+   $retry->{"identity_repair_hint"}="This TV can pair with LG's signed test remote identity, which can grant calibration access. The saved pairing uses the older identity: remove the PGenerator/LG Remote App entry under LG Connect Apps on the TV, then pair from Display again."
+    if(($retry->{"status"}||"") eq "ok");
+   return $retry;
+  }
+  if(ref($response) ne "HASH" || $response_type eq "error" || $response_type eq "close") {
+   delete($_lg_registration_manifest_for{$memo_key});
+   my $direct_error=(ref($response) eq "HASH") ? ($response->{"error"}||($response_type eq "close" ? "LG TV closed the connection on registration" : "LG registration failed")) : "No LG registration response";
+   &websocket_close($session);
+   # The test remote identity is new for these TVs and confirmed on few
+   # models: a TV that rejects it (not the operator), closes the socket or
+   # does not answer gets one fresh socket with the generic identity it was
+   # registered with up to 3.0.27.
+   if($direct_manifest eq "test_remote" && !&lg_registration_error_is_user_denial($direct_error)) {
+    &diag_log_append("register:test-remote-fallback",{ ip => $ip, test_remote_error => $direct_error });
+    return &lg_register_retry_on_fresh_socket($ip,$client_key,$pairing_type,$force_pairing,$connect_timeout,$memo_key,"generic",{ test_remote_registration_error => $direct_error });
+   }
+   return &json_error($direct_error,{ ($direct_manifest eq "test_remote" ? "test_remote_registration_error" : "unsigned_registration_error") => $direct_error });
   }
   $_lg_registration_manifest_for{$memo_key}=$direct_manifest;
   return &json_ok({
@@ -937,7 +1072,7 @@ sub lg_register_session_with_compatibility (@) {
  # retry: the retry re-registers and would re-display the pairing prompt for
  # a single action. The certificate rejection this fallback exists for
  # arrives before any prompt is shown.
- if($legacy_error=~/pairing[^a-z]*(?:denied|rejected|cancel)|(?:denied|cancel)[^a-z]*pairing|user[^a-z]*(?:denied|cancel)/i) {
+ if(&lg_registration_error_is_user_denial($legacy_error)) {
   &websocket_close($session);
   return &json_error($legacy_error,{ legacy_registration_error => $legacy_error });
  }
@@ -946,46 +1081,56 @@ sub lg_register_session_with_compatibility (@) {
  # to this moment rather than looking unrelated.
  &diag_log_append("register:unsigned-fallback",{ ip => $ip, legacy_error => $legacy_error });
  &websocket_close($session);
- $session=&websocket_open($ip,$connect_timeout + 2);
- return &json_error("LG rejected the signed registration manifest and the unsigned retry could not reconnect.",{ legacy_registration_error => $legacy_error }) if(ref($session) ne "HASH");
+ return &lg_register_retry_on_fresh_socket($ip,$client_key,$pairing_type,$force_pairing,$connect_timeout,$memo_key,"unsigned",{ legacy_registration_error => $legacy_error });
+}
+
+# One registration retry with another manifest on a fresh socket (the TV
+# closes or poisons the socket after rejecting a manifest): hello, system
+# info, register. $manifest is "unsigned" (2014 certificate rejected) or
+# "generic" (test remote manifest rejected); $errors carries the first
+# attempt's error into every answer.
+sub lg_register_retry_on_fresh_socket (@) {
+ my ($ip,$client_key,$pairing_type,$force_pairing,$connect_timeout,$memo_key,$manifest,$errors)=@_;
+ $errors={} if(ref($errors) ne "HASH");
+ my $first=($manifest eq "generic") ? "test remote" : "signed";
+ my $session=&websocket_open($ip,$connect_timeout + 2);
+ return &json_error("LG rejected the $first registration manifest and the $manifest retry could not reconnect.",{ %{$errors} }) if(ref($session) ne "HASH");
 
  if(!&websocket_send_json($session,&lg_message_hello())) {
   &websocket_close($session);
-  return &json_error("Unable to send LG hello request for unsigned registration retry",{ legacy_registration_error => $legacy_error });
+  return &json_error("Unable to send LG hello request for $manifest registration retry",{ %{$errors} });
  }
- $response=&websocket_recv_json($session,$connect_timeout + 2,"");
+ my $response=&websocket_recv_json($session,$connect_timeout + 2,"");
  if(ref($response) ne "HASH" || ($response->{"type"}||"") ne "hello") {
   &websocket_close($session);
-  return &json_error("LG did not acknowledge the unsigned registration retry hello",{ legacy_registration_error => $legacy_error });
+  return &json_error("LG did not acknowledge the $manifest registration retry hello",{ %{$errors} });
  }
- $hello_info=(ref($response->{"payload"}) eq "HASH") ? $response->{"payload"} : {};
- $response=&lg_request($session,"get_sys_info_unsigned_retry","system/getSystemInfo",{},$connect_timeout + 2);
+ my $hello_info=(ref($response->{"payload"}) eq "HASH") ? $response->{"payload"} : {};
+ my $system_info={};
+ $response=&lg_request($session,"get_sys_info_${manifest}_retry","system/getSystemInfo",{},$connect_timeout + 2);
  $system_info=$response->{"payload"} if(ref($response) eq "HASH" && ref($response->{"payload"}) eq "HASH" && ($response->{"type"}||"") ne "error");
 
- if(!&websocket_send_json($session,&lg_message_register($client_key,$pairing_type,$force_pairing,"unsigned"))) {
+ if(!&websocket_send_json($session,&lg_message_register($client_key,$pairing_type,$force_pairing,$manifest))) {
   &websocket_close($session);
-  return &json_error("Unable to send unsigned LG registration retry",{ legacy_registration_error => $legacy_error });
+  return &json_error("Unable to send $manifest LG registration retry",{ %{$errors} });
  }
  $response=&websocket_recv_json($session,$connect_timeout + 2,"");
  if(ref($response) ne "HASH") {
   &websocket_close($session);
-  return &json_error("No response to unsigned LG registration retry",{ legacy_registration_error => $legacy_error });
+  return &json_error("No response to $manifest LG registration retry",{ %{$errors} });
  }
- if(($response->{"type"}||"") eq "error") {
-  my $unsigned_error=$response->{"error"}||"LG registration failed";
+ if(($response->{"type"}||"") eq "error" || ($response->{"type"}||"") eq "close") {
+  my $retry_error=$response->{"error"}||"LG registration failed";
   &websocket_close($session);
-  return &json_error($unsigned_error,{
-   legacy_registration_error => $legacy_error,
-   unsigned_registration_error => $unsigned_error,
-  });
+  return &json_error($retry_error,{ %{$errors}, $manifest."_registration_error" => $retry_error });
  }
- $_lg_registration_manifest_for{$memo_key}="unsigned";
+ $_lg_registration_manifest_for{$memo_key}=$manifest;
  return &json_ok({
   session => $session,
   response => $response,
   hello_info => $hello_info,
   system_info => $system_info,
-  registration_manifest => "unsigned",
+  registration_manifest => $manifest,
   registration_fallback => &json_true(),
  });
 }
@@ -1103,6 +1248,7 @@ sub lg_authenticated_session (@) {
  my $response;
  my $registration_manifest="legacy_signed";
  my $registration_fallback=0;
+ my $identity_repair_hint="";
 
  eval {
   &websocket_send_json($session,&lg_message_hello()) or die "Unable to send hello request\n";
@@ -1122,6 +1268,7 @@ sub lg_authenticated_session (@) {
   $system_info=$registration->{"system_info"};
   $registration_manifest=$registration->{"registration_manifest"}||"legacy_signed";
   $registration_fallback=$registration->{"registration_fallback"} ? 1 : 0;
+  $identity_repair_hint=$registration->{"identity_repair_hint"}||"";
 
   if(($response->{"type"}||"") eq "registered") {
    $client_key=$response->{"payload"}{"client-key"}||$client_key;
@@ -1158,7 +1305,12 @@ sub lg_authenticated_session (@) {
  if($err) {
   $err =~ s/[\r\n]+$//;
   &websocket_close($session);
-  return &json_error($err,{ ip => $ip, pair_prompted => &json_bool($pair_prompted), needs_pin_pairing => &json_bool($needs_pin_pairing) });
+  my $extra={ ip => $ip, pair_prompted => &json_bool($pair_prompted), needs_pin_pairing => &json_bool($needs_pin_pairing), registration_manifest => $registration_manifest };
+  # A key paired up to 3.0.27 on webOS 11+ was issued to the generic
+  # identity; the TV does not accept it for the test remote identity.
+  $extra->{"repair_hint"}="This TV now pairs with LG's signed test remote identity. Remove the PGenerator/LG Remote App entry under LG Connect Apps on the TV, then pair from Display again."
+   if($registration_manifest eq "test_remote" && $err =~ /not paired|PIN pairing/i);
+  return &json_error($err,$extra);
  }
 
  return {
@@ -1173,6 +1325,7 @@ sub lg_authenticated_session (@) {
   software_info => $software_info,
   registration_manifest => $registration_manifest,
   registration_fallback => &json_bool($registration_fallback),
+  ($identity_repair_hint ne "" ? (identity_repair_hint => $identity_repair_hint) : ()),
   message => $message,
  };
 }
@@ -6320,6 +6473,204 @@ sub lg_ddc_1d_white_balance_set (@) {
 			 }));
 }
 
+###############################################
+#     Picture write readback verification     #
+###############################################
+# A picture write counts only when the TV reads the written value back.
+# Acknowledged routes that change nothing are real: on a C1 (webOS 6) the
+# luna dimension writes answered returnValue:true and left panel light alone
+# (upstream b1ad56db), and on a webOS 11.2 C5 the luna write to the
+# picture$hdmi4.cinema.2d.x category did the same for Color Gamut and Real
+# Cinema (issue #38). The luna bridge answers with the alert-close reply, not
+# the settings service's, so its returnValue proves nothing either way.
+our $LG_PICTURE_VERIFY_POLL_INTERVAL=0.4;
+# Polls per fallback route (~3 s: the C1 applies writes a second or more
+# after acknowledging them) and for the final readback (~5.6 s).
+our $LG_PICTURE_ROUTE_POLLS=8;
+our $LG_PICTURE_FINAL_POLLS=14;
+# The route that last changed a TV's picture settings, per ip and write kind,
+# tried first next time: every acknowledged-but-ignored route costs a full
+# poll. Kept in a subdirectory, since clean_files empties /var/lib/PGenerator.
+our $LG_PICTURE_ROUTE_CACHE_FILE="/var/lib/PGenerator/lg/picture-write-route.json";
+
+# 1: the TV holds the written value; 0: it holds another one; undef: the two
+# cannot be compared (no value, or a shape the write did not use).
+sub lg_picture_value_matches (@) {
+ my ($want,$got)=@_;
+ return undef if(!defined($want) || !defined($got));
+ $want=($want ? 1 : 0) if(ref($want) eq "JSON::PP::Boolean");
+ $got=($got ? 1 : 0) if(ref($got) eq "JSON::PP::Boolean");
+ if(ref($want) eq "ARRAY" || ref($got) eq "ARRAY") {
+  return undef if(ref($want) ne "ARRAY" || ref($got) ne "ARRAY");
+  return 0 if(scalar(@{$want}) != scalar(@{$got}));
+  my $all=1;
+  for(my $i=0;$i<scalar(@{$want});$i++) {
+   my $m=&lg_picture_value_matches($want->[$i],$got->[$i]);
+   return undef if(!defined($m));
+   $all=0 if(!$m);
+  }
+  return $all;
+ }
+ if(ref($want) eq "HASH" || ref($got) eq "HASH") {
+  return undef if(ref($want) ne "HASH" || ref($got) ne "HASH" || !%{$want});
+  my $all=1;
+  foreach my $key (keys(%{$want})) {
+   my $m=&lg_picture_value_matches($want->{$key},$got->{$key});
+   return undef if(!defined($m));
+   $all=0 if(!$m);
+  }
+  return $all;
+ }
+ return undef if(ref($want) || ref($got));
+ my $number=qr/^\s*-?\d+(?:\.\d+)?\s*$/;
+ my ($want_num,$got_num)=(("$want" =~ $number) ? 1 : 0,("$got" =~ $number) ? 1 : 0);
+ if($want_num && $got_num) {
+  return (abs($want-$got) <= 0.1) ? 1 : 0;
+ }
+ # "on" against 1 is a representation the write did not use: not a verdict.
+ return undef if($want_num != $got_num);
+ return (lc("$want") eq lc("$got")) ? 1 : 0;
+}
+
+# The TV's active picture settings for $keys: the undimensioned "picture"
+# category first, which shows what the TV applies (a dimension-scoped read
+# kept the old value on a C1 after the TV applied the write, b1ad56db), as a
+# batch and then key by key (a C5 refuses a whole batch for one refused key);
+# keys it does not answer come from the scoped reads.
+sub lg_picture_active_readback (@) {
+ my ($session,$label,$keys,$active_picture_mode,$tv_input,$signal_mode,$timeout)=@_;
+ my %seen=();
+ my @keys=grep { defined($_) && $_ ne "" && !$seen{$_}++ } @{(ref($keys) eq "ARRAY") ? $keys : []};
+ my %settings=();
+ return \%settings if(!@keys);
+ my $read=sub {
+  my ($id,$wanted)=@_;
+  my $response=&lg_request($session,$id,"settings/getSystemSettings",{ category => "picture", keys => $wanted },$timeout);
+  return if(ref($response) ne "HASH" || ($response->{"type"}||"") eq "error" || ref($response->{"payload"}) ne "HASH" || ref($response->{"payload"}{"settings"}) ne "HASH");
+  foreach my $key (@{$wanted}) {
+   $settings{$key}=$response->{"payload"}{"settings"}{$key} if(defined($response->{"payload"}{"settings"}{$key}));
+  }
+ };
+ $read->($label,[@keys]);
+ if(@keys > 1) {
+  foreach my $key (grep { !exists($settings{$_}) } @keys) {
+   my $safe_key=$key;
+   $safe_key =~ s/[^A-Za-z0-9_]/_/g;
+   $read->($label."_".$safe_key,[$key]);
+  }
+ }
+ my @missing=grep { !exists($settings{$_}) } @keys;
+ if(@missing) {
+  my $scoped=&lg_picture_readback_settings($session,$label."_scoped",[@missing],$active_picture_mode,$tv_input,$signal_mode,$timeout);
+  if(ref($scoped) eq "HASH") {
+   foreach my $key (@missing) {
+    $settings{$key}=$scoped->{$key} if(defined($scoped->{$key}));
+   }
+  }
+ }
+ return \%settings;
+}
+
+# Reads the written keys back, polling while the TV still holds another
+# value, then $extra_keys (and pictureMode, the write's scope, not a change)
+# once: a key the TV never answers (pictureMode on webOS 6 and older) would
+# otherwise cost a scoped read sweep on every poll. Returns the values read
+# and, per written key, matched / mismatched (with the value the TV holds) /
+# unverified (no comparable value).
+sub lg_picture_verify_write (@) {
+ my ($session,$label,$applied,$extra_keys,$ctx,$polls)=@_;
+ $applied={} if(ref($applied) ne "HASH");
+ $ctx={} if(ref($ctx) ne "HASH");
+ $polls=1 if(!$polls || $polls < 1);
+ my @check=grep { $_ ne "pictureMode" } sort(keys(%{$applied}));
+ my %in_check=map { ($_ => 1) } @check;
+ my %extra_seen=();
+ my @extra=grep { defined($_) && $_ ne "" && !$in_check{$_} && !$extra_seen{$_}++ } @{(ref($extra_keys) eq "ARRAY") ? $extra_keys : []};
+ my ($now,%mismatched,@matched,@unverified)=({});
+ for(my $poll=0;$poll<$polls;$poll++) {
+  select(undef,undef,undef,$LG_PICTURE_VERIFY_POLL_INTERVAL) if($poll && $LG_PICTURE_VERIFY_POLL_INTERVAL > 0);
+  $now=&lg_picture_active_readback($session,$label.($poll ? "_$poll" : ""),[@check],$ctx->{"active_picture_mode"}||"",$ctx->{"tv_input"}||"",$ctx->{"signal_mode"}||"",$ctx->{"timeout"}||5);
+  (%mismatched,@matched,@unverified)=();
+  foreach my $key (@check) {
+   my $m=&lg_picture_value_matches($applied->{$key},$now->{$key});
+   if(!defined($m)) { push(@unverified,$key); }
+   elsif($m) { push(@matched,$key); }
+   else { $mismatched{$key}={ requested => $applied->{$key}, observed => $now->{$key} }; }
+  }
+  last if(!%mismatched);
+ }
+ if(@extra) {
+  my $extra_now=&lg_picture_active_readback($session,$label."_extra",[@extra],$ctx->{"active_picture_mode"}||"",$ctx->{"tv_input"}||"",$ctx->{"signal_mode"}||"",$ctx->{"timeout"}||5);
+  $now={ %{$now}, %{$extra_now} };
+ }
+ return { settings => $now, matched => [@matched], mismatched => {%mismatched}, unverified => [@unverified] };
+}
+
+sub lg_picture_mismatch_text (@) {
+ my $mismatched=shift;
+ return join(", ",map {
+  my $observed=$mismatched->{$_}{"observed"};
+  "$_=".(ref($observed) ? &json_encode($observed) : (defined($observed) ? $observed : ""))
+ } sort(keys(%{$mismatched})));
+}
+
+sub lg_picture_route_cache_load (@) {
+ my $path=$LG_PICTURE_ROUTE_CACHE_FILE||"";
+ return {} if($path eq "" || !-f $path);
+ my $cache=eval { &file_read_json($path) };
+ return (ref($cache) eq "HASH") ? $cache : {};
+}
+
+# Tries $routes in turn (the remembered one first) and accepts the first the
+# TV acknowledges and whose written keys do not read back another value. A
+# route whose keys cannot be read back at all is accepted, unverified: there
+# is nothing to judge it by. Returns ok, or the last failure, with
+# not_applied when a route was acknowledged and ignored.
+sub lg_picture_write_routes (@) {
+ my ($session,$kind,$routes,$applied,$ctx)=@_;
+ my $ip=$ctx->{"ip"}||"";
+ my $timeout=$ctx->{"timeout"}||5;
+ my $cache=&lg_picture_route_cache_load();
+ my $preferred=(ref($cache->{$ip}) eq "HASH") ? ($cache->{$ip}{$kind}||"") : "";
+ my @ordered=@{$routes};
+ if($preferred ne "") {
+  my @first=grep { $_->{"ok_label"} eq $preferred } @ordered;
+  @ordered=(@first,grep { $_->{"ok_label"} ne $preferred } @ordered) if(@first);
+ }
+ my ($message,$not_applied)=("",undef);
+ foreach my $route (@ordered) {
+  my $response=$route->{"luna"}
+   ? &lg_luna_request($session,"set_picture_settings_${kind}_fallback",$route->{"path"},$route->{"payload"},$timeout)
+   : &lg_request($session,"set_picture_settings_${kind}_fallback",$route->{"path"},$route->{"payload"},$timeout);
+  my ($failed,$failure_message)=&response_is_app_failure($response);
+  my $category=(ref($route->{"payload"}) eq "HASH") ? ($route->{"payload"}{"category"}||"") : "";
+  my %log=(ip => $ip, picture_mode => $ctx->{"active_picture_mode"}||"", tv_input => $ctx->{"tv_input"}||"", category => $category);
+  if($failed || ref($response) ne "HASH") {
+   $failure_message="LG TV did not answer" if(!$failed);
+   &diag_log_append($route->{"fail_label"},{ %log, response => $response, message => $failure_message });
+   $message=$failure_message;
+   next;
+  }
+  my $verify=&lg_picture_verify_write($session,"get_picture_after_${kind}_fallback",$applied,[],$ctx,$LG_PICTURE_ROUTE_POLLS);
+  if(%{$verify->{"mismatched"}}) {
+   &diag_log_append($route->{"fail_label"}."-no-effect",{ %log, applied => $applied, observed => $verify->{"mismatched"}, response => $response });
+   $not_applied=$verify->{"mismatched"};
+   $message="LG TV accepted the write but the setting stayed at ".&lg_picture_mismatch_text($not_applied);
+   next;
+  }
+  &diag_log_append($route->{"ok_label"},{ %log, applied => $applied, verified => $verify->{"matched"}, unverified => $verify->{"unverified"}, response => $response });
+  # Only a route the TV proved is remembered: an unverifiable one must not
+  # be tried first next time ahead of routes that may work.
+  if($ip ne "" && $preferred ne $route->{"ok_label"} && @{$verify->{"matched"}} && !@{$verify->{"unverified"}}) {
+   $cache->{$ip}={} if(ref($cache->{$ip}) ne "HASH");
+   $cache->{$ip}{$kind}=$route->{"ok_label"};
+   eval { &file_write_json($LG_PICTURE_ROUTE_CACHE_FILE,$cache); };
+  }
+  return { ok => 1, response => $response, payload => $route->{"payload"}, label => $route->{"ok_label"}, verification => $verify };
+ }
+ return { ok => 0, message => $message, not_applied => $not_applied };
+}
+
 sub lg_picture_set_workflow (@) {
  my ($ip,$client_key,$connect_timeout,$settings,$readback_keys,$tv_input,$keep_calibration_mode,$fallback_picture_mode,$calibration_mode_active,$reset_ddc_baseline,$verify_ddc_upload,$force_ddc_white_balance,$signal_mode)=@_;
  $keep_calibration_mode=$keep_calibration_mode ? 1 : 0;
@@ -6693,6 +7044,15 @@ sub lg_picture_set_workflow (@) {
   return &json_error($ddc_message,$extra);
  }
 
+ my $ctx={
+  ip => $ip,
+  active_picture_mode => $active_picture_mode,
+  tv_input => $tv_input,
+  signal_mode => $signal_mode,
+  timeout => $connect_timeout + 2,
+ };
+ my $write_route="picture_set:ssap";
+ my $route_verification;
  my $response=&lg_request($session,"set_picture_settings","settings/setSystemSettings",$set_payload,$connect_timeout + 2);
  if(ref($response) ne "HASH") {
   &websocket_close($session);
@@ -6700,230 +7060,160 @@ sub lg_picture_set_workflow (@) {
   return &json_error("LG TV did not acknowledge picture settings update",{ ip => $ip });
  }
  my ($failed,$failure_message)=&response_is_app_failure($response);
-	  if($failed) {
-	  &diag_log_append("picture_set:failure",{ ip => $ip, picture_mode => $active_picture_mode, response => $response, message => $failure_message });
-	  if($panel_light_only) {
-	   my @panel_fallbacks=();
-	   if($tv_input ne "" && $active_picture_mode ne "") {
-	    push(@panel_fallbacks,{
-	     path => "com.webos.settingsservice/setSystemSettings",
-	     luna => 1,
-	     ok_label => "picture_set:panel-light-luna-dim-ok",
-	     fail_label => "picture_set:panel-light-luna-dim-failure",
-	     payload => { category => "picture", dimension => { input => $tv_input, pictureMode => $active_picture_mode, "_3dStatus" => "2d" }, settings => $settings_to_apply },
-	    });
-	   }
-	   if($active_picture_mode ne "") {
-	    push(@panel_fallbacks,{
-	     path => "com.webos.settingsservice/setSystemSettings",
-	     luna => 1,
-	     ok_label => "picture_set:panel-light-luna-mode-dim-ok",
-	     fail_label => "picture_set:panel-light-luna-mode-dim-failure",
-	     payload => { category => "picture", dimension => { pictureMode => $active_picture_mode }, settings => $settings_to_apply },
-	    });
-	   }
-	   push(@panel_fallbacks,{
-	    path => "com.webos.settingsservice/setSystemSettings",
-	    luna => 1,
-	    ok_label => "picture_set:panel-light-luna-picture-ok",
-	    fail_label => "picture_set:panel-light-luna-picture-failure",
-	    payload => { category => "picture", settings => $settings_to_apply },
-	   });
-	   if($panel_light_category ne "") {
-	    my $scoped_payload={ category => $panel_light_category, settings => $settings_to_apply };
-	    push(@panel_fallbacks,{
-	     path => "settings/setSystemSettings",
-	     luna => 0,
-	     ok_label => "picture_set:scoped-ok",
-	     fail_label => "picture_set:scoped-failure",
-	     payload => $scoped_payload,
-	    });
-	    push(@panel_fallbacks,{
-	     path => "com.webos.settingsservice/setSystemSettings",
-	     luna => 1,
-	     ok_label => "picture_set:panel-light-luna-ok",
-	     fail_label => "picture_set:panel-light-luna-failure",
-	     payload => $scoped_payload,
-	    });
-	   }
-	   foreach my $fallback (@panel_fallbacks) {
-	    my $fallback_response=$fallback->{"luna"}
-	     ? &lg_luna_request($session,"set_picture_settings_panel_light_fallback","com.webos.settingsservice/setSystemSettings",$fallback->{"payload"},$connect_timeout + 2)
-	     : &lg_request($session,"set_picture_settings_scoped","settings/setSystemSettings",$fallback->{"payload"},$connect_timeout + 2);
-	    my ($fallback_failed,$fallback_message)=&response_is_app_failure($fallback_response);
-	    my $category=(ref($fallback->{"payload"}) eq "HASH") ? ($fallback->{"payload"}{"category"}||"") : "";
-	    if(!$fallback_failed && ref($fallback_response) eq "HASH") {
-	     &diag_log_append($fallback->{"ok_label"},{ ip => $ip, picture_mode => $active_picture_mode, tv_input => $tv_input, category => $category, applied => $settings_to_apply, response => $fallback_response });
-	     $failed=0;
-	     $failure_message="";
-	     $response=$fallback_response;
-	     $set_payload=$fallback->{"payload"};
-	     last;
-	    }
-	    &diag_log_append($fallback->{"fail_label"},{ ip => $ip, picture_mode => $active_picture_mode, tv_input => $tv_input, category => $category, response => $fallback_response, message => $fallback_message });
-	   }
-	  }
-	  if($failed && !$panel_light_only && $tv_input ne "" && $active_picture_mode ne "" && $failure_message =~ /(?:doesn'?t support the key|not support|undefined|-1000|Application error)/i) {
-	   my $full_dimension={ input => $tv_input, pictureMode => $active_picture_mode, "_3dStatus" => "2d" };
-	   my $scoped_category="picture\$".$tv_input.".".$active_picture_mode.".2d.x";
-	   my @picture_fallbacks=(
-	    {
-	     path => "settings/setSystemSettings",
-	     luna => 0,
-	     ok_label => "picture_set:scoped-dim-ok",
-	     fail_label => "picture_set:scoped-dim-failure",
-	     payload => { category => "picture", dimension => $full_dimension, settings => $settings_to_apply },
-	    },
-	    {
-	     path => "settings/setSystemSettings",
-	     luna => 0,
-	     ok_label => "picture_set:scoped-category-ok",
-	     fail_label => "picture_set:scoped-category-failure",
-	     payload => { category => $scoped_category, settings => $settings_to_apply },
-	    },
-	    {
-	     path => "com.webos.settingsservice/setSystemSettings",
-	     luna => 1,
-	     ok_label => "picture_set:luna-scoped-dim-ok",
-	     fail_label => "picture_set:luna-scoped-dim-failure",
-	     payload => { category => "picture", dimension => $full_dimension, settings => $settings_to_apply },
-	    },
-	    {
-	     path => "com.webos.settingsservice/setSystemSettings",
-	     luna => 1,
-	     ok_label => "picture_set:luna-scoped-category-ok",
-	     fail_label => "picture_set:luna-scoped-category-failure",
-	     payload => { category => $scoped_category, settings => $settings_to_apply },
-	    },
-	   );
-	   foreach my $fallback (@picture_fallbacks) {
-	    my $fallback_response=$fallback->{"luna"}
-	     ? &lg_luna_request($session,"set_picture_settings_scoped_fallback",$fallback->{"path"},$fallback->{"payload"},$connect_timeout + 2)
-	     : &lg_request($session,"set_picture_settings_scoped_fallback",$fallback->{"path"},$fallback->{"payload"},$connect_timeout + 2);
-	    my ($fallback_failed,$fallback_message)=&response_is_app_failure($fallback_response);
-	    my $category=(ref($fallback->{"payload"}) eq "HASH") ? ($fallback->{"payload"}{"category"}||"") : "";
-	    if(!$fallback_failed && ref($fallback_response) eq "HASH") {
-	     &diag_log_append($fallback->{"ok_label"},{ ip => $ip, picture_mode => $active_picture_mode, tv_input => $tv_input, category => $category, applied => $settings_to_apply, response => $fallback_response });
-	     $failed=0;
-	     $failure_message="";
-	     $response=$fallback_response;
-	     $set_payload=$fallback->{"payload"};
-	     last;
-	    }
-	    &diag_log_append($fallback->{"fail_label"},{ ip => $ip, picture_mode => $active_picture_mode, tv_input => $tv_input, category => $category, response => $fallback_response, message => $fallback_message });
-	   }
-	  }
-  if($failed && !$panel_light_only && ($failure_message =~ /401\s+insufficient permissions/i || $failure_message =~ /insufficient permissions/i)) {
-   my $luna_payload=$set_payload;
-   if($tv_input ne "" && $active_picture_mode ne "") {
-    $luna_payload={
-     category => "picture\$".$tv_input.".".$active_picture_mode.".2d.x",
-     settings => $settings_to_apply,
-    };
+ if($failed) {
+  &diag_log_append("picture_set:failure",{ ip => $ip, picture_mode => $active_picture_mode, response => $response, message => $failure_message });
+  my $full_dimension=($tv_input ne "" && $active_picture_mode ne "") ? { input => $tv_input, pictureMode => $active_picture_mode, "_3dStatus" => "2d" } : undef;
+  my $scoped_category=($tv_input ne "" && $active_picture_mode ne "") ? "picture\$".$tv_input.".".$active_picture_mode.".2d.x" : "";
+  my $luna_path="com.webos.settingsservice/setSystemSettings";
+  my $permission_denied=($failure_message =~ /insufficient permissions/i) ? 1 : 0;
+  my ($kind,@routes)=("");
+  if($panel_light_only) {
+   $kind="panel";
+   push(@routes,{ path => $luna_path, luna => 1, ok_label => "picture_set:panel-light-luna-dim-ok", fail_label => "picture_set:panel-light-luna-dim-failure",
+    payload => { category => "picture", dimension => $full_dimension, settings => $settings_to_apply } }) if($full_dimension);
+   push(@routes,{ path => $luna_path, luna => 1, ok_label => "picture_set:panel-light-luna-mode-dim-ok", fail_label => "picture_set:panel-light-luna-mode-dim-failure",
+    payload => { category => "picture", dimension => { pictureMode => $active_picture_mode }, settings => $settings_to_apply } }) if($active_picture_mode ne "");
+   push(@routes,{ path => $luna_path, luna => 1, ok_label => "picture_set:panel-light-luna-picture-ok", fail_label => "picture_set:panel-light-luna-picture-failure",
+    payload => { category => "picture", settings => $settings_to_apply } });
+   if($panel_light_category ne "") {
+    my $scoped_payload={ category => $panel_light_category, settings => $settings_to_apply };
+    push(@routes,{ path => "settings/setSystemSettings", luna => 0, ok_label => "picture_set:scoped-ok", fail_label => "picture_set:scoped-failure", payload => $scoped_payload });
+    push(@routes,{ path => $luna_path, luna => 1, ok_label => "picture_set:panel-light-luna-ok", fail_label => "picture_set:panel-light-luna-failure", payload => $scoped_payload });
    }
-   my $luna_response=&lg_luna_request($session,"set_picture_settings_luna","com.webos.settingsservice/setSystemSettings",$luna_payload,$connect_timeout + 2);
-   my ($luna_failed,$luna_failure_message)=&response_is_app_failure($luna_response);
-   if(!$luna_failed && ref($luna_response) eq "HASH") {
-    &diag_log_append("picture_set:luna-ok",{ ip => $ip, picture_mode => $active_picture_mode, tv_input => $tv_input, category => $luna_payload->{"category"}||"", applied => $settings_to_apply, response => $luna_response });
-    $failed=0;
-   } else {
-    if($failed) {
-    &websocket_close($session);
-    &diag_log_append("picture_set:luna-failure",{ ip => $ip, picture_mode => $active_picture_mode, tv_input => $tv_input, category => $luna_payload->{"category"}||"", response => $luna_response, message => $luna_failure_message });
-    return &json_permission_error("This LG client key cannot use the normal or Luna picture-settings write path. Pair With PIN once in Display to mint a fresh PIN-paired key, then future reconnects will reuse it.",{ ip => $ip, active_picture_mode => $active_picture_mode, raw_error => $failure_message, luna_error => $luna_failure_message });
-    }
-   }
-  } elsif($failed) {
+  } elsif($full_dimension && $failure_message =~ /(?:doesn'?t support the key|not support|undefined|-1000|Application error)/i) {
+   $kind="picture";
+   @routes=(
+    { path => "settings/setSystemSettings", luna => 0, ok_label => "picture_set:scoped-dim-ok", fail_label => "picture_set:scoped-dim-failure",
+      payload => { category => "picture", dimension => $full_dimension, settings => $settings_to_apply } },
+    { path => "settings/setSystemSettings", luna => 0, ok_label => "picture_set:scoped-category-ok", fail_label => "picture_set:scoped-category-failure",
+      payload => { category => $scoped_category, settings => $settings_to_apply } },
+    { path => $luna_path, luna => 1, ok_label => "picture_set:luna-scoped-dim-ok", fail_label => "picture_set:luna-scoped-dim-failure",
+      payload => { category => "picture", dimension => $full_dimension, settings => $settings_to_apply } },
+    { path => $luna_path, luna => 1, ok_label => "picture_set:luna-scoped-category-ok", fail_label => "picture_set:luna-scoped-category-failure",
+      payload => { category => $scoped_category, settings => $settings_to_apply } },
+   );
+  } elsif($permission_denied) {
+   # The key may not use the public write (the generic identity on a webOS
+   # 11.2 C5, issue #38). The luna bridge with the full dimension is the
+   # route that changed the C5's panel light; the scoped category answered
+   # returnValue:true there and changed nothing.
+   $kind="permission";
+   push(@routes,{ path => $luna_path, luna => 1, ok_label => "picture_set:luna-dim-ok", fail_label => "picture_set:luna-dim-failure",
+    payload => { category => "picture", dimension => $full_dimension, settings => $settings_to_apply } }) if($full_dimension);
+   push(@routes,{ path => $luna_path, luna => 1, ok_label => "picture_set:luna-ok", fail_label => "picture_set:luna-failure",
+    payload => ($scoped_category ne "") ? { category => $scoped_category, settings => $settings_to_apply } : $set_payload });
+  }
+  my $routed=@routes ? &lg_picture_write_routes($session,$kind,[@routes],$settings_to_apply,$ctx) : { ok => 0, message => "" };
+  if($routed->{"ok"}) {
+   $failed=0;
+   $failure_message="";
+   $response=$routed->{"response"};
+   $set_payload=$routed->{"payload"};
+   $write_route=$routed->{"label"};
+   $route_verification=$routed->{"verification"};
+  } else {
    &websocket_close($session);
+   my $route_message=$routed->{"message"}||"";
+   if(ref($routed->{"not_applied"}) eq "HASH") {
+    my $extra={ ip => $ip, active_picture_mode => $active_picture_mode, error_code => "lg-write-not-applied", applied => $settings_to_apply, observed => $routed->{"not_applied"}, raw_error => $failure_message };
+    $extra->{"repair_hint"}="The saved LG key cannot use the TV's normal picture write. Remove the rampecho entry under LG Connect Apps on the TV (PGenerator/LG Remote App or Test Remote App), then pair from Display again." if($permission_denied);
+    return &json_error("LG TV acknowledged the change but kept ".&lg_picture_mismatch_text($routed->{"not_applied"}).".",$extra);
+   }
+   if($permission_denied && !$panel_light_only) {
+    return &json_permission_error("This LG client key cannot use the normal or Luna picture-settings write path. Pair With PIN once in Display to mint a fresh PIN-paired key, then future reconnects will reuse it.",{ ip => $ip, active_picture_mode => $active_picture_mode, raw_error => $failure_message, luna_error => $route_message });
+   }
    return &json_error("LG TV rejected the panel-light control for this picture mode.",{ ip => $ip, active_picture_mode => $active_picture_mode, raw_error => $failure_message, raw_response => $response }) if($panel_light_only);
    return &json_error($failure_message,{ ip => $ip, active_picture_mode => $active_picture_mode, raw_response => $response });
   }
  }
-	 my $settings_after={};
-	  if(@{$readback_keys}) {
-	  if($panel_light_only) {
-	   my @readback_payloads=();
-	   my %seen_readback_payload=();
-	   my $add_readback_payload=sub {
-	    my $payload=shift;
-	    return if(ref($payload) ne "HASH");
-	    my $category=$payload->{"category"}||"";
-	    return if($category eq "");
-	    my $dimension=(ref($payload->{"dimension"}) eq "HASH") ? $payload->{"dimension"} : undef;
-	    my $sig=$category."|".(defined($dimension) ? (eval { JSON::PP->new->canonical(1)->utf8(1)->encode($dimension); } || "") : "");
-	    return if($seen_readback_payload{$sig}++);
-	    my $entry={ category => $category };
-	    $entry->{"dimension"}=$dimension if(defined($dimension));
-	    push(@readback_payloads,$entry);
-	   };
-	   $add_readback_payload->($set_payload);
-	   $add_readback_payload->({ category => "picture" });
-	   $add_readback_payload->({ category => $panel_light_category }) if($panel_light_category ne "");
-	   $add_readback_payload->({ category => "picture", dimension => { input => $tv_input, pictureMode => $active_picture_mode, "_3dStatus" => "2d" } }) if($tv_input ne "" && $active_picture_mode ne "");
-	   for(my $read_attempt=0;$read_attempt<14;$read_attempt++) {
-	    foreach my $payload_base (@readback_payloads) {
-	     foreach my $key (@{$readback_keys}) {
-	      my $payload={ %{$payload_base}, keys => [$key] };
-	      my $safe_key=$key;
-	      $safe_key =~ s/[^A-Za-z0-9_]/_/g;
-	      my $followup=&lg_request($session,"get_picture_panel_light_after_${safe_key}_${read_attempt}","settings/getSystemSettings",$payload,$connect_timeout + 2);
-	      if(ref($followup) eq "HASH" && ($followup->{"type"}||"") ne "error" && ref($followup->{"payload"}) eq "HASH" && ref($followup->{"payload"}{"settings"}) eq "HASH" && exists($followup->{"payload"}{"settings"}{$key})) {
-	       $settings_after->{$key}=$followup->{"payload"}{"settings"}{$key};
-	      }
-	     }
-	    }
-	    my $verified=1;
-	    foreach my $key (keys(%{$settings_to_apply})) {
-	     if(!exists($settings_after->{$key}) || abs((($settings_after->{$key}||0)+0) - (($settings_to_apply->{$key}||0)+0)) > 0.1) {
-	      $verified=0;
-	      last;
-	     }
-	    }
-	    last if(%{$settings_after} && $verified);
-	    select(undef,undef,undef,0.4) if($read_attempt<13);
-	   }
-	  } else {
-	   my $readback_category="picture";
-		   if(!$native_white_balance && $tv_input ne "" && $active_picture_mode ne "") {
-	    $readback_category="picture\$".$tv_input.".".$active_picture_mode.".2d.x";
-	   }
-	   my $followup_payload={
-	    category => $readback_category,
-	    keys => $readback_keys,
-	   };
-	   $followup_payload->{"dimension"}=$set_payload->{"dimension"} if(ref($set_payload->{"dimension"}) eq "HASH" && %{$set_payload->{"dimension"}});
-	   my $followup=&lg_request($session,"get_picture_settings_after","settings/getSystemSettings",$followup_payload,$connect_timeout + 2);
-	   if(ref($followup) eq "HASH" && ($followup->{"type"}||"") ne "error" && ref($followup->{"payload"}) eq "HASH" && ref($followup->{"payload"}{"settings"}) eq "HASH") {
-	    $settings_after=$followup->{"payload"}{"settings"};
-	   }
-	  }
-		 }
-	 if($panel_light_only && !%{$settings_after}) {
-	  &websocket_close($session);
-	  return &json_error("LG TV acknowledged the panel-light write but did not return a verified readback.",{
-	   ip => $ip,
-	   active_picture_mode => $active_picture_mode,
-	   applied => $settings_to_apply,
-	   raw_response => $response,
-	  });
-	 } elsif(!%{$settings_after}) {
-  $settings_after={ %{$settings_to_apply} };
-  $settings_after->{"pictureMode"}=$active_picture_mode if($active_picture_mode ne "");
+
+ # What the TV holds now. Nothing here comes from the request: a key the TV
+ # does not read back is reported unverified, never as the written value.
+ my %readback_seen=();
+ my @readback_list=grep { defined($_) && $_ ne "" && !$readback_seen{$_}++ } @{$readback_keys};
+ my $verification;
+ if(@readback_list) {
+  $verification=&lg_picture_verify_write($session,"get_picture_settings_after",$settings_to_apply,[@readback_list],$ctx,$LG_PICTURE_FINAL_POLLS);
+ } elsif($route_verification) {
+  $verification=$route_verification;
  }
+ my $settings_after={};
+ if($verification) {
+  foreach my $key (@readback_list) {
+   $settings_after->{$key}=$verification->{"settings"}{$key} if(defined($verification->{"settings"}{$key}));
+  }
+ }
+ my @checked=grep { $_ ne "pictureMode" } sort(keys(%{$settings_to_apply}));
+ my @verified_keys=$verification ? @{$verification->{"matched"}} : ();
+ my @unverified_keys=$verification ? @{$verification->{"unverified"}} : @checked;
+ my $mismatched=$verification ? $verification->{"mismatched"} : {};
+ if(%{$mismatched}) {
+  # The read shows the TV's active picture mode; a write scoped to another
+  # mode (a pre-2022 set whose mode choice is only recorded, or a mode
+  # changed with the remote) may have landed there: say so, not "kept".
+  my $shown_mode=$verification->{"settings"}{"pictureMode"};
+  # Read once only: when it was among the readback keys and got no answer,
+  # this TV does not report it (webOS 6 and older).
+  $shown_mode=&lg_picture_active_readback($session,"get_picture_mode_after_mismatch",["pictureMode"],$active_picture_mode,$tv_input,$signal_mode,$connect_timeout + 2)->{"pictureMode"}
+   if(!defined($shown_mode) && !grep { $_ eq "pictureMode" } @readback_list);
+  $shown_mode="" if(!defined($shown_mode) || ref($shown_mode));
+  my $other_mode=($active_picture_mode ne "" && $shown_mode ne "" && lc($shown_mode) ne lc($active_picture_mode)) ? 1 : 0;
+  &websocket_close($session);
+  &diag_log_append("picture_set:not-applied",{ ip => $ip, picture_mode => $active_picture_mode, shown_picture_mode => $shown_mode, route => $write_route, applied => $settings_to_apply, observed => $mismatched });
+  return &json_error("The change was written for picture mode '$active_picture_mode', but the TV shows '$shown_mode' and reads ".&lg_picture_mismatch_text($mismatched)." there. Select '$active_picture_mode' on the TV, or pick the shown mode in Display, then check the setting.",{
+   ip => $ip,
+   active_picture_mode => $active_picture_mode,
+   shown_picture_mode => $shown_mode,
+   error_code => "lg-write-other-picture-mode",
+   applied => $settings_to_apply,
+   observed => $mismatched,
+   picture_settings => $settings_after,
+   write_route => $write_route,
+  }) if($other_mode);
+  return &json_error("LG TV acknowledged the change but kept ".&lg_picture_mismatch_text($mismatched).".",{
+   ip => $ip,
+   active_picture_mode => $active_picture_mode,
+   error_code => "lg-write-not-applied",
+   applied => $settings_to_apply,
+   observed => $mismatched,
+   picture_settings => $settings_after,
+   write_route => $write_route,
+  });
+ }
+ if($panel_light_only && !@verified_keys) {
+  &websocket_close($session);
+  return &json_error("LG TV acknowledged the panel-light write but did not return a verified readback.",{
+   ip => $ip,
+   active_picture_mode => $active_picture_mode,
+   applied => $settings_to_apply,
+   raw_response => $response,
+   write_route => $write_route,
+  });
+ }
+ my $write_verified=(@checked && !@unverified_keys) ? 1 : 0;
  &websocket_close($session);
- &diag_log_append("picture_set:ok",{ ip => $ip, picture_mode => $active_picture_mode, applied => $settings_to_apply, settings_after => $settings_after });
- return &json_ok({
+ &diag_log_append("picture_set:ok",{ ip => $ip, picture_mode => $active_picture_mode, route => $write_route, applied => $settings_to_apply, settings_after => $settings_after, verified_keys => [@verified_keys], unverified_keys => [@unverified_keys] });
+ my $result={
   ip => $ip,
   client_key => $auth->{"client_key"},
   picture_settings => $settings_after,
   applied => $settings_to_apply,
   active_picture_mode => $active_picture_mode,
-	  calibration_mode => &json_bool($keep_calibration_mode && $ddc_white_balance_only),
+  calibration_mode => &json_bool($keep_calibration_mode && $ddc_white_balance_only),
+  write_route => $write_route,
+  ($auth->{"identity_repair_hint"} ? (identity_repair_hint => $auth->{"identity_repair_hint"}) : ()),
+  write_verified => &json_bool($write_verified),
+  verified_keys => [@verified_keys],
+  unverified_keys => [@unverified_keys],
+  readback => @readback_list ? "tv" : "skipped",
   hello_info => $auth->{"hello_info"},
   system_info => $auth->{"system_info"},
   software_info => $auth->{"software_info"},
   lg_generation => $generation,
- });
+ };
+ $result->{"message"}="LG TV acknowledged the change but did not report ".join(", ",@unverified_keys)." back; check the setting on the TV."
+  if(!$write_verified && @readback_list && @unverified_keys);
+ return &json_ok($result);
 }
 
   sub lg_remote_enter_workflow (@) {
