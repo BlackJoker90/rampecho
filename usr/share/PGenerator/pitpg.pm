@@ -104,7 +104,7 @@ sub pitpg_closed (@) {
   # Merge temporary per-patch/image overrides and pre-session values into one
   # write so net-zero unwinds (e.g. auto-10 HDR10 + 8-bit patch from pre-session
   # 8-bit) do no intermediate writes and cannot apply a half-unwound state.
-  my @pairs=&pitpg_restore_pairs(\%pitpg_client_value,\%pitpg_session_before);
+  my @pairs=&pitpg_restore_pairs(\%pitpg_client_value,\%pitpg_session_before,$pitpg_bpc_ceiling);
   my $n=0;
   %pitpg_depth_refused=();
   if(!@pairs || &pitpg_conf_write(@pairs)) {
@@ -115,10 +115,15 @@ sub pitpg_closed (@) {
    $pitpg_bit_depth=0;
    $pitpg_patch_range=-1;
    $pitpg_auto_bpc=0;
+   $pitpg_bpc_ceiling=0;
+   $pitpg_ceiling_at="";
+   $pitpg_session_bpc_auto=0;
    &pitpg_client_values_store();
   } else {
    &log("PiTPG: client settings from this session could not be put back");
   }
+  $pitpg_depth_note="";
+  @pitpg_req_settings=();
   # The client's settings end with it: a new session reads the conf, and
   # looks at the renderer's form again (pitpg_dv_session_form).
   %pitpg_settings=();
@@ -522,6 +527,28 @@ our %pitpg_session_before=();
 # 1 while HDR10/HLG auto-promoted max_bpc to 10 for a client that sent no
 # explicit max_bpc (ColourSpace's PiTPG Options has no bit depth control).
 our $pitpg_auto_bpc=0;
+# A depth of 10 or more the session lowered because the mode, format or
+# display could not carry it (not an auto-10): it comes back with the next mode
+# that carries it. 0: none.
+our $pitpg_bpc_ceiling=0;
+# The output it was lowered for, as pitpg_ceiling_at gives it ("" with none).
+our $pitpg_ceiling_at="";
+# 1 while the depth kept from before the session is an auto-10 (a session that
+# began in DV raised it for HDR10, then entered DV again): no ceiling of the
+# client's, so lowering it on the way out of DV names nothing.
+our $pitpg_session_bpc_auto=0;
+# Why a ceiling of 10 or more ended below 10 at the last settings apply
+# (pitpgd output_decide's depth note), reported in get_state output.depth_note.
+our $pitpg_depth_note="";
+# Key=value pairs received in the current set_settings request, logged on apply.
+our @pitpg_req_settings=();
+# Each key once (the last value), values cut at 40 characters: a request that
+# repeats a key does not grow the log line.
+sub pitpg_req_log_add (@) {
+ my ($k,$v)=@_;
+ $v=(!defined($v) || $v eq "") ? "(null)" : substr($v,0,40);
+ @pitpg_req_settings=((grep { index($_,"$k=") != 0 } @pitpg_req_settings),"$k=$v");
+}
 # Settings written at apply, together (pitpg_dv_kind_write).
 # max_bpc and dv_interface too: their single write normalized the DV conf
 # while it still held DV, over the request's own is_hdr/eotf/max_bpc.
@@ -594,6 +621,11 @@ our %pitpg_client_only=map { ($_ => 1) } qw(dv_profile dv_minpq dv_maxpq);
 sub pitpg_setting_value (@) {
  my $k=shift;
  return $pitpg_settings{$k} if(exists $pitpg_settings{$k});
+ # A depth the session lowered stays the setting (pitpgd reports its config,
+ # the ceiling; output.bits says what goes out), while it is above the depth
+ # in the conf. Not in Low-Latency DV, where the conf holds the depth that
+ # runs (TV-led keeps the depth for after DV there, as outside DV).
+ return "$pitpg_bpc_ceiling" if($k eq "max_bpc" && $pitpg_bpc_ceiling && int($pgenerator_conf{is_ll_dovi} || 0) != 1 && $pitpg_bpc_ceiling > int($pgenerator_conf{max_bpc} || 8));
  return $pitpg_client_value{$k} if(exists $pitpg_client_value{$k});
  return "" if($pitpg_client_only{$k});
  my $v=$pgenerator_conf{$k};
@@ -617,8 +649,12 @@ sub pitpg_conf_dv_on (@) {
 # TV-led (or one not read, as a boot without the display) would switch to
 # a tunnel the display may not take. max_bpc is left to DV while DV is active.
 sub pitpg_restore_pairs (@) {
- my ($client,$session)=@_;
+ my ($client,$session,$ceiling)=@_;
  my %merged=ref($client) eq "HASH" ? %$client : ();
+ # The depth before a patch's: in use at this mode, the fallback where the
+ # one from before the session does not fit or cannot be checked.
+ my $client_bpc=(ref($client) eq "HASH" && defined($client->{max_bpc}) && $client->{max_bpc} ne "") ? $client->{max_bpc} : undef;
+ my $bpc_from_session=0;
  if(ref($session) eq "HASH") {
   foreach my $k (sort keys %$session) {
    if($k eq "dv_transport" && &pitpg_conf_dv_on()) {
@@ -627,19 +663,35 @@ sub pitpg_restore_pairs (@) {
     next if(!$dv || $dv->{error} || !$dv->{$kind});
    }
    next if($k eq "max_bpc" && &pitpg_conf_dv_on());
+   # A client value of the same depth was in use at this mode (a patch's
+   # depth over it), so it is not one a lowered ceiling replaced.
+   $bpc_from_session=1 if($k eq "max_bpc" && !(exists($merged{$k}) && $merged{$k} eq $session->{$k}));
    $merged{$k}=$session->{$k};
   }
  }
  delete $merged{max_bpc} if(&pitpg_conf_dv_on());
  if(exists($merged{max_bpc}) && ($pgenerator_conf{max_bpc} // "") ne $merged{max_bpc} && $is_kms && defined(&signal_check_conf)) {
   my %probe=(%pgenerator_conf,%merged);
-  my ($r_new)=eval { &signal_check_conf(\%probe) };
-  if($r_new && !$r_new->{ok}) {
-   my %keep=%probe;
-   if(exists $pgenerator_conf{max_bpc}) { $keep{max_bpc}=$pgenerator_conf{max_bpc}; }
-   else { delete $keep{max_bpc}; }
-   my ($r_cur)=eval { &signal_check_conf(\%keep) };
-   delete $merged{max_bpc} if($r_cur && $r_cur->{ok});
+  my ($r_new,$req_new)=eval { &signal_check_conf(\%probe) };
+  if($bpc_from_session && int($ceiling || 0) >= int($merged{max_bpc} || 8) && int($merged{max_bpc} || 8) > int($pgenerator_conf{max_bpc} || 8) && !(ref($req_new) eq "HASH" && $req_new->{clock_khz})) {
+   # The depth from before the session, over one the session lowered as a
+   # ceiling ($pitpg_bpc_ceiling), on a mode that is not known (no display
+   # at a daemon start): its bandwidth cannot be checked, so the depth in
+   # use stays (or the one before a patch's). A depth lowered for any other
+   # reason goes back as before.
+   if(defined $client_bpc) { $merged{max_bpc}=$client_bpc; }
+   else { delete $merged{max_bpc}; }
+  } elsif($r_new && !$r_new->{ok}) {
+   my ($r_client)=defined($client_bpc) ? eval { &signal_check_conf({%probe,max_bpc=>$client_bpc}) } : ();
+   if($r_client && $r_client->{ok}) {
+    $merged{max_bpc}=$client_bpc;
+   } else {
+    my %keep=%probe;
+    if(exists $pgenerator_conf{max_bpc}) { $keep{max_bpc}=$pgenerator_conf{max_bpc}; }
+    else { delete $keep{max_bpc}; }
+    my ($r_cur)=eval { &signal_check_conf(\%keep) };
+    delete $merged{max_bpc} if($r_cur && $r_cur->{ok});
+   }
   }
  }
  return map { ($_,$merged{$_}) } grep { ($pgenerator_conf{$_} // "") ne $merged{$_} } sort keys %merged;
@@ -682,6 +734,18 @@ sub pitpg_client_value_keep (@) {
  &pitpg_client_values_store();
 }
 
+# The output a lowered ceiling belongs to (mode index, colour format): a
+# daemon start on another one (the power-off plan's SDR 1080p, say) is no
+# place the depth was lowered for. Not mode_timing: the renderer start
+# records the new mode's timing after the settings (mode_idx_follow_timing),
+# and without a display the index stays as written.
+sub pitpg_ceiling_at (@) {
+ my $c=shift || \%pgenerator_conf;
+ my $s=join("/",map { defined($c->{$_}) ? "$c->{$_}" : "" } qw(mode_idx color_format));
+ $s=~s/[\r\n]+/ /g;
+ return $s;
+}
+
 sub pitpg_client_values_store (@) {
  my $f=$pitpg_client_values_file;
  if(!%pitpg_client_value && !%pitpg_session_before) {
@@ -691,7 +755,8 @@ sub pitpg_client_values_store (@) {
  (my $d=$f)=~s{/[^/]+$}{};
  mkdir($d) if(!-d $d);
  my $data=join("",map { "$_=$pitpg_client_value{$_}\n" } sort keys %pitpg_client_value).
-          join("",map { "session.$_=$pitpg_session_before{$_}\n" } sort keys %pitpg_session_before);
+          join("",map { "session.$_=$pitpg_session_before{$_}\n" } sort keys %pitpg_session_before).
+          ($pitpg_bpc_ceiling ? "bpc_ceiling=$pitpg_bpc_ceiling\nbpc_ceiling_at=$pitpg_ceiling_at\n" : "");
  my $ok=open(my $fh,">","$f.tmp") ? 1 : 0;
  $ok=0 if($ok && !print $fh $data);
  $ok=0 if($ok && !close($fh));
@@ -706,12 +771,17 @@ sub pitpg_client_values_recover (@) {
  my $f=$pitpg_client_values_file;
  open(my $fh,"<",$f) or return 0;
  my (%client,%session);
+ my ($ceiling,$ceiling_at)=(0,undef);
  while(my $l=<$fh>) {
+  $ceiling=int($1) if($l=~/^bpc_ceiling=(\d{1,2})\s*$/);
+  $ceiling_at=$1 if($l=~/^bpc_ceiling_at=(.*?)\r?\n?$/);
   $client{$1}=$2 if($l=~/^(max_bpc|rgb_quant_range|dv_signal_range)=(\d*)\s*$/);
   $session{$1}=$2 if($l=~/^session\.(dv_transport|dv_profile|dv_minpq|dv_maxpq|dv_pq_source|max_bpc)=([\w.]*)\s*$/);
  }
  close($fh);
- my @pairs=&pitpg_restore_pairs(\%client,\%session);
+ # Lowered for another output than the one the daemon starts on: no ceiling.
+ $ceiling=0 if(!defined($ceiling_at) || $ceiling_at ne &pitpg_ceiling_at());
+ my @pairs=&pitpg_restore_pairs(\%client,\%session,$ceiling);
  if(@pairs) {
   my %prev;
   for(my $i=0; $i+1 <= $#pairs; $i+=2) {
@@ -738,6 +808,7 @@ sub pitpg_set_setting (@) {
  if($k eq "mode") {
   $pitpg_mode_error="";
   $pitpg_settings{mode}=$v;
+  &pitpg_req_log_add("mode",$v);
   if($v eq "") {
    return "Setting mode could not be written." if(!&pitpg_conf_set("mode_idx",""));
    &invalidate_hdmi_info_cache();
@@ -761,6 +832,7 @@ sub pitpg_set_setting (@) {
   return "Setting $k=".substr($v,0,40)." is not accepted ($k is $r->[0] to $r->[1])." if($v!~/^-?\d+$/ || $v < $r->[0] || $v > $r->[1]);
  }
  $pitpg_settings{$k}=$v;
+ &pitpg_req_log_add($k,$v);
  # The client's own value replaces one kept while the link followed it.
  &pitpg_client_value_drop($k);
  # The DV kind, colour format, range, depth and interface go to the conf at apply, in one write
@@ -799,6 +871,36 @@ sub pitpg_dv_both_refusal (@) {
  elsif(!$dv->{standard}) { $caps="the display supports Dolby Vision Low-Latency only"; }
  else { $caps="the display supports both Dolby Vision TV-led and Low-Latency"; }
  return "Dolby Vision was requested without choosing TV-led or Low-Latency; $caps. Choose the Dolby Vision type in ColourSpace.";
+}
+
+# The highest depth <= $bpc (12, 10, 8) that passes signal_check_conf for
+# %$probe, as pitpgd output_decide treats max_bpc: a ceiling, never a reason
+# to refuse settings that work at a lower depth. Returns ($depth,$why):
+# $depth is $bpc when it fits or cannot be checked, undef when no depth fits
+# (the gate then refuses with its own reason); $why is the reason $bpc did
+# not fit.
+sub pitpg_fit_bpc (@) {
+ my ($probe,$bpc)=@_;
+ return ($bpc,"") if($bpc < 10 || !$is_kms || !defined(&signal_check_conf));
+ my ($rc)=eval { &signal_check_conf({%$probe,max_bpc=>"$bpc"}) };
+ return ($bpc,"") if(!$rc || $rc->{ok});
+ my $why=$rc->{reason} // "";
+ for my $try (grep { $_ < $bpc } (10,8)) {
+  my ($rt)=eval { &signal_check_conf({%$probe,max_bpc=>"$try"}) };
+  return ("$try",$why) if($rt && $rt->{ok});
+  $why=$rt->{reason} // $why if($try == 10 && $rt);
+ }
+ return (undef,$why);
+}
+
+# A depth is the session's ceiling unless the session raised it over the one
+# it started from (an auto-10 carried through Dolby Vision, say), or the depth
+# kept from before it is itself an auto-10 ($pitpg_session_bpc_auto).
+sub pitpg_bpc_own (@) {
+ my $bpc=shift;
+ return 0 if($pitpg_session_bpc_auto);
+ return 1 if(!exists($pitpg_session_before{max_bpc}) || $pitpg_session_before{max_bpc} !~ /^\d+$/);
+ return (int($pitpg_session_before{max_bpc}) >= $bpc) ? 1 : 0;
 }
 
 # The DV kind, the colour format and range the client set, the transport
@@ -844,11 +946,15 @@ sub pitpg_dv_kind_write (@) {
  my $cand_dv=(grep { int($cand{$_} || 0) } qw(dv_status is_ll_dovi is_std_dovi)) ? 1 : 0;
  my $cand_hdr=(!$cand_dv && int($cand{is_hdr} || 0) == 1) ? 1 : 0;
  my $keep_session_bpc=0;
+ my $new_depth_note="";
+ my $ceiling_was=$pitpg_bpc_ceiling;
+ $pitpg_bpc_ceiling=0 if(exists $pitpg_settings{max_bpc});
  if($cand_dv) {
-  $pitpg_auto_bpc=0;
   # Remember pre-session max_bpc before DV overwrites it with 8 (TV-led) or
   # 12 (LLDV), so leaving DV later without an explicit max_bpc can restore it.
   $keep_session_bpc=1 if(!$was_dv && !exists($pitpg_settings{max_bpc}));
+  $pitpg_session_bpc_auto=1 if($keep_session_bpc && $pitpg_auto_bpc && !exists($pitpg_session_before{max_bpc}));
+  $pitpg_auto_bpc=0;
  } elsif(!exists $pitpg_settings{max_bpc}) {
   if($cand_hdr) {
    my $cur_bpc=int($cand{max_bpc} || 8);
@@ -875,6 +981,16 @@ sub pitpg_dv_kind_write (@) {
       if($rt && $rt->{ok}) { $picked=$try; last; }
      }
      if(defined $picked) {
+      # A ceiling of its own lowered (not a 10 this session raised over
+      # the depth it started from): kept for the way back, and named when
+      # it ends below 10.
+      if(!$pitpg_auto_bpc && &pitpg_bpc_own($cur_bpc)) {
+       $pitpg_bpc_ceiling=$cur_bpc;
+       $new_depth_note=$rc->{reason} // "" if($picked eq "8");
+      }
+      # The conf's auto-10 becomes the depth kept from before the session
+      # (pitpg_session_keep below): marked as one, no ceiling of the client's.
+      $pitpg_session_bpc_auto=1 if(!$was_dv && $pitpg_auto_bpc && !exists($pitpg_session_before{max_bpc}));
       $want{max_bpc}=$picked;
       $pitpg_auto_bpc=($picked eq "10") ? 1 : 0;
       $keep_session_bpc=1 if(!$was_dv);
@@ -884,8 +1000,10 @@ sub pitpg_dv_kind_write (@) {
   } elsif($was_dv || $pitpg_auto_bpc) {
    my $cur_bpc=int($cand{max_bpc} || 8);
    my $target;
+   my $target_before=0;
    if(exists($pitpg_session_before{max_bpc}) && $pitpg_session_before{max_bpc} ne "") {
     $target=$pitpg_session_before{max_bpc};
+    $target_before=1;
    } elsif($was_dv && $cur_bpc > 10) {
     # Leaving pre-session LLDV (12-bit) to SDR without explicit max_bpc: drop
     # DV-only 12-bit to 8-bit.
@@ -903,13 +1021,73 @@ sub pitpg_dv_kind_write (@) {
     my ($rt)=eval { &signal_check_conf({%probe,max_bpc=>"$target"}) };
     if($rt && !$rt->{ok}) {
      my ($r8)=eval { &signal_check_conf({%probe,max_bpc=>"8"}) };
-     $target="8" if($r8 && $r8->{ok});
+     if($r8 && $r8->{ok}) {
+      # The depth from before the session lowered on the way out of DV: a
+      # ceiling as any other (below), named and back with the next mode.
+      if($target_before && int($target) >= 10 && &pitpg_bpc_own(int($target))) {
+       $pitpg_bpc_ceiling=int($target);
+       $new_depth_note=$rt->{reason} // "";
+      }
+      $target="8";
+     }
     }
    }
    $want{max_bpc}=$target if(defined $target);
-   $pitpg_auto_bpc=0;
+   # An auto-10 that still fits stays one (a session that began in DV keeps
+   # no depth from before it to go back to): a later mode that cannot carry
+   # it drops it back to 8 as an auto-10, not as a ceiling.
+   $pitpg_auto_bpc=($pitpg_auto_bpc && !defined($target) && $cur_bpc == 10) ? 1 : 0;
   }
  }
+ # max_bpc is a ceiling, as in pitpgd output_decide: settings that work at a
+ # lower depth are never refused for the depth alone. Where the depth chosen
+ # above (the client's, the conf's, the one from before the session) does not
+ # fit the mode, format or display, the output takes the highest one that
+ # does, output.depth_note says why when it ends below 10, and the ceiling
+ # is kept ($pitpg_bpc_ceiling) so that it comes back with the next mode
+ # that carries it. Paths the depth above already fits stay as they were.
+ if(!$cand_dv) {
+  my %c2=(%pgenerator_conf,%want);
+  my $hdr=int($c2{is_hdr} || 0) == 1 ? 1 : 0;
+  my %probe=(%c2,signal_mode=>$hdr ? (int($c2{eotf} || 0) == 3 ? "hlg" : "hdr10") : "sdr",($hdr ? (colorimetry=>"9") : ()));
+  my $depth=int($c2{max_bpc} || 8);
+  my $explicit=exists($pitpg_settings{max_bpc}) ? 1 : 0;
+  my $ceiling=(!$explicit && $pitpg_bpc_ceiling > $depth) ? $pitpg_bpc_ceiling : $depth;
+  # HDR10/HLG below 10-bit after DV (straight out of it, or through an
+  # auto-10 that DV's depth became): the depth from before the session is the
+  # ceiling there too (the SDR way out above reads it).
+  my $sb=$pitpg_session_before{max_bpc} // "";
+  $ceiling=int($sb) if(!$explicit && $hdr && $depth < 10 && $sb=~/^\d+$/ && int($sb) >= 10 && int($sb) > $ceiling && &pitpg_bpc_own(int($sb)));
+  my $own=($explicit || (!$pitpg_auto_bpc && ($ceiling == $pitpg_bpc_ceiling || &pitpg_bpc_own($ceiling)))) ? 1 : 0;
+  if($ceiling >= 10) {
+   my ($fit,$why)=&pitpg_fit_bpc(\%probe,$ceiling);
+   if(defined($fit) && int($fit) != $depth) {
+    $want{max_bpc}="$fit";
+    $pitpg_auto_bpc=0;
+   }
+   if(defined($fit) && int($fit) < $ceiling && $own) {
+    $new_depth_note=$why if(int($fit) < 10);
+    if(!$explicit) {
+     $pitpg_bpc_ceiling=$ceiling;
+     # The depth from before the session, for the disconnect.
+     if(!exists($pitpg_session_before{max_bpc})) {
+      $pitpg_session_before{max_bpc}="$ceiling";
+      $ceiling_was=-1;
+     }
+    }
+   }
+  }
+ }
+ # The marker on disk too, with the output it belongs to (written before the
+ # conf, so a stop in between finds it): a KMS daemon start without a mode
+ # list on that output keeps the depth it lowered (pitpg_restore_pairs).
+ my $at_was=$pitpg_ceiling_at;
+ $pitpg_ceiling_at=$pitpg_bpc_ceiling ? &pitpg_ceiling_at({%pgenerator_conf,%want}) : "";
+ &pitpg_client_values_store() if($pitpg_bpc_ceiling != $ceiling_was || $pitpg_ceiling_at ne $at_was);
+ # The note names a depth that ended below 10: a later step that brought
+ # 10-bit or more back (the ceiling layer over the SDR way out) drops it.
+ $new_depth_note="" if(!$cand_dv && int(({%pgenerator_conf,%want})->{max_bpc} || 8) >= 10);
+ $pitpg_depth_note=$new_depth_note;
  my @pairs=map { ($_,$want{$_}) } grep { ($pgenerator_conf{$_} // "") ne $want{$_} } sort keys %want;
  my $what=($ll != $std) ? "Dolby Vision ".($ll ? "low latency".(($want{dv_ll_rgb} // "") eq "1" ? " in RGB" : "") : "TV-led") : "The colour settings";
  if(@pairs) {
@@ -937,6 +1115,7 @@ sub pitpg_signal_cache_drop (@) {
 }
 
 sub pitpg_snapshot (@) {
+ @pitpg_req_settings=();
  my %conf=map { ($_ => defined($pgenerator_conf{$_}) ? "$pgenerator_conf{$_}" : "") } @pitpg_snapshot_keys;
  # If an HDR Metadata Cycle is active, capture the user's pre-cycle HDR
  # metadata rather than the cycle's temporary step values.
@@ -948,6 +1127,7 @@ sub pitpg_snapshot (@) {
  }
  return {conf=>\%conf,settings=>{%pitpg_settings},client=>{%pitpg_client_value},mode_error=>$pitpg_mode_error,
          bit_depth=>$pitpg_bit_depth,patch_range=>$pitpg_patch_range,auto_bpc=>$pitpg_auto_bpc,
+         bpc_ceiling=>$pitpg_bpc_ceiling,depth_note=>$pitpg_depth_note,session_bpc_auto=>$pitpg_session_bpc_auto,ceiling_at=>$pitpg_ceiling_at,
          session_bpc=>exists($pitpg_session_before{max_bpc}) ? $pitpg_session_before{max_bpc} : undef};
 }
 
@@ -979,6 +1159,11 @@ sub pitpg_restore (@) {
  %pitpg_settings=%{$s->{settings}};
  %pitpg_client_value=%{$s->{client}};
  $pitpg_auto_bpc=$s->{auto_bpc} || 0;
+ $pitpg_bpc_ceiling=$s->{bpc_ceiling} || 0;
+ $pitpg_session_bpc_auto=$s->{session_bpc_auto} || 0;
+ $pitpg_ceiling_at=$s->{ceiling_at} // "";
+ $pitpg_depth_note=$s->{depth_note} // "";
+ @pitpg_req_settings=();
  if(defined $s->{session_bpc}) { $pitpg_session_before{max_bpc}=$s->{session_bpc}; }
  else { delete $pitpg_session_before{max_bpc}; }
  &pitpg_client_values_store();
@@ -1063,6 +1248,10 @@ sub pitpg_apply (@) {
 }
 
 sub pitpg_apply_settings (@) {
+ if(@pitpg_req_settings) {
+  &log("PiTPG: set_settings ".join(" ",@pitpg_req_settings));
+  @pitpg_req_settings=();
+ }
  my $not_written="The settings could not be applied: the Dolby Vision settings could not be written.";
  # The client's depth and scale end first; a put-back the helper did not
  # confirm stops the apply (the output would keep them).
@@ -1120,8 +1309,16 @@ sub pitpg_apply_settings (@) {
  if($apply_err eq "") {
   $pitpg_apply_seq++;
   $pitpg_cycle_stopped_for_restore=0;
+  &log("PiTPG: 10-bit not possible here, using 8-bit: $pitpg_depth_note") if($pitpg_depth_note ne "");
+  # The renderer start may still move mode_idx (auto_select_4k_mode,
+  # mode_idx_follow_timing): the ceiling belongs to the output it started on.
+  if($pitpg_bpc_ceiling && $pitpg_ceiling_at ne &pitpg_ceiling_at()) {
+   $pitpg_ceiling_at=&pitpg_ceiling_at();
+   &pitpg_client_values_store();
+  }
   if(exists($pitpg_settings{max_bpc}) && exists($pitpg_session_before{max_bpc})) {
    delete $pitpg_session_before{max_bpc};
+   $pitpg_session_bpc_auto=0;
    &pitpg_client_values_store();
   }
  }
@@ -1151,6 +1348,10 @@ sub pitpg_apply_output (@) {
 our %pitpg_live_waiting=();
 sub pitpg_apply_live (@) {
  my $keys=shift;
+ if(@pitpg_req_settings) {
+  &log("PiTPG: set_settings ".join(" ",@pitpg_req_settings));
+  @pitpg_req_settings=();
+ }
  my $stopped_cycle=&pitpg_hdr_cycle_stop("PiTPG HDR metadata",0,0);
  # HDR metadata and primaries the client sent are its own, applied now or
  # waiting (SDR, Low-Latency DV, a refusal in place, a gate that refuses):
@@ -1371,7 +1572,7 @@ sub pitpg_state (@) {
            format=>$format,
            bits=>PGPiTPG::num(&pitpg_wire_bpc()),
            range=>$range,
-           signal=>&pitpg_signal(),depth_note=>"",blocked=>$blocked ne "" ? $blocked : undef};
+           signal=>&pitpg_signal(),depth_note=>$pitpg_depth_note,blocked=>$blocked ne "" ? $blocked : undef};
  }
  my ($port,$raw)=&pitpg_edid();
  my ($dvmax,$dvmin,$hmax,$hmin)=&pitpg_display_luminance($raw);
