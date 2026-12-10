@@ -283,6 +283,10 @@ const LG_DISPLAY_CONTROL_ITEMS=[
 ];
 const LG_DISPLAY_CONTROL_KEYS=LG_DISPLAY_CONTROL_ITEMS.map(item=>item.key);
 let lgDisplayControlPending=false;
+let lgDisplayControlBackgroundPending=false;
+let lgDisplayControlChangeSeq=0;
+let lgDisplayControlBackgroundWait=null;
+let lgDisplayControlBackgroundDone=null;
 let lgDisplayControlValues={};
 let lgDisplayControlCapabilities={supportedKeys:[],unsupportedKeys:{}};
 let lgDisplayControlLoaded=false;
@@ -942,7 +946,8 @@ function lgOpenDisplayControl(){
  if(!modal) return;
  modal.style.display='flex';
  lgDisplayControlRender();
- lgDisplayControlRefresh(false);
+ if(lgDisplayControlLoaded) lgDisplayControlBackgroundRefresh();
+ else lgDisplayControlRefresh(false);
  if(typeof uiSyncBodyScrollLock==='function') uiSyncBodyScrollLock();
 }
 
@@ -1054,6 +1059,7 @@ function lgDisplayControlOptionHtml(meta,value){
 }
 
 function lgDisplayControlInvalidate(){
+ lgDisplayControlChangeSeq++;
  lgDisplayControlLoaded=false;
  lgDisplayControlValues={};
  lgDisplayControlCapabilities={supportedKeys:[],unsupportedKeys:{}};
@@ -1128,6 +1134,47 @@ function lgDisplayControlSyncRange(key,value){
  if(label) label.textContent=String(value);
 }
 
+function lgDisplayControlOpen(){
+ const modal=document.getElementById('lgDisplayControlModal');
+ return !!(modal&&modal.style.display==='flex');
+}
+
+// A re-read that does not mark the panel Busy, disable the controls or
+// clear them: only while the panel is open and loaded, never next to a
+// change of the user's, and its answer is dropped if one started meanwhile
+// or a control has focus.
+async function lgDisplayControlBackgroundRefresh(){
+ if(!lgDisplayControlOpen()||!lgDisplayControlLoaded||lgDisplayControlPending||lgDisplayControlBackgroundPending) return;
+ if(!lgDisplayControlConnected()) return;
+ if(typeof lgIsCommandBusy==='function'&&lgIsCommandBusy()) return;
+ lgDisplayControlBackgroundPending=true;
+ lgDisplayControlBackgroundWait=new Promise(resolve=>{lgDisplayControlBackgroundDone=resolve;});
+ const seq=lgDisplayControlChangeSeq;
+ try{
+  const r=await fetchJSON('/api/lg/picture-settings',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({keys:['pictureMode',...LG_DISPLAY_CONTROL_KEYS],picture_mode:lgDisplayControlPictureMode(),signal_mode:lgSignalModeKey(),ignore_calibration_picture_mode:true}),
+   _quiet:true,
+   _timeoutMs:18000
+  });
+  if(!r||r.status!=='ok'||!r.picture_settings) return;
+  if(seq!==lgDisplayControlChangeSeq||lgDisplayControlPending||!lgDisplayControlLoaded||!lgDisplayControlOpen()) return;
+  const grid=document.getElementById('lgDisplayControlGrid');
+  const active=document.activeElement;
+  if(grid&&active&&grid.contains(active)&&/^(INPUT|SELECT)$/.test(active.tagName||'')) return;
+  lgDisplayControlValues=r.picture_settings;
+  lgDisplayControlError='';
+  lgDisplayControlRender();
+ }catch(e){
+ }finally{
+  lgDisplayControlBackgroundPending=false;
+  const done=lgDisplayControlBackgroundDone;
+  lgDisplayControlBackgroundDone=null;
+  if(done) done();
+ }
+}
+
 async function lgDisplayControlRefresh(force){
  if(lgDisplayControlPending) return;
  if(!lgDisplayControlConnected()){
@@ -1135,6 +1182,7 @@ async function lgDisplayControlRefresh(force){
   return;
  }
  if(!force&&lgDisplayControlLoaded) return;
+ lgDisplayControlChangeSeq++;
  lgDisplayControlPending=true;
  lgDisplayControlError='';
  lgDisplayControlRender();
@@ -1187,12 +1235,18 @@ async function lgDisplayControlCommit(key){
  const label=lgDisplayControlLabel(meta);
  const previousValue=lgDisplayControlValues[key];
  lgDisplayControlValues[key]=value;
+ lgDisplayControlChangeSeq++;
  lgDisplayControlPending=true;
  lgDisplayControlError='';
  lgDisplayControlRender();
  const commandHandle=lgBeginCommand('Changing '+label);
+ const changeSeq=lgDisplayControlChangeSeq;
  let refreshAfter=false;
  try{
+  // The TV takes one request at a time: with the value taken and the
+  // controls locked, let a quiet re-read finish first, so the write keeps
+  // its whole time budget.
+  if(lgDisplayControlBackgroundPending&&lgDisplayControlBackgroundWait) await lgDisplayControlBackgroundWait;
   const settings={};
   settings[key]=value;
   const r=await fetchJSON('/api/lg/picture-settings/set',{
@@ -1234,6 +1288,9 @@ async function lgDisplayControlCommit(key){
  }finally{
   lgEndCommand(commandHandle);
   lgDisplayControlPending=false;
+  // The panel was cleared meanwhile (another picture mode, output apply):
+  // read it all again rather than show only this one value.
+  if(lgDisplayControlChangeSeq!==changeSeq) refreshAfter=true;
   if(refreshAfter) await lgDisplayControlRefresh(true);
   else lgDisplayControlRender();
  }
@@ -1730,11 +1787,22 @@ async function lgRefreshPictureMode(force){
    // latch, or pre-switch read), pinning that value collapses the card to
    // the SDR list and AutoCal DV reset fails.
    if(mode && lgPictureModeMatchesSignal(mode,configured)){
+    const modeChanged=(mode!==lgPictureModeValue||lgPictureModeSignalMode!==configured);
     lgPictureModeValue=mode;
     lgPictureModeSignalMode=configured;
     lgRememberPictureMode(mode,configured);
-    lgDisplayControlInvalidate();
-    setTimeout(()=>lgDisplayControlRefresh(true),650);
+    if(modeChanged||!lgDisplayControlOpen()){
+     // Another picture mode has other settings, and with the panel closed
+     // nobody sees it busy: read them all again.
+     lgDisplayControlInvalidate();
+     setTimeout(()=>lgDisplayControlRefresh(true),650);
+    }else if(!lgDisplayControlLoaded){
+     setTimeout(()=>lgDisplayControlRefresh(false),650);
+    }else{
+     // Same mode with the panel open (the status poll every ~30 s lands
+     // here): keep the controls usable, take in changes made on the TV.
+     setTimeout(()=>lgDisplayControlBackgroundRefresh(),650);
+    }
    } else if(mode){
     // Keep DV/HDR options visible; fall back to per-signal stored preference.
     const stored=lgPictureModeCanonicalValue(lgStoredPictureMode(configured));

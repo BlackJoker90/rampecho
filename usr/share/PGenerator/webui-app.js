@@ -2504,6 +2504,25 @@ function updateDropdowns(){
  checkSettingsChanged();
 }
 
+// The page keeps running its code after the Pi gets new WebUI files (an
+// update, a deploy, a tablet tab restored from memory). The first ping
+// names the build this page belongs to; a later one that names another
+// build asks for a reload, once per build and again every 2 minutes.
+let _pgUiBuild='',_pgUiBuildNoticeFor='',_pgUiBuildNoticeAt=0;
+function pgNoteUiBuild(p){
+ const id=(p&&typeof p.ui==='string')?p.ui:'';
+ if(!id) return;
+ if(!_pgUiBuild){_pgUiBuild=id;return;}
+ if(id===_pgUiBuild) return;
+ const now=Date.now();
+ if(_pgUiBuildNoticeFor===id&&now-_pgUiBuildNoticeAt<120000) return;
+ // Never over an error on screen (it may carry a Retry): next ping.
+ const shown=typeof document!=='undefined'&&document.getElementById('toast');
+ if(shown&&/\berror\b/.test(shown.className)&&/\bshow\b/.test(shown.className)) return;
+ _pgUiBuildNoticeFor=id;_pgUiBuildNoticeAt=now;
+ toast('rampecho has new WebUI files. Reload this page to use them.','warn',{action:{label:'Reload',run:()=>location.reload()}});
+}
+
 const _pingLatencies=[];
 async function checkPing(){
 	 if(isCalibrationWorkflowActive()){
@@ -2515,7 +2534,7 @@ async function checkPing(){
  try{
   const r=await fetch(API+'/api/ping',{signal:AbortSignal.timeout(8000)});
   if(!r.ok) throw new Error(r.status);
-  await r.json();
+  pgNoteUiBuild(await r.json());
   const wasOffline=_pingFailCount>=3||_uiOffline;
   _pingFailCount=0;
   _pgEverConnected=true;

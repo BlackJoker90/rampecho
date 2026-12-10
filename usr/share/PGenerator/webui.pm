@@ -2718,7 +2718,9 @@ sub webui_handle_request (@) {
    elsif($path eq "/api/ping") {
     # boot: the kernel's boot id, so the WebUI's restart dialog can tell a
     # restarted Pi from a daemon that is still shutting down.
-    my $r='{"ok":1,"boot":"'.&webui_boot_id().'"}';
+    # ui: the build of the page this daemon serves, so an open page from
+    # before an update or deploy can tell that it runs old code.
+    my $r='{"ok":1,"boot":"'.&webui_boot_id().'","ui":"'.&webui_ui_build_id().'"}';
     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ".length($r)."\r\n$cors\r\n$r";
    }
    elsif($path eq "/api/ui/move") {
@@ -19637,6 +19639,30 @@ sub webui_split_page_assets (@) {
 
 # The lexicals above are declared after the request handler, which therefore
 # reaches them through this sub (webui.pm runs without strict).
+my $_webui_ui_build_id;
+sub webui_ui_build_id (@) {
+ if(!defined($_webui_ui_build_id)) {
+  # The ping must answer even when the page cannot be assembled: no id
+  # then (the page ignores an empty one), and try again on the next ping.
+  my $html=eval { require Digest::MD5; &webui_html(); };
+  # The recovery page is not cached either: the files may be repaired
+  # without a restart.
+  return "" if(!defined($html) || $html eq "" || index($html,"<!--PG_RECOVERY_PAGE-->")>=0);
+  # The page also loads these under fixed names, outside its bundles.
+  my $extra="";
+  foreach my $name ("icc_profile.js","icc_profile.css") {
+   my $data=eval { defined(&webui_icc_asset) ? &webui_icc_asset($name) : "" };
+   $extra.="|$name:".Digest::MD5::md5_hex(defined($data) ? $data : "");
+  }
+  if(open(my $fh,"<:raw",&_webui_asset_path("hcfr_chc.js"))) {
+   local $/; my $data=<$fh>; close($fh);
+   $extra.="|hcfr_chc.js:".Digest::MD5::md5_hex(defined($data) ? $data : "");
+  }
+  $_webui_ui_build_id=substr(Digest::MD5::md5_hex($html.$extra),0,12);
+ }
+ return $_webui_ui_build_id;
+}
+
 sub webui_page_asset (@) {
  my ($name)=@_;
  &webui_html();

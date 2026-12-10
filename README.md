@@ -930,7 +930,7 @@ PGenerator 1.6 treats this as a normal `GETSTATUS`. rampecho also shows the sani
 
 All endpoints are on port 80 and return JSON.
 
-- **GET** `/api/ping`: Health check; `boot` is the kernel boot id, new after every reboot
+- **GET** `/api/ping`: Health check; `boot` is the kernel boot id, new after every reboot; `ui` names the WebUI build the Pi serves, so an open page asks for a reload after an update or deploy
 - **GET** `/api/info`: Device info (hostname, temp, IPs, Wi-Fi, resolution, calibration status with `sessions`: software, protocol, port, peer, start and last data per session)
 - **GET** `/api/config`: Current configuration
 - **POST** `/api/config`: Apply configuration changes (only the keys you send). Signal settings the Pi or display cannot carry are refused (`"refused":true` with the reason, nothing written); so are signal changes while Calman, ColourSpace or LightSpace is connected (`"locked":true`; `/api/info` reports it as `calibration.owns_signal`), and colorimetry 7 (opRGB) or 8 (BT.2020 constant luminance) with YCbCr, which the renderer cannot encode. In HDR10, HLG and Low Latency Dolby Vision the colorimetry is always BT.2020 (9); Standard Dolby Vision sends Default AVI colorimetry (0). Quiet adjustments come back in `adjusted`
