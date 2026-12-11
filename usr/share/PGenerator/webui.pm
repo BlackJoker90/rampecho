@@ -15668,10 +15668,10 @@ sub webui_tvmenu_thumb (@) {
   $y=int(($sh-$img->{h})/2) if($y == -1);
   @src=("-size","${sw}x${sh}","xc:rgb(".join(",",@$bg).")",$tmp,"-geometry",sprintf("%+d%+d",$x,$y),"-composite");
  } elsif($name eq "black_clipping") {
-  return "" if(!&webui_pattern_render_black_clipping($tmp,$sw,$sh,"sdr",100,"sdr"));
+  return "" if(!&webui_pattern_render_black_clipping($tmp,$sw,$sh,"sdr"));
   @src=($tmp);
  } elsif($name eq "white_clipping") {
-  return "" if(!&webui_pattern_render_white_clipping($tmp,$sw,$sh,"sdr",100));
+  return "" if(!&webui_pattern_render_white_clipping($tmp,$sw,$sh));
   @src=($tmp);
  } elsif($name eq "overscan") {
   return "" if(!&webui_pattern_render_overscan($tmp,$sw,$sh));
@@ -17065,40 +17065,6 @@ sub webui_pattern_pq_decode_normalized (@) {
  return PGMath::pq_decode_nits(shift);
 }
 
-sub webui_pattern_peak_code (@) {
- my $max_code=int(shift);
- my $signal_mode=shift;
- my $max_luma=shift;
- $max_code=255 if($max_code <= 0);
- # Dolby Vision diagnostic IMAGE patterns ride the RGB tunnel directly, so
- # preserve their authored 8-bit code values instead of re-scaling them to a
- # generic PQ peak byte.
- return $max_code if(lc($signal_mode || "") eq "dv");
- return $max_code if(!&webui_pattern_is_pq_mode($signal_mode));
- return int(&webui_pattern_pq_encode_normalized($max_luma)*$max_code + 0.5);
-}
-
-sub webui_pattern_peak_byte (@) {
- my $signal_mode=shift;
- my $max_luma=shift;
- return &webui_pattern_peak_code(255,$signal_mode,$max_luma);
-}
-
-sub webui_pattern_legacy_byte (@) {
- my $value=int(shift);
- my $signal_mode=shift;
- my $max_luma=shift;
- $value=0 if($value < 0);
- $value=255 if($value > 255);
- return $value if(!&webui_pattern_is_pq_mode($signal_mode));
- # Diagnostic IMAGE patterns use legacy video levels (for example 232-255
- # white clipping bars). Preserve their relative spacing on HDR10 PQ links by
- # scaling against the configured peak byte instead of gamma-remapping. Dolby
- # Vision keeps the original authored bytes via webui_pattern_peak_code().
- my $peak_byte=&webui_pattern_peak_byte($signal_mode,$max_luma);
- return int($value*$peak_byte/255 + 0.5);
-}
-
 # The labels of the Black Clipping plate: text read on a black field, at
 # about 5 cd/m2 whatever the EOTF on the cable (maintainer, 2026-11-25).
 # The 220 they had was about 84 cd/m2 in SDR and, as a PQ code, above any
@@ -17365,8 +17331,6 @@ sub webui_pattern_render_white_clipping (@) {
  my $file=shift;
  my $w=int(shift);
  my $h=int(shift);
- my $signal_mode=shift;
- my $max_luma=shift;
  my $image=&webui_pattern_image_new($w,$h,0,0,0);
  my @levels=(232,234,236,238,240,242,244,246,248,250,252,254,255);
  my @labels=@levels;
@@ -17384,8 +17348,6 @@ sub webui_pattern_render_white_clipping (@) {
  my $bar_y2=$panel_y+$panel_h-int($panel_h*0.10)-1;
  $frame_t=2 if($frame_t < 2);
  $gap=2 if($gap < 2);
- $panel_bg=&webui_pattern_legacy_byte($panel_bg,$signal_mode,$max_luma);
- @levels=map { &webui_pattern_legacy_byte($_,$signal_mode,$max_luma) } @levels;
  &webui_pattern_image_rect($image,$panel_x,$panel_y,$panel_x+$panel_w-1,$panel_y+$panel_h-1,$panel_bg,$panel_bg,$panel_bg);
  &webui_pattern_image_box($image,$panel_x,$panel_y,$panel_x+$panel_w-1,$panel_y+$panel_h-1,$frame_t,96,96,96);
  &webui_pattern_image_rect($image,$panel_x,$footer_y,$panel_x+$panel_w-1,$footer_y+$footer_h-1,0,0,0);
@@ -17410,9 +17372,7 @@ sub webui_pattern_render_apl_clipping (@) {
  my $file=shift;
  my $w=int(shift);
  my $h=int(shift);
- my $signal_mode=shift;
- my $max_luma=shift;
- my $apl_bg=&webui_pattern_legacy_byte(128,$signal_mode,$max_luma);
+ my $apl_bg=128;
  my $image=&webui_pattern_image_new($w,$h,$apl_bg,$apl_bg,$apl_bg);
  my @levels=(232,234,236,238,240,242,244,246,248,250,252,254,255);
  my @labels=@levels;
@@ -17430,8 +17390,6 @@ sub webui_pattern_render_apl_clipping (@) {
  my $bar_y2=$panel_y+$panel_h-int($panel_h*0.10)-1;
  $frame_t=2 if($frame_t < 2);
  $gap=2 if($gap < 2);
- $panel_bg=&webui_pattern_legacy_byte($panel_bg,$signal_mode,$max_luma);
- @levels=map { &webui_pattern_legacy_byte($_,$signal_mode,$max_luma) } @levels;
  &webui_pattern_image_rect($image,$panel_x,$panel_y,$panel_x+$panel_w-1,$panel_y+$panel_h-1,$panel_bg,$panel_bg,$panel_bg);
  &webui_pattern_image_box($image,$panel_x,$panel_y,$panel_x+$panel_w-1,$panel_y+$panel_h-1,$frame_t,96,96,96);
  &webui_pattern_image_rect($image,$panel_x,$footer_y,$panel_x+$panel_w-1,$footer_y+$footer_h-1,0,0,0);
@@ -17456,8 +17414,6 @@ sub webui_pattern_render_black_clipping (@) {
  my $file=shift;
  my $w=int(shift);
  my $h=int(shift);
- my $signal_mode=shift;
- my $max_luma=shift;
  # The labels' level follows the mode on the cable (the conf), not a
  # signal_mode the page sends with the request: its Output select can name
  # a mode not applied yet. The TV menu's thumbnail names its own.
@@ -17480,7 +17436,6 @@ sub webui_pattern_render_black_clipping (@) {
  $frame_t=2 if($frame_t < 2);
  $gap=2 if($gap < 2);
  my $label_v=&webui_pattern_dim_label_byte($label_mode);
- @levels=map { &webui_pattern_legacy_byte($_,$signal_mode,$max_luma) } @levels;
  &webui_pattern_image_box($image,$panel_x,$panel_y,$panel_x+$panel_w-1,$panel_y+$panel_h-1,$frame_t,56,56,56);
  &webui_pattern_image_rect($image,$panel_x,$footer_y,$panel_x+$panel_w-1,$footer_y+$footer_h-1,0,0,0);
  &webui_pattern_image_box($image,$panel_x,$footer_y,$panel_x+$panel_w-1,$footer_y+$footer_h-1,$frame_t,48,48,48);
@@ -18892,7 +18847,10 @@ sub webui_pattern (@) {
  # Max Luma chosen on the page and not applied.
  my $hdr_plate=($name eq "hdr_steps" || $name eq "hdr_metadata_cycle") ? 1 : 0;
  my $wire_mode=&signal_mode_from_conf(\%pgenerator_conf);
- if($hdr_plate && ($wire_mode ne "hdr10" || int($pgenerator_conf{"eotf"} || 0) != 2)) {
+ # So are the Black, White and APL Clipping plates: their pattern text
+ # follows the mode on the cable (issue #42).
+ $signal_mode=$wire_mode if($name=~/^(?:white|black|apl)_clipping$/);
+ if($hdr_plate &&($wire_mode ne "hdr10" || int($pgenerator_conf{"eotf"} || 0) != 2)) {
   &webui_hdr_cycle_end_locked("the signal is no longer HDR10",1,$cycle_token) if($cycle_token ne "");
   return '{"status":"error","message":"'.($name eq "hdr_steps" ? "HDR Steps is" : "The HDR Metadata Cycle is").' available only in HDR10 (PQ). Apply HDR10 in Output first."}';
  }
@@ -18994,18 +18952,18 @@ sub webui_pattern (@) {
  #
  # White Clipping — near-white bar plate with labeled 232-255 bars on a 235 field
  if($pat eq "" && $name eq "white_clipping") {
-  return '{"status":"error","message":"Failed to generate image pattern"}' if(!&webui_pattern_render_white_clipping($img,$w,$h,$signal_mode,$max_luma));
+  return '{"status":"error","message":"Failed to generate image pattern"}' if(!&webui_pattern_render_white_clipping($img,$w,$h));
   $pat=&webui_pattern_image_pattern($w,$h,$img);
   $pat_bits=&webui_pattern_effective_bits("IMAGE",$signal_mode);
  }
   elsif($pat eq "" && $name eq "apl_clipping") {
-   return '{"status":"error","message":"Failed to generate image pattern"}' if(!&webui_pattern_render_apl_clipping($img,$w,$h,$signal_mode,$max_luma));
+   return '{"status":"error","message":"Failed to generate image pattern"}' if(!&webui_pattern_render_apl_clipping($img,$w,$h));
    $pat=&webui_pattern_image_pattern($w,$h,$img);
    $pat_bits=&webui_pattern_effective_bits("IMAGE",$signal_mode);
   }
  # Black Clipping — near-black bar plate with labeled 2-25 bars on black
  elsif($pat eq "" && $name eq "black_clipping") {
-  return '{"status":"error","message":"Failed to generate image pattern"}' if(!&webui_pattern_render_black_clipping($img,$w,$h,$signal_mode,$max_luma));
+  return '{"status":"error","message":"Failed to generate image pattern"}' if(!&webui_pattern_render_black_clipping($img,$w,$h));
   $pat=&webui_pattern_image_pattern($w,$h,$img);
   $pat_bits=&webui_pattern_effective_bits("IMAGE",$signal_mode);
  }
