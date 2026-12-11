@@ -1201,11 +1201,9 @@ sub calman_render_specialty_pattern (@) {
  my $black_rgb=&calman_scale_triplet_8bit(0,0,0);
  my $white_rgb=&calman_scale_triplet_8bit(255,255,255);
  my $gray128_rgb=&calman_scale_triplet_8bit(128,128,128);
- my $sp_signal_mode=&webui_pattern_signal_mode("");
- my $sp_max_luma=&webui_pattern_max_luma("");
  if($sp_name eq "BRIGHTNESS") {
   my $img=&webui_pattern_diag_image_file("calman_brightness");
-  if(&webui_pattern_render_black_clipping($img,$w_s,$h_s,$sp_signal_mode,$sp_max_luma)) {
+  if(&webui_pattern_render_black_clipping($img,$w_s,$h_s)) {
    my $ps="MOVIE_NAME=TestPattern\nBITS=8\n";
    $ps.=&webui_pattern_image_pattern($w_s,$h_s,$img);
    $ps.="FRAME_NAME=TestPattern\nFRAME=$frame_default\n";
@@ -1216,7 +1214,7 @@ sub calman_render_specialty_pattern (@) {
   }
  } elsif($sp_name eq "CONTRAST") {
   my $img=&webui_pattern_diag_image_file("calman_contrast");
-  if(&webui_pattern_render_white_clipping($img,$w_s,$h_s,$sp_signal_mode,$sp_max_luma)) {
+  if(&webui_pattern_render_white_clipping($img,$w_s,$h_s)) {
    my $ps="MOVIE_NAME=TestPattern\nBITS=8\n";
    $ps.=&webui_pattern_image_pattern($w_s,$h_s,$img);
    $ps.="FRAME_NAME=TestPattern\nFRAME=$frame_default\n";
