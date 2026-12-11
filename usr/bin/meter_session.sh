@@ -55,6 +55,18 @@ case "$OBSERVER" in
  *) OBSERVER="1931_2" ;;
 esac
 export OBSERVER
+# spotread (ArgyllCMS 3.5.0) maps "-Q 1931_2" to an explicit observer, not its
+# default, and a colorimeter with neither spectral nor CCSS capability (SpyderX,
+# i1 Display 1/2/LT, Huey, DTP94) refuses it: "Non standard observer needs
+# spectral information or CCSS capability". Colorimeters get -Q only for an
+# alternate observer; the CCSS meters use the same 1931 2deg without it. The
+# spectrophotometer keeps -Q: there it makes spotread compute XYZ from the
+# spectrum instead of taking the instrument's XYZ (spotread.c 1526-1527, 2687),
+# so that path stays as shipped.
+OBSERVER_FLAG=""
+if [[ "$OBSERVER" != "1931_2" ]]; then
+ OBSERVER_FLAG="-Q $OBSERVER"
+fi
 PATTERN_PROVIDER="${13:-local}"
 [[ "$PATTERN_PROVIDER" == "companion" ]] || PATTERN_PROVIDER="local"
 
@@ -139,7 +151,7 @@ startup_output_excerpt() {
 # meter_series.sh.
 spotread_refusal_message() {
  local out="$1" line="" value="" name="${CCSS_FILE##*/}"
- line=$(printf '%s\n' "$out" | grep -m1 -E "Failed to locate display type matching|Reading CCMX/CCSS File .* failed|Setting (Colorimeter (Calibration Spectral Samples|Correction Matrix)|CCSS? Observer) failed|Instrument doesn't have Colorimeter (Calibration Spectral Sample|Correction Matrix) capability")
+ line=$(printf '%s\n' "$out" | grep -m1 -E "Failed to locate display type matching|Reading CCMX/CCSS File .* failed|Setting (Colorimeter (Calibration Spectral Samples|Correction Matrix)|CCSS? Observer) failed|Instrument doesn't have Colorimeter (Calibration Spectral Sample|Correction Matrix) capability|Non standard observer needs spectral information or CCSS capability")
  line=$(printf '%s' "$line" | tr -d '"\\' | tr -cd '[:print:]')
  case "$line" in
   *"Failed to locate display type matching"*)
@@ -158,6 +170,8 @@ spotread_refusal_message() {
    printf "This meter cannot use a CCSS Meter Profile." ;;
   *"Correction Matrix capability"*)
    printf "This meter cannot use a CCMX Meter Profile." ;;
+  *"Non standard observer"*)
+   printf "This meter has no spectral or CCSS capability, so it measures only with the CIE 1931 2-degree observer (spotread's default). Choose CIE 1931 as Observer; if it already is, the meter was started in spectrophotometer mode, so select it as a colorimeter." ;;
  esac
 }
 
@@ -843,9 +857,9 @@ build_sr_cmd () {
     [[ -f "$SPECTRO_STARTUP_MARKER" ]] && spectro_noinit="-N"
     cmd="$SPOTREAD_BIN $spectro_noinit -e -c $PORT_NUM -Q $OBSERVER -x"
    elif [[ -n "$CCSS_FILE" && -f "$CCSS_FILE" ]]; then
-   cmd="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -X '$CCSS_FILE' -c $PORT_NUM -Q $OBSERVER -x"
+   cmd="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -X '$CCSS_FILE' -c $PORT_NUM $OBSERVER_FLAG -x"
   else
-   cmd="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -c $PORT_NUM -Q $OBSERVER -x"
+   cmd="$SPOTREAD_BIN $NOINITCAL_FLAG -e -y $DISPLAY_TYPE -c $PORT_NUM $OBSERVER_FLAG -x"
   fi
   # -Y R:rate overrides spotread's measured refresh rate. Passing it makes
   # spotread SKIP its mandatory "read an 80% white patch to calibrate refresh

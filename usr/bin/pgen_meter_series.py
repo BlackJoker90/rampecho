@@ -44,6 +44,7 @@ from pgen_series_steps import (READING_FIELDS, effective_low_light_mode,
                                finite, number, validate_step)
 from pgen_settle_math import compute_adaptive_settle_ms
 from pgen_meter_opt import (
+    colorimeter_observer_args,
     is_non_refresh_override,
     is_true_black_patch,
     low_light_samples_converged,
@@ -88,7 +89,8 @@ REFUSAL_LINE_RE = re.compile(
     r"Failed to locate display type matching|"
     r"Reading CCMX/CCSS File .* failed|"
     r"Setting (?:Colorimeter (?:Calibration Spectral Samples|Correction Matrix)|CCSS? Observer) failed|"
-    r"Instrument doesn't have Colorimeter (?:Calibration Spectral Sample|Correction Matrix) capability"
+    r"Instrument doesn't have Colorimeter (?:Calibration Spectral Sample|Correction Matrix) capability|"
+    r"Non standard observer needs spectral information or CCSS capability"
 )
 DARK_CAL_FAIL_RE = re.compile(
     r"Communications failure|Instrument initialisation failed|No device found|"
@@ -212,6 +214,8 @@ def spotread_refusal_message(text, ccss_file):
             return "This meter cannot use a CCSS Meter Profile."
         if "Correction Matrix capability" in line:
             return "This meter cannot use a CCMX Meter Profile."
+        if "Non standard observer" in line:
+            return "This meter has no spectral or CCSS capability, so it measures only with the CIE 1931 2-degree observer (spotread's default). Choose CIE 1931 as Observer; if it already is, the meter was started in spectrophotometer mode, so select it as a colorimeter."
     return ""
 
 
@@ -1359,15 +1363,14 @@ class MeterSeriesRunner(object):
                         dt = "l"
             self.display_type = dt
             argv = [self.spotread_bin] + noinitcal + [
-                "-e", "-y", self.display_type, "-X", self.ccss_file,
-                "-c", port_num, "-Q", self.observer, "-x",
-            ]
+                "-e", "-y", self.display_type, "-X", self.ccss_file, "-c", port_num,
+            ] + colorimeter_observer_args(self.observer) + ["-x"]
         else:
             if non_refresh_forced:
                 self.display_type = "l"
             argv = [self.spotread_bin] + noinitcal + [
-                "-e", "-y", self.display_type, "-c", port_num, "-Q", self.observer, "-x",
-            ]
+                "-e", "-y", self.display_type, "-c", port_num,
+            ] + colorimeter_observer_args(self.observer) + ["-x"]
 
         if non_refresh_forced:
             argv.extend(["-Y", "n"])

@@ -81,6 +81,7 @@ REFUSAL_LINE_RE = re.compile(
     r"|Reading CCMX/CCSS File .* failed"
     r"|Setting (?:Colorimeter (?:Calibration Spectral Samples|Correction Matrix)|CCSS? Observer) failed"
     r"|Instrument doesn't have Colorimeter (?:Calibration Spectral Sample|Correction Matrix) capability"
+    r"|Non standard observer needs spectral information or CCSS capability"
 )
 CALIBRATE_FAIL_RE = re.compile(
     r"Communications failure|Instrument initialisation failed|No device found"
@@ -321,6 +322,8 @@ def spotread_refusal_message(out, ccss_file):
         return "This meter cannot use a CCSS Meter Profile."
     if "Correction Matrix capability" in cleaned:
         return "This meter cannot use a CCMX Meter Profile."
+    if "Non standard observer" in cleaned:
+        return "This meter has no spectral or CCSS capability, so it measures only with the CIE 1931 2-degree observer (spotread's default). Choose CIE 1931 as Observer; if it already is, the meter was started in spectrophotometer mode, so select it as a colorimeter."
     return ""
 
 
@@ -836,7 +839,7 @@ class MeterSessionWorker(object):
             argv.extend(["-e", "-y", self.display_type])
             if self.ccss_file and os.path.isfile(self.ccss_file):
                 argv.extend(["-X", self.ccss_file])
-            argv.extend(["-c", self.port_num, "-Q", self.observer, "-x"])
+            argv.extend(["-c", self.port_num] + _meter_opt.colorimeter_observer_args(self.observer) + ["-x"])
         if self.require_device_ready != "1" and _meter_opt.is_non_refresh_override(self.refresh_rate):
             argv.extend(["-Y", "n"])
         elif self.refresh_rate and self.require_device_ready != "1":

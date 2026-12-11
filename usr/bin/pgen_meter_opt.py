@@ -57,6 +57,23 @@ def is_non_refresh_override(refresh_rate):
     return str(refresh_rate or "").strip().lower() == "non_refresh"
 
 
+def colorimeter_observer_args(observer):
+    """spotread's -Q for a colorimeter: none for the default CIE 1931 2deg.
+
+    spotread (ArgyllCMS 3.5.0, spectro/spotread.c) maps "-Q 1931_2" to
+    icxOT_CIE_1931_2, not icxOT_default, and refuses any non-default observer
+    on a meter with neither spectral nor CCSS capability (SpyderX, i1 Display
+    1/2/LT, Huey, DTP94): "Non standard observer needs spectral information or
+    CCSS capability". Without -Q the CCSS meters (i1d3, spyd2) use the same
+    1931 2deg observer. Spectrophotometers keep their explicit -Q: on them it
+    makes spotread compute XYZ from the spectrum instead of taking the
+    instrument's XYZ (spotread.c 1526-1527, 2687), so that path stays as shipped.
+    """
+    if observer and observer != "1931_2":
+        return ["-Q", observer]
+    return []
+
+
 def black_code_floor(input_max):
     m = _finite_float(input_max)
     if m is None or m <= 0.0:
