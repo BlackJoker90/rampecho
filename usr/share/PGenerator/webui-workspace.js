@@ -4525,6 +4525,15 @@ function meterAutoCalRenderDuration(status){
  duration.textContent=ms==null?'':'Total calibration time: '+meterAutoCalFormatDuration(ms);
 }
 
+function meterRunWarning(status){
+ const result=status.lut3d?.null_read_warning?status.lut3d:status;
+ if(!result.null_read_warning) return '';
+ const n=Number(result.null_reads);
+ if(!Number.isInteger(n)||n<=0) return String(result.null_read_warning);
+ const patches=Array.isArray(result.null_read_patches)?result.null_read_patches.join(', '):'';
+ return 'The meter returned zero for '+n+(n===1?' reading':' readings')+(patches?' ('+patches+')':'')+'. The affected patches were measured again. Check the meter mount and USB connection.';
+}
+
 function meterAutoCalRenderResults(status){
  const summary=document.getElementById('meterAutoCalResultsSummary');
  const worst=document.getElementById('meterAutoCalResultsWorst');
@@ -4551,7 +4560,7 @@ function meterAutoCalRenderResults(status){
   if(summary) summary.textContent=doneText+uploadText+greyText+reportText;
   const post=lut.post_check_summary||{};
   const postText=(post.mean_delta_e_2000!=null&&post.max_delta_e_2000!=null)?('3D LUT post-check mean ΔE2000 '+Number(post.mean_delta_e_2000).toFixed(2)+', max '+Number(post.max_delta_e_2000).toFixed(2)+'.'):'';
-  if(worst) worst.textContent=postText||(status.message||'');
+  if(worst) worst.textContent=[postText||status.message,meterRunWarning(status)].filter(Boolean).join(' ');
   return;
  }
  if(status&&status.autocal3d){
@@ -4562,7 +4571,7 @@ function meterAutoCalRenderResults(status){
   const uploadText=status.upload_verified?' Uploaded and verified.':(status.upload_supported===false?' Upload unavailable; export kept.':'');
   const deText=(post.mean_delta_e_2000!=null&&post.max_delta_e_2000!=null)?(' Post-check mean ΔE2000 '+Number(post.mean_delta_e_2000).toFixed(2)+', max '+Number(post.max_delta_e_2000).toFixed(2)+'.'):'';
   if(summary) summary.textContent=method+' 3D LUT AutoCal complete.'+uploadText;
-  if(worst) worst.textContent=deText||(probe.message||upload.message||status.message||'');
+  if(worst) worst.textContent=[deText||probe.message||upload.message||status.message,meterRunWarning(status)].filter(Boolean).join(' ');
   return;
  }
 	 const rows=meterAutoCalSummaryRows(status);
@@ -6118,12 +6127,17 @@ function meterFullAutoCalEnsureReportRun(runId,runStartedAt){
  const ensureSigMode=String((typeof getVal==='function'?getVal('signal_mode'):'')||'').toLowerCase();
  var d=meterFullAutoCalLoadReportData();
  if(!d) return;
- var runStart=Number(runStartedAt)||Number(meterFullAutoCalStartedAt)||Number((meterFullAutoCalResults&&meterFullAutoCalResults.first||{}).started_at)||0;
+ // The wizard starts before the first worker. After reset the worker's
+ // later timestamp alone must not evict this run's skipped pre-cal or warnings.
+ const first=meterFullAutoCalResults&&meterFullAutoCalResults.first||{};
+ const activeId=runId||meterFullAutoCalRunId||first.full_autocal_run_id||first.run_id;
+ if(activeId&&activeId===d.run_id&&d.started_at) return;
+ var runStart=Number(runStartedAt)||Number(meterFullAutoCalStartedAt)||Number(first.started_at)||0;
  var reportStart=Number(d.started_at)||0;
  var stale=(runStart>0&&reportStart>0&&reportStart<runStart-1000)||(!reportStart);
  if(stale&&!meterFullAutoCalReportSetAnyData('pre')){
   var fresh=meterFullAutoCalDefaultReportData();
-  fresh.run_id=runId||meterFullAutoCalRunId||d.run_id||null;
+  fresh.run_id=activeId||d.run_id||null;
   fresh.started_at=runStart||Date.now();
   fresh.signal_mode=(meterFullAutoCalConfig&&meterFullAutoCalConfig.signalMode)||d.signal_mode||ensureSigMode||meterLgAutoCalRequestedSignalMode();
   if(d.post) fresh.post=d.post;
@@ -7531,43 +7545,29 @@ function meterFullAutoCalSleep(ms){
  return new Promise(resolve=>setTimeout(resolve,ms));
 }
 
-	async function meterFullAutoCalWaitForSeriesComplete(label,options){
-	 const timeoutMs=90*60*1000;
-	 const start=Date.now();
-	 let last=null;
-	 const allowStandalone=!!(options&&options.allowStandalone);
-	 while(Date.now()-start<timeoutMs){
-	  if(!meterFullAutoCalRunning&&!allowStandalone) return {status:'cancelled',current_name:'Full Auto Cal stopped'};
-  try{
-   const r=await fetchJSON('/api/meter/series/status',{_quiet:true,_timeoutMs:5000});
-   if(r){
-   last=r;
-    if(r.status==='complete'||r.status==='cancelled'||r.status==='error'){
-     if(meterSeriesPolling){clearInterval(meterSeriesPolling);meterSeriesPolling=null;}
-	    if(r.status==='complete'){
-	     meterRecoverSeries(r);
-	     meterClearSeriesRunUiState();
-	    }
-	    else await meterPollSeries();
-	    return r;
-    }
-   }
-  }catch(e){}
-  await meterFullAutoCalSleep(750);
- }
- try{
-  const r=await fetchJSON('/api/meter/series/status',{_quiet:true,_timeoutMs:8000});
+async function meterFullAutoCalWaitForSeriesComplete(label,options){
+ const deadline=Date.now()+90*60*1000;
+ const seriesId=options?.seriesId;
+ const allowStandalone=!!(options&&options.allowStandalone);
+ while(true){
+  if(!meterFullAutoCalRunning&&!allowStandalone) return {status:'cancelled',current_name:'Full Auto Cal stopped'};
+  const last=Date.now()>=deadline;
+  const r=await fetchJSON('/api/meter/series/status',{_quiet:true,_timeoutMs:last?8000:5000});
+  if(!seriesId||r&&(r.status==='cleared'||(r.series_id||r.status==='complete')&&r.series_id!==seriesId)){
+   meterClearSeriesRunUiState();
+   return {status:'error',current_name:'The active series changed during '+label+'. No readings were imported.'};
+  }
   if(r&&(r.status==='complete'||r.status==='cancelled'||r.status==='error')){
    if(meterSeriesPolling){clearInterval(meterSeriesPolling);meterSeriesPolling=null;}
-	   if(r.status==='complete'){
-	    meterRecoverSeries(r);
-	    meterClearSeriesRunUiState();
-	   }
-	   else await meterPollSeries();
-	   return r;
+   if(r.status==='complete'){
+    meterRecoverSeries(r);
+    meterClearSeriesRunUiState();
+   }else await meterPollSeries();
+   return r;
   }
- }catch(e){}
- return {status:'error',current_name:'Timed out waiting for '+(label||'series')};
+  if(last) return {status:'error',current_name:'Timed out waiting for '+(label||'series')};
+  await meterFullAutoCalSleep(750);
+ }
 }
 
 	function meterAutoCalCapturedSeriesSnapshotForKey(key){
@@ -7642,13 +7642,16 @@ async function meterFullAutoCalCaptureReportSet(stage){
    meterFullAutoCalDefaultReportCie2d(item.type);
    await meterFullAutoCalSleep(100);
    const reportDvAbsolute=meterFullAutoCalRunSignalMode()==='dv';
+   let startError='',seriesId=null;
    const started=await meterRunSeries({
+    onStarted:id=>{seriesId=id;},
+    onStartError:message=>{startError=message;},
     observer:METER_AUTOCAL_STANDARD_OBSERVER,
     dvMapModeOverride:reportDvAbsolute?'1':undefined,
     targetGamutOverride:reportDvAbsolute?'p3d65':undefined
    });
-   if(!started) throw new Error('Unable to start '+prefix+' '+item.label+' measurement');
-   status=await meterFullAutoCalWaitForSeriesComplete(item.label);
+   if(!started) throw new Error(startError||'Unable to start '+prefix+' '+item.label+' measurement');
+   status=await meterFullAutoCalWaitForSeriesComplete(item.label,{seriesId});
   }finally{
    meterInternalSeriesWorkflow=null;
   }
@@ -7685,21 +7688,22 @@ async function meterFullAutoCalBuildSnapshotReportSections(entries){
   selectedThumb:meterSelectedThumbIre
  };
  const cacheBackup=meterFullAutoCalCloneValue(meterSeriesCache||{});
- let sectionHtml='';
+ const groups=new Map();
+ let note='';
  try{
   for(const entry of entries){
-   if(entry&&entry.notice){
-    sectionHtml+=meterBuildNoticeReportSection(entry.title||'Full AutoCal',entry.notice);
+   if(entry.notice){
+    note=meterBuildNoticeReportSection('Pre-Cal Measurements',entry.notice);
     continue;
    }
-   const snap=entry&&entry.snapshot;
-   const title=(entry&&entry.title)||'Measurement';
-   if(!meterSeriesSnapshotHasReadings(snap)){
-    sectionHtml+=meterBuildEmptySeriesReportSection(title);
-    continue;
-   }
+   const {item,stage,snapshot:snap}=entry;
+   if(!groups.has(item.key)) groups.set(item.key,{item});
+   const group=groups.get(item.key);
+   group[stage]=entry;
+   if(!meterSeriesSnapshotHasReadings(snap)) continue;
    meterRecoverSeries({
     series_id:null,
+    calibration_target_context:snap.calibration_target_context,
     type:snap.type,
     points:snap.points,
 	    status:'complete',
@@ -7713,8 +7717,7 @@ async function meterFullAutoCalBuildSnapshotReportSections(entries){
 	    white_reading:snap.white_reading?meterFullAutoCalCloneValue(snap.white_reading):null,
 	    black_reading:snap.black_reading?meterFullAutoCalCloneValue(snap.black_reading):null
    });
-   await meterPrepareCurrentSeriesForReport();
-   sectionHtml+=meterBuildCurrentSeriesReportSection(title);
+   entry.part=await meterPrepareCurrentSeriesForReport(true);
   }
  } finally {
   meterSeriesCache=cacheBackup||{};
@@ -7729,37 +7732,34 @@ async function meterFullAutoCalBuildSnapshotReportSections(entries){
    meterSelectedThumbIre=restore.selectedThumb;
   }
  }
- return sectionHtml;
+ return note+meterReportComparison([...groups.values()]);
 }
 
-function meterFullAutoCalReportEntries(){
- const data=meterFullAutoCalLoadReportData();
- const entries=[];
+function meterFullAutoCalReportEntries(data){
  const series=meterFullAutoCalReportSeries();
- const hasPre=meterFullAutoCalReportSetHasData('pre');
- const anyPre=meterFullAutoCalReportSetAnyData('pre');
- const hasPost=meterFullAutoCalReportSetHasData('post');
- const preExpected=data&&data.pre_cal_skipped===false;
- if(data&&data.pre_cal_skipped===true){
- entries.push({title:'Pre-Cal Measurements',notice:'Pre-Cal measurements were skipped for this Full AutoCal run, so this report has no before charts.'});
- }else if(preExpected||hasPre||anyPre){
-  series.forEach(item=>{
-   entries.push({title:'Pre-Cal '+item.label,snapshot:data&&data.pre?data.pre[item.key]:null});
-  });
- }else if(hasPost){
-  entries.push({title:'Pre-Cal Measurements',notice:'No Pre-Cal (“before”) measurements were captured for this run. Pre-Cal charts are only recorded by the Full AutoCal wizard’s Pre-Cal step at the start of a run. A run that was resumed or adopted after a page reload and standalone/manual series reads are not captured into this report.'});
+ const has=stage=>series.some(item=>meterSeriesSnapshotHasReadings(data[stage]?.[item.key]));
+ const pre=data.pre_cal_skipped!==true&&(data.pre_cal_skipped===false||has('pre'));
+ const post=has('post')||!pre;
+ const entries=[];
+ if(!pre){
+  const notice=data.pre_cal_skipped
+   ?'Pre-Cal measurements were skipped for this Full AutoCal run, so this report has no before charts.'
+   :'No Pre-Cal measurements were saved for this run. Only the Full AutoCal wizard captures the before charts.';
+  entries.push({notice});
  }
- series.forEach(item=>{
-  if(hasPost||!hasPre&&!anyPre) entries.push({title:'Post-Cal '+item.label,snapshot:data&&data.post?data.post[item.key]:null});
- });
+ // Recover a complete pass before switching white references. The colour
+ // charts can use the greyscale white that precedes them in the cache.
+ if(pre) series.forEach(item=>entries.push({item,stage:'pre',snapshot:data.pre?.[item.key]}));
+ if(post) series.forEach(item=>entries.push({item,stage:'post',snapshot:data.post?.[item.key]}));
  return entries;
 }
 
 async function meterFullAutoCalDownloadReport(filename){
- const entries=meterFullAutoCalReportEntries();
+ const data=meterFullAutoCalLoadReportData();
+ const entries=meterFullAutoCalReportEntries(data);
  const sectionHtml=await meterFullAutoCalBuildSnapshotReportSections(entries);
  if(!sectionHtml){toast('No reportable Full AutoCal data found',true);return false;}
- const html=meterBuildReportDocument(sectionHtml,'rampecho Full AutoCal Report');
+ const html=meterBuildReportDocument(sectionHtml,'rampecho Full AutoCal Report',data);
  meterDownloadBlob(new Blob([html],{type:'text/html'}),filename);
  return true;
 }
@@ -7899,7 +7899,7 @@ async function meterFullAutoCalGeneratePostReport(){
   if(!ok) throw new Error('Post-cal report measurements were cancelled');
   meterSetWorkflowProgress({status:'running',current_step:1,total_steps:1,current_name:'Generating Full AutoCal report'},{workflow:'full',label:'Generating Full AutoCal report'});
   const downloaded=await meterFullAutoCalDownloadReport(filename);
-  await fetchJSON('/api/pattern',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'stop'}),_quiet:true,_timeoutMs:5000});
+  await fetchJSON('/api/pattern',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'stop',only_if_idle:true}),_quiet:true,_timeoutMs:5000});
   await meterFullAutoCalArchiveReportData(downloaded?'report-downloaded':'report-built',{filename:filename,downloaded:!!downloaded});
   meterFullAutoCalResetState(true);
   meterFullAutoCalClearReportData();
@@ -7919,7 +7919,7 @@ async function meterFullAutoCalGeneratePostReport(){
   meterFullAutoCalReportData.stages.post={...(meterFullAutoCalReportData.stages.post||{}),status:'error',completed_at:Date.now(),message:(e&&e.message)||'Full AutoCal report failed'};
   meterFullAutoCalSaveReportData();
   await meterFullAutoCalArchiveReportData('post-error',{message:(e&&e.message)||'Full AutoCal report failed'});
-  try{ await fetchJSON('/api/pattern',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'stop'}),_quiet:true,_timeoutMs:5000}); }catch(_e){}
+  try{ await fetchJSON('/api/pattern',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'stop',only_if_idle:true}),_quiet:true,_timeoutMs:5000}); }catch(_e){}
   meterFullAutoCalAbort((e&&e.message)||'Full AutoCal report failed',true);
  }finally{
   if(reportCompleted){
@@ -8081,7 +8081,7 @@ async function meterStartFullAutoCal(){
    meterFullAutoCalReportData.stages.pre={...(meterFullAutoCalReportData.stages.pre||{}),status:'error',completed_at:Date.now(),message:(e&&e.message)||'Pre-cal report measurements failed'};
    meterFullAutoCalSaveReportData();
    meterFullAutoCalArchiveReportData('pre-error',{message:(e&&e.message)||'Pre-cal report measurements failed'});
-   try{ await fetchJSON('/api/pattern',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'stop'}),_quiet:true,_timeoutMs:5000}); }catch(_e){}
+   try{ await fetchJSON('/api/pattern',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'stop',only_if_idle:true}),_quiet:true,_timeoutMs:5000}); }catch(_e){}
    meterFullAutoCalAbort((e&&e.message)||'Pre-cal report measurements failed',true);
    return;
   }
@@ -11897,23 +11897,20 @@ async function meterRunSeries(options){
  showColorReadingDetail(null,{pin:false});
  meterActionPending=true;
  meterUpdateReadButtons();
- const recoverStartedSeries=async()=>{
-  try{
-   const s=await fetchJSON('/api/meter/series/status',{_quiet:true,_timeoutMs:8000});
-   const state=String((s&&s.status)||'').toLowerCase();
-   if(s&&s.series_id&&(state==='running'||state==='setup')){
-    meterSetActiveSeriesChartContext(s);
-    meterSharedSeriesId=String(s.series_id);
-    if(meterSeriesPolling) clearInterval(meterSeriesPolling);
-    meterSeriesPolling=setInterval(meterPollSeries,meterSeriesPollIntervalMs*runCaps.pollScale);
-    await meterPollSeries();
-    return true;
-   }
-  }catch(_e){}
+ // The first post-cal series releases the previous USB session. A late
+ // response can mean the POST succeeded. Never retry the write or adopt
+ // another tab's run, even if it is measuring the same patch set.
+ const startToken=Date.now().toString(36)+Math.random().toString(36).slice(2,12);
+ const failStart=message=>{
+  meterSeriesWaitingForWhiteReference=false;
+  meterClearSeriesRunUiState();
+  if(options.onStartError) options.onStartError(message);
+  else toast(message,true);
   return false;
  };
  try{
 	  const _seriesBody=meterSeriesRequestBody(selectionHasSavedWhite,selectionHasSavedBlack);
+	  _seriesBody.start_token=startToken;
 	  if(requestedDvMapModeOverride&&_seriesBody.signal_mode==='dv'){
 	   _seriesBody.dv_map_mode=requestedDvMapModeOverride;
 	   _seriesBody.target_gamma=requestedDvMapModeOverride==='1'?'st2084':'2.2';
@@ -11962,53 +11959,33 @@ async function meterRunSeries(options){
 	  // the launch command is identical to no-handler at all).
 	  const _ll=meterLowLightReadState();
 	  if(_ll) _seriesBody.low_light=_ll;
-	  const r=await fetchJSON('/api/meter/series',{method:'POST',headers:{'Content-Type':'application/json'},
-		   body:JSON.stringify(_seriesBody),_timeoutMs:10000});
-	  if(!r||r.status!=='started'){
-   if(await recoverStartedSeries()) return true;
-	   toast(pgFailMsg('Couldn\u2019t start the series',r),true);
-	   meterSeriesRunning=false;
-	   meterSeriesBeepArmed=false;
-	   meterSeriesSelectionRunActive=false;
-   meterRestoreSelectionRunPatches();
- meterClearSelectionBaseline();
-	   meterSeriesAwaitingReady=false;
-	   meterReadySignalPending=false;
-   document.getElementById('meterReadSeriesBtn').innerHTML=meterReadSeriesButtonLabel();
-   document.getElementById('meterReadSeriesBtn').classList.add('btn-secondary');
-   document.getElementById('meterReadSeriesBtn').classList.remove('btn-success');
-   return false;
-	  }
-	  toast((meterSeriesSelectionRunActive?'Selection':'Series')+' started: '+r.total_steps+' steps');
-	  meterSetActiveSeriesChartContext(r);
-	  if(r.series_id) meterSharedSeriesId=String(r.series_id);
+  let r=await fetchJSON('/api/meter/series',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(_seriesBody),_quiet:true,_timeoutMs:30000});
+  if(r&&r.status!=='started') return failStart(pgFailMsg('Couldn\u2019t start the series',r));
+  if(!r||!r.series_id){
+   r=await fetchJSON('/api/meter/series/status',{_quiet:true,_timeoutMs:8000});
+   if(!meterSeriesRunning||!r||!String(r.series_id||'').endsWith('_'+startToken)
+      ||!['running','setup','complete'].includes(r.status)){
+    return failStart('Couldn\u2019t confirm the series start. Check the meter status before trying again.');
+   }
+  }
+  if(r.status==='started') toast((meterSeriesSelectionRunActive?'Selection':'Series')+' started: '+r.total_steps+' steps');
+  meterSetActiveSeriesChartContext(r);
+  meterSharedSeriesId=String(r.series_id);
+  // Pin the accepted ID before the first poll can clear the shared UI state.
+  if(options.onStarted) options.onStarted(meterSharedSeriesId);
   meterInstallServerSeriesSteps(r,meterActiveSeriesType,meterActiveSeriesPoints,
    meterSeriesSelectionRunActive||meterServerSeriesIsSelection(r));
   if(meterSeriesPolling) clearInterval(meterSeriesPolling);
   meterSeriesPolling=setInterval(meterPollSeries,meterSeriesPollIntervalMs*runCaps.pollScale);
-	  await meterPollSeries();
-	  return true;
+  await meterPollSeries();
+  return true;
  }catch(e){
-  if(await recoverStartedSeries()) return true;
-  toast('Couldn\u2019t start the series. '+pgErrText(e),true);
-  meterSeriesRunning=false;
-  meterSeriesBeepArmed=false;
-  meterSeriesSelectionRunActive=false;
-  meterRestoreSelectionRunPatches();
-  meterSeriesWaitingForWhiteReference=false;
- meterClearSelectionBaseline();
-  meterSeriesAwaitingReady=false;
-  meterSeriesSpectroSetupActive=false;
-  meterReadySignalPending=false;
-  meterSpectroSetupApply(null);
-  document.getElementById('meterReadSeriesBtn').innerHTML=meterReadSeriesButtonLabel();
-  document.getElementById('meterReadSeriesBtn').classList.add('btn-secondary');
-  document.getElementById('meterReadSeriesBtn').classList.remove('btn-success');
-  return false;
-	 } finally {
-	  meterActionPending=false;
-	  meterUpdateReadButtons();
-	 }
+  return failStart('Couldn\u2019t start the series. '+pgErrText(e));
+ }finally{
+  meterActionPending=false;
+  meterUpdateReadButtons();
+ }
 }
 
 let meterSeriesDeltaSeriesId=null;
@@ -13657,8 +13634,12 @@ function drawTwoPointCharts(gs,allSteps){
  if(lowLabel) lowLabel.textContent=state.lowStep?meterGreyscaleStepLabel(state.lowStep):'Low';
  if(highLabel) highLabel.textContent=state.highStep?meterGreyscaleStepLabel(state.highStep):'High';
  meterUpdateDeltaEFormControl();
- drawDeltaBarsVertical('meterTwoPointLowCanvas',state.lowReading?meterRgbDeltasForLive(state.lowReading,meterLiveRgbData(state.lowReading),true):null);
- drawDeltaBarsVertical('meterTwoPointHighCanvas',state.highReading?meterRgbDeltasForLive(state.highReading,meterLiveRgbData(state.highReading),true):null);
+ const draw=(id,reading)=>{
+  const spec=reading?meterRgbDeltasForLive(reading,meterLiveRgbData(reading),true):null;
+  drawDeltaBarsVertical(id,spec,meterReportCanvases?meterReportChartContext(id):null);
+ };
+ draw('meterTwoPointLowCanvas',state.lowReading);
+ draw('meterTwoPointHighCanvas',state.highReading);
  if(lowMeta) lowMeta.innerHTML=meterTwoPointMetaHtml('low',state.lowStep,state.lowReading);
  if(highMeta) highMeta.innerHTML=meterTwoPointMetaHtml('high',state.highStep,state.highReading);
  if(highLum){
@@ -14162,7 +14143,9 @@ function drawAllCharts(readings){
  }
 }
 
+let meterReportCanvases=null;
 function getChartCtx(id){
+ if(meterReportCanvases) return meterReportChartContext(id);
  const c=document.getElementById(id);
  if(!c) return null;
  meterEnsureChartYZoomInput(c);
@@ -14675,6 +14658,7 @@ function meterEnsureChartYZoomInput(canvas){
 }
 
 function meterDrawChartYZoomHelp(ctx,pad){
+ if(ctx&&ctx.report===true) return;
  if(!ctx||!ctx.canvasId||(!meterChartCanYZoom(ctx.canvasId)&&!meterChartCanBoxZoom(ctx.canvasId))) return;
  const rect=meterChartYZoomHelpRect(ctx.canvasId,pad);
  meterChartRegisterYZoomHelp(ctx.canvasId,rect);
@@ -17683,7 +17667,7 @@ function drawCIEChart(readings){
  // previous ring strokes (partial redraw / DPR edge cases).
  ctx.setTransform(1,0,0,1,0,0);
  ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
- const dpr=pgCanvasPixelRatio();
+ const dpr=ctx.report===true?2:pgCanvasPixelRatio();
  ctx.setTransform(dpr,0,0,dpr,0,0);
  const colorInclLum=!!meterColorIncludeLum();
  const g=meterCie2dGeom(ctx.w,ctx.h);
@@ -17895,6 +17879,7 @@ function meterCieInsetFocus(readings){
 // Zoomed inset for the focused color patch — overlaid top-right on the CIE plot
 // (same placement as original), with a caption box sized to the text width.
 function drawCIETargetInset(ctx,readings,geom){
+ if(ctx&&ctx.report===true) return;
  // A fixed 130px inset consumes most of a phone-sized CIE plot. Omit it on
  // phone portrait and coarse-pointer phone landscape; the main CIE plot,
  // target/measured markers, selection details and pan/zoom remain available.
@@ -18491,42 +18476,63 @@ function meterCloseReportDialog(){
  uiSyncBodyScrollLock();
 }
 
-function meterReportCanvasImageHTML(cv){
- if(!cv) return '';
- const img=document.createElement('img');
- try{ img.src=cv.toDataURL('image/png'); }catch(e){ img.src=''; }
- img.alt='Chart image';
- img.style.cssText='width:100%;display:block;background:var(--surface-inset);border-radius:8px';
- return img.outerHTML;
+// Render at a consistent logical size, independent of the phone, desktop
+// zoom or the current split between the live charts. A fresh canvas also
+// keeps a hidden chart from the previous series out of the report.
+function meterReportChartContext(id){
+ const canvas=document.createElement('canvas');
+ const n=(meterSeriesSteps||[]).length;
+ const width=id==='chartColorDE'?Math.max(620,Math.min(4096,80+18*n)):532;
+ const height=id==='chartCIE'?420:240;
+ canvas.width=width*2;
+ canvas.height=height*2;
+ const ctx=canvas.getContext('2d');
+ if(!ctx) return null;
+ ctx.setTransform(2,0,0,2,0,0);
+ ctx.w=width;
+ ctx.h=height;
+ ctx.canvasId=id;
+ ctx.report=true;
+ meterReportCanvases.set(id,canvas);
+ return ctx;
 }
 
-function meterCloneReportNodeHTML(el){
+function meterBuildReportChartCard(title,el){
  if(!el) return '';
- if(el.matches&&el.matches('canvas')) return meterReportCanvasImageHTML(el);
- const clone=el.cloneNode(true);
- const sourceCanvases=el.querySelectorAll('canvas');
- const cloneCanvases=clone.querySelectorAll('canvas');
- sourceCanvases.forEach((cv,i)=>{
-  const cloneCv=cloneCanvases[i];
-  if(!cloneCv) return;
-  const wrap=document.createElement('div');
-  wrap.innerHTML=meterReportCanvasImageHTML(cv);
-  const img=wrap.firstChild;
-  if(img) cloneCv.replaceWith(img);
+ let src='';
+ try{ src=el.toDataURL('image/png'); }catch(e){}
+ const plot=src.startsWith('data:image/png;')
+  ?'<img src="'+src+'" alt="'+pgHtmlEsc(title)+' plot. Values are in the readings table.">'
+  :'<p class="report-empty">Chart unavailable. See the readings table.</p>';
+ return '<figure><figcaption>'+pgHtmlEsc(title)+'</figcaption>'+plot+'</figure>';
+}
+
+// Export the live values and swatches, without the WebUI's click handlers,
+// duplicate ids, scroll containers or theme-dependent inline colours.
+function meterReportColorTable(id,formula){
+ const wrap=document.getElementById(id);
+ if(!wrap||getComputedStyle(wrap).display==='none') return '';
+ const table=wrap.querySelector('table')?.cloneNode(true);
+ if(!table||!table.tBodies[0]?.rows.length) return '';
+ const title=wrap.firstElementChild.textContent.trim();
+ if(formula){
+  const cell=table.querySelector('thead th:last-child');
+  if(cell) cell.textContent=cell.textContent.replace(meterDeltaEFormLabel(meterColorDeltaEForm()),'ΔE');
  }
- );
- if(clone.querySelectorAll) clone.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
- if(clone.style) clone.style.display='';
- return clone.outerHTML||'';
-}
-
-function meterBuildReportChartCard(title,el,layoutClass){
- if(!el) return '';
- const style=getComputedStyle(el);
- if(style.display==='none'||style.visibility==='hidden') return '';
- if(!(el.offsetWidth||el.offsetHeight||el.getClientRects().length)) return '';
- const extra=layoutClass?(' '+layoutClass):'';
- return '<div class="report-chart-card'+extra+'"><div class="report-chart-title">'+title+'</div>'+meterCloneReportNodeHTML(el)+'</div>';
+ const method=formula?' <span class="report-sub">'+pgHtmlEsc(formula)+'</span>':'';
+ for(const node of [table,...table.querySelectorAll('*')]){
+  const swatch=node.tagName==='SPAN'?node.style.backgroundColor:'';
+  node.removeAttribute('id');
+  node.removeAttribute('onclick');
+  node.removeAttribute('style');
+  if(swatch){
+   node.className='swatch';
+   node.style.backgroundColor=swatch;
+  }
+ }
+ table.className='report-table';
+ table.setAttribute('aria-label',title);
+ return '<div class="report-table-card"><h4>'+pgHtmlEsc(title)+method+'</h4><div class="report-table-wrap" tabindex="0" role="region" aria-label="'+pgHtmlEsc(title)+'">'+table.outerHTML+'</div></div>';
 }
 
 function meterBuildTwoPointReportChartTitle(base,labelId,fallback){
@@ -18535,45 +18541,72 @@ function meterBuildTwoPointReportChartTitle(base,labelId,fallback){
  return label&&label!==fallback?(base+' ('+label+')'):base;
 }
 
-function meterBuildReportSummaryCards(){
- const valid=(meterReadings||[]).filter(rd=>meterReadingHasLuminance(rd));
- if(valid.length===0) return '';
+function meterReportStats(){
+ const grey=!meterActiveSeriesType||meterActiveSeriesType==='greyscale';
+ const valid=(meterReadings||[]).filter(rd=>meterReadingHasLuminance(rd)&&(grey||!meterIsWhiteReferenceReading(rd)));
+ if(valid.length===0) return [];
+ // A missing patch can change the mean even if every other value is unchanged.
+ // Compare only the patches that actually contributed a finite error.
+ const average=(rows,score,label)=>{
+  const patches=[];
+  let sum=0;
+  for(const rd of rows){
+   const de=score(rd);
+   if(!Number.isFinite(de)) continue;
+   sum+=de;
+   patches.push(JSON.stringify([rd.name,rd.ire,rd.r_code??rd.r,rd.g_code??rd.g,rd.b_code??rd.b,
+    rd.input_max,rd.observer,rd.target_x,rd.target_y,rd.target_Yn,rd.custom_target_nits]));
+  }
+  return {label:'Average '+label,value:patches.length?(sum/patches.length).toFixed(2):'--',
+   patchSet:JSON.stringify(patches.sort())};
+ };
  let cards=[];
- if(meterActiveSeriesType==='greyscale'||!meterActiveSeriesType){
+ if(grey){
   const report=meterGreyscaleReportReadings(valid);
   const gs=report.visible;
   const rawGs=report.raw;
   const white=report.white;
-  const peak=white?(white.luminance||white.Y||0):0;
+  const peak=white?(white.luminance||white.Y||0):NaN;
   const black=meterChartBlackLevel(rawGs);
-  let deVals=[];
   const counted=gs.filter(rd=>!meterReadingHasBlackSignal(rd));
-  if(white&&(white.Y||white.luminance)>0){
-    deVals=counted.map(rd=>meterColorDeltaE2000(rd,meterGreyRefMode(),meterDeltaEForm(),meterGrayWorldWeight())).filter(v=>isFinite(v));
-  }
-  const avgDe=deVals.length?(deVals.reduce((s,v)=>s+v,0)/deVals.length):NaN;
+  const avg=average(white&&(white.Y||white.luminance)>0?counted:[],
+   rd=>meterColorDeltaE2000(rd,meterGreyRefMode(),meterDeltaEForm(),meterGrayWorldWeight()),
+   meterDeltaEFormLabel()+(counted.length<gs.length?' (excl. 0%)':''));
   const avgCct=gs.filter(r=>r.cct).length?(gs.filter(r=>r.cct).reduce((s,r)=>s+(r.cct||0),0)/gs.filter(r=>r.cct).length):null;
   cards=[
-   {label:'Average '+meterDeltaEFormLabel()+(counted.length<gs.length?' (excl. 0%)':''),value:isFinite(avgDe)?avgDe.toFixed(2):'--'},
+   avg,
    {label:'Peak Luminance',value:isFinite(peak)?peak.toFixed(1)+' cd/m²':'--'},
    {label:'Black Level',value:isFinite(black)?meterNearBlackLuminanceText(black)+' cd/m²':'--'},
     {label:'Contrast Ratio',value:meterFormatContrastRatio(meterMeasuredContrastRatio(rawGs))},
    {label:'Average CCT',value:avgCct?Math.round(avgCct)+'K':'--'}
   ];
  } else {
-    const colorRefMode=meterColorRefMode();
+  const colorRefMode=meterColorRefMode();
   const colorForm=meterColorDeltaEForm();
-    const deVals=valid.map(rd=>meterSeriesDeltaEForDisplay(rd,colorRefMode,colorForm)).filter(v=>isFinite(v));
-  const avgDe=deVals.length?(deVals.reduce((s,v)=>s+v,0)/deVals.length):0;
+  const neutralCount=valid.filter(meterColorSeriesNeutralUsesGreyscaleAnalysis).length;
+  const neutralForm=meterDeltaEForm();
+  const mixed=neutralCount>0&&neutralCount<valid.length&&colorForm!==neutralForm;
+  const label=meterDeltaEFormLabel(neutralCount===valid.length?neutralForm:colorForm);
+  const formula=mixed?label+' · neutrals '+meterDeltaEFormLabel(neutralForm):label;
+  const avg=average(valid,rd=>meterSeriesDeltaEForDisplay(rd,colorRefMode,colorForm),formula);
+  if(mixed||label!==meterDeltaEFormLabel(colorForm)){
+   avg.formula=formula;
+   avg.shortLabel=mixed?label+' / '+meterDeltaEFormLabel(neutralForm).replace(/^ΔE /,''):label;
+  }
   const peak=Math.max(...valid.map(r=>r.Y!=null?r.Y:(r.luminance||0)),0);
   const avgY=valid.length?(valid.reduce((s,r)=>s+(r.Y!=null?r.Y:(r.luminance||0)),0)/valid.length):0;
   cards=[
-   {label:'Average '+meterDeltaEFormLabel(colorForm),value:isFinite(avgDe)?avgDe.toFixed(2):'--'},
+   avg,
    {label:'Peak Luminance',value:isFinite(peak)?peak.toFixed(1)+' cd/m²':'--'},
    {label:'Average Luminance',value:isFinite(avgY)?avgY.toFixed(1)+' cd/m²':'--'},
    {label:'Readings',value:String(valid.length)}
   ];
  }
+ return cards;
+}
+
+function meterBuildReportSummaryCards(cards=meterReportStats()){
+ if(!cards.length) return '';
  return '<div class="report-summary">'+cards.map(card=>'<div class="report-stat"><div class="report-stat-label">'+card.label+'</div><div class="report-stat-value">'+card.value+'</div></div>').join('')+'</div>';
 }
 
@@ -18581,26 +18614,34 @@ function meterReportNextPaint(){
  return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 }
 
-async function meterPrepareCurrentSeriesForReport(){
+async function meterPrepareCurrentSeriesForReport(withStrip){
  const isColor=meterActiveSeriesType==='colors'||meterActiveSeriesType==='saturations';
- const readings=Array.isArray(meterReadings)?meterReadings:[];
- const steps=Array.isArray(meterSeriesSteps)?meterSeriesSteps:[];
- if(readings.length>0){
-  const sorted=isColor?[...readings]:[...readings].sort((a,b)=>(a.ire||0)-(b.ire||0));
-  drawAllCharts(sorted);
- } else if(steps.length>0){
-  const sortedSteps=isColor?[...steps]:meterGreyscaleSeriesSteps(steps);
-  drawAllChartsPreset(sortedSteps);
- }
+ const sorted=[...(meterReadings||[])];
+ if(!isColor) sorted.sort((a,b)=>(a.ire||0)-(b.ire||0));
+ // Finish the live series switch first. The offscreen pass is synchronous
+ // so neither polls nor a user interaction can inherit the export context.
  await meterReportNextPaint();
- if(readings.length>0){
-  const sorted=isColor?[...readings]:[...readings].sort((a,b)=>(a.ire||0)-(b.ire||0));
+ const force2d=_cie3d._force2d;
+ const live={cie:_cie2d,box:meterChartBoxZoom,y:meterChartYZoom,active:meterChartYZoomActive};
+ try{
+  // Static plots have no reset button. Render at full scale, leaving the
+  // live chart objects (including pan and zoom) untouched.
+  _cie2d={...live.cie,scale:1,panX:0,panY:0};
+  meterChartBoxZoom={};
+  meterChartYZoom={};
+  meterChartYZoomActive={};
+  meterReportCanvases=new Map();
+  _cie3d._force2d=true;
   drawAllCharts(sorted);
- } else if(steps.length>0){
-  const sortedSteps=isColor?[...steps]:meterGreyscaleSeriesSteps(steps);
-  drawAllChartsPreset(sortedSteps);
+  return meterCaptureReportSeries(withStrip);
+ }finally{
+  _cie3d._force2d=force2d;
+  _cie2d=live.cie;
+  meterChartBoxZoom=live.box;
+  meterChartYZoom=live.y;
+  meterChartYZoomActive=live.active;
+  meterReportCanvases=null;
  }
- await meterReportNextPaint();
 }
 
 function meterBuildGreyscaleReportTable(){
@@ -18638,112 +18679,290 @@ function meterBuildGreyscaleReportTable(){
    +'<td>'+de+'</td>'
    +'</tr>';
  });
- return '<div class="report-table-card"><div class="report-table-title">Greyscale Measurements</div><div class="report-table-wrap"><table class="report-table"><thead><tr><th>Patch</th><th>Y cd/m²</th><th>x</th><th>y</th><th>CCT</th><th>Gamma</th><th>R%</th><th>G%</th><th>B%</th><th>'+deLabel+'</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+ return '<div class="report-table-card"><h4>Greyscale Measurements</h4><div class="report-table-wrap" tabindex="0" role="region" aria-label="Greyscale Measurements"><table class="report-table" aria-label="Greyscale Measurements"><thead><tr><th>Patch</th><th>Y cd/m²</th><th>x</th><th>y</th><th>CCT</th><th>Gamma</th><th>R%</th><th>G%</th><th>B%</th><th>'+deLabel+'</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
 }
 
 function meterBuildEmptySeriesReportSection(title){
- let html='<section class="report-section">';
- html+='<div class="report-section-title">'+pgHtmlEsc(title)+'</div>';
- html+='<div class="report-section-meta">0 readings captured</div>';
- html+='<div class="report-empty">No measurement data has been captured for this series yet.</div>';
- html+='</section>';
- return html;
+ return '<section class="report-section"><h2 class="report-section-title">'+pgHtmlEsc(title)+'</h2>'
+  +'<p class="report-section-meta">0 readings captured</p><p class="report-empty">No measurement data has been captured for this series yet.</p></section>';
 }
 
 function meterBuildNoticeReportSection(title,message){
- let html='<section class="report-section">';
- html+='<div class="report-section-title">'+title+'</div>';
- html+='<div class="report-section-meta">Full AutoCal report note</div>';
- html+='<div class="report-empty">'+String(message||'No data was saved for this section.')+'</div>';
- html+='</section>';
- return html;
+ return '<aside class="report-note"><strong>'+pgHtmlEsc(title)+'</strong> '+pgHtmlEsc(message||'No data was saved for this section.')+'</aside>';
 }
 
-function meterBuildCurrentSeriesReportSection(title){
- const valid=(meterReadings||[]).filter(rd=>meterReadingHasLuminance(rd));
- const count=(meterActiveSeriesType==='greyscale'||!meterActiveSeriesType)?meterGreyscaleReportReadings(valid).visible.length:valid.length;
- let html='<section class="report-section">';
- html+='<div class="report-section-title">'+pgHtmlEsc(title)+'</div>';
- html+='<div class="report-section-meta">'+count+' readings captured</div>';
- html+=meterBuildReportSummaryCards();
- if(meterActiveSeriesType==='greyscale'||!meterActiveSeriesType){
-  const chartsHtml=
-   meterBuildReportChartCard(meterBuildTwoPointReportChartTitle('Low RGB Balance','meterTwoPointLowLabel','Low'),document.getElementById('meterTwoPointLowCanvas'),'report-span-half')+
-   meterBuildReportChartCard(meterBuildTwoPointReportChartTitle('High RGB Balance','meterTwoPointHighLabel','High'),document.getElementById('meterTwoPointHighCanvas'),'report-span-half')+
-   meterBuildReportChartCard('RGB Balance',document.getElementById('chartRGB'),'report-span-full')+
-   meterBuildReportChartCard(document.getElementById('chartDeltaELabel')?document.getElementById('chartDeltaELabel').textContent:'ΔE',document.getElementById('chartDeltaE'),'report-span-full')+
-   meterBuildReportChartCard(document.getElementById('chartGammaValueLabel')?document.getElementById('chartGammaValueLabel').textContent:'Gamma',document.getElementById('chartGammaValue'),'report-span-full')+
-   meterBuildReportChartCard(document.getElementById('chartEotfLabel')?document.getElementById('chartEotfLabel').textContent:'EOTF',document.getElementById('chartEOTF'),'report-span-half')+
-   meterBuildReportChartCard('Luminance',document.getElementById('chartGamma'),'report-span-half');
-  if(chartsHtml) html+='<div class="report-grid report-grid-charts">'+chartsHtml+'</div>';
-  html+=meterBuildGreyscaleReportTable();
- } else {
-  // Always snapshot CIE as 2D for reports (readable, camera-independent).
-  const _cieWas3d=meterCie3dViewEnabled();
-  if(_cieWas3d){
-   _cie3d._force2d=true;
-   try{
-    const cr=(meterReadings||[]).filter(r=>meterReadingHasLuminance(r)&&!meterIsWhiteReferenceReading(r));
-    if(cr.length) drawCIEChart(cr);
-    else if(meterSeriesSteps&&meterSeriesSteps.length) drawCIEChartPreset(meterSeriesSteps);
-   }catch(e){}
-  }
-  html+='<div class="report-grid report-grid-charts">';
-  html+=meterBuildReportChartCard('CIE 1931 Chromaticity',document.getElementById('chartCIE'),'report-span-full');
-  html+=meterBuildReportChartCard(document.getElementById('chartColorDELabel')?document.getElementById('chartColorDELabel').textContent:'ΔE 2000 (Color Accuracy)',document.getElementById('chartColorDE'),'report-span-full');
-  html+='</div>';
-  if(_cieWas3d){
-   _cie3d._force2d=false;
-   try{
-    const cr=(meterReadings||[]).filter(r=>meterReadingHasLuminance(r)&&!meterIsWhiteReferenceReading(r));
-    if(cr.length) drawCIEChart(cr);
-    else if(meterSeriesSteps&&meterSeriesSteps.length) drawCIEChartPreset(meterSeriesSteps);
-   }catch(e){}
-  }
-  const avgWrap=document.getElementById('colorSeriesAveragesWrap');
-  if(avgWrap&&getComputedStyle(avgWrap).display!=='none') html+='<div class="report-table-card">'+meterCloneReportNodeHTML(avgWrap)+'</div>';
-  const tblWrap=document.getElementById('colorReadingsTableWrap');
-  if(tblWrap&&getComputedStyle(tblWrap).display!=='none') html+='<div class="report-table-card">'+meterCloneReportNodeHTML(tblWrap)+'</div>';
+function meterCaptureReportSeries(withStrip){
+ const grey=!meterActiveSeriesType||meterActiveSeriesType==='greyscale';
+ const valid=meterReadings.filter(meterReadingHasLuminance);
+ const rows=grey?meterGreyscaleReportReadings(valid).visible:valid.filter(r=>!meterIsWhiteReferenceReading(r));
+ const cards=meterReportStats();
+ const charts={};
+ const add=(id,title)=>{
+  const card=meterBuildReportChartCard(title,meterReportCanvases.get(id));
+  if(card) charts[id]=card;
+ };
+ const label=(id,fallback)=>document.getElementById(id)?.textContent||fallback;
+ let tables='';
+ if(grey){
+  add('meterTwoPointLowCanvas',meterBuildTwoPointReportChartTitle('Low RGB Balance','meterTwoPointLowLabel','Low'));
+  add('meterTwoPointHighCanvas',meterBuildTwoPointReportChartTitle('High RGB Balance','meterTwoPointHighLabel','High'));
+  add('chartRGB','RGB Balance');
+  add('chartDeltaE',label('chartDeltaELabel','ΔE'));
+  add('chartGammaValue',label('chartGammaValueLabel','Gamma'));
+  add('chartEOTF',label('chartEotfLabel','EOTF'));
+  add('chartGamma','Luminance');
+  tables=meterBuildGreyscaleReportTable();
+ }else{
+  add('chartCIE',meterCieChartAxis().title);
+  const formula=cards[0]?.formula;
+  const title=label('chartColorDELabel','ΔE 2000 (Color Accuracy)');
+  add('chartColorDE',formula?title.replace(meterDeltaEFormLabel(meterColorDeltaEForm()),formula):title);
+  tables=meterReportColorTable('colorSeriesAveragesWrap')+meterReportColorTable('colorReadingsTableWrap',formula);
  }
- html+='</section>';
- return html;
+ const strip=withStrip?rows.map(r=>'<i style="background-color:'+pgHtmlEsc(meterPreviewColorForReading(r,'target'))+'"></i>').join(''):'';
+ return {count:rows.length,cards,charts,tables,strip};
 }
 
-function meterBuildReportDocument(sectionHtml,documentTitle){
+function meterBuildCurrentSeriesReportSection(title,part){
+ let html='<section class="report-section"><h2 class="report-section-title">'+pgHtmlEsc(title)+'</h2>';
+ if(!part||!part.count) return html+'<p class="report-empty">No readings captured.</p></section>';
+ html+='<p class="report-section-meta">'+part.count+' readings captured</p>'+meterBuildReportSummaryCards(part.cards);
+ html+='<div class="report-grid">'+Object.values(part.charts).join('')+'</div>';
+ return html+part.tables+'</section>';
+}
+
+// Use the same rounded values for the index and the individual reports.
+// A skipped pass or an undefined average is never a measured zero.
+function meterReportComparison(groups){
+ const stages=['pre','post'].filter(stage=>groups.some(g=>g[stage]));
+ const paired=stages.length===2;
+ const heading=stage=>stage==='pre'?'Pre-Cal':'<span class="post-cal">Post-Cal</span>';
+ const headers=stages.map(stage=>'<th scope="col">'+heading(stage)+'</th>').join('');
+ let index='',details='';
+ for(const group of groups){
+  const {key,label}=group.item;
+  const passes=stages.map(stage=>group[stage]);
+  const part=group.post?.part||group.pre?.part;
+  const avg=pass=>pass?.part?.cards[0];
+  const a=avg(group.pre),b=avg(group.post);
+  const comparable=a&&b&&a.label===b.label&&a.patchSet&&a.patchSet===b.patchSet
+   &&JSON.stringify(meterReportTarget(group.pre.snapshot))===JSON.stringify(meterReportTarget(group.post.snapshot))
+   &&Number.isFinite(Number(a.value))&&Number.isFinite(Number(b.value));
+  const diff=comparable?Math.round(Number(b.value)*100)-Math.round(Number(a.value)*100):null;
+  const change=diff===null?'—':(diff>0?'+':diff<0?'−':'')+(Math.abs(diff)/100).toFixed(2);
+  const method=part?.cards[0]?.shortLabel||part?.cards[0]?.label.replace(/^Average /,'')||'';
+  index+='<tr><th scope="row"><a href="#'+key+'"><span>'+pgHtmlEsc(label)+'</span><small>'+pgHtmlEsc(method)+'</small></a></th>'
+   +'<td class="patches"><span aria-hidden="true">'+(part?.strip||'')+'</span></td>'
+   +passes.map(pass=>'<td>'+pgHtmlEsc(avg(pass)?.value||'—')+'</td>').join('')
+   +(paired?'<td class="change">'+change+'</td>':'')+'</tr>';
+  const columns=paired?' paired':'';
+  details+='<section class="report-section" id="'+key+'"><div class="section-head"><h2>'+pgHtmlEsc(label)+'</h2><a href="#overview">Overview ↑</a></div>';
+  details+='<div class="pass-heads'+columns+'">'+passes.map((pass,i)=>{
+   const phase=heading(stages[i]);
+   const p=pass?.part;
+   return '<div><h3>'+phase+(p?'<a href="#'+key+'-'+stages[i]+'">'+p.count+' readings ↓</a>':'')+'</h3>'
+    +(p?meterBuildReportSummaryCards(p.cards):'<p class="report-empty">No readings captured.</p>')+'</div>';
+  }).join('')+'</div>';
+  // Match by chart, not by position. A missing plot must not shift the
+  // second pass beside a different metric.
+  const ids=new Set(passes.flatMap(pass=>Object.keys(pass?.part?.charts||{})));
+  for(const id of ids){
+   details+='<div class="plot-row'+columns+'">'+passes.map((pass,i)=>{
+    const chart=pass?.part?.charts[id];
+    return '<div>'+(chart?'<span class="phase">'+heading(stages[i])+'</span>'+chart:'')+'</div>';
+   }).join('')+'</div>';
+  }
+  passes.forEach((pass,i)=>{
+   if(!pass?.part) return;
+   details+='<div class="readings" id="'+key+'-'+stages[i]+'"><div class="section-head"><h3>'+heading(stages[i])+' '+pgHtmlEsc(label)+'</h3><a href="#'+key+'">Charts ↑</a></div>'
+    +(pass.part.tables||'<p class="report-empty">No readings table available.</p>')+'</div>';
+  });
+  details+='</section>';
+ }
+ return '<div class="comparison-wrap"><table class="comparison"><thead><tr><th scope="col">Average error</th><th class="patches" scope="col">Target patches</th>'+headers+(paired?'<th scope="col">Change</th>':'')+'</tr></thead><tbody>'+index+'</tbody></table></div>'+details;
+}
+
+function meterReportStyles(){
+ return `
+:root{
+ color-scheme:dark;--ground:#0b0a09;--surface:#191817;--line:#393634;--ink:#f6f5f3;--secondary:#b8b4af;
+ --signal:#ff9a5c;--focus:#ff8b45;--note:#e8a55b;--post-cal:#5fb878;--active:#272523;
+ --text:"PGen Glow","Plus Jakarta Sans","Avenir Next","Segoe UI",system-ui,sans-serif;
+ --display:"PGen Glow Display",Sora,var(--text);
+ --small:13px;--body:15px;--label:16px;--value:20px;--title:24px;--heading:clamp(24px,3vw,32px);
+ --xs:4px;--sm:8px;--gap:12px;--pad:16px;--gutter:24px;--space:32px;--section:48px;--radius:8px;
+ --edge:clamp(16px,4vw,48px);--rule:1px solid var(--line);
+ scrollbar-color:var(--secondary) var(--ground);accent-color:var(--signal);caret-color:var(--signal)
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--ground);font:var(--body)/1.5 var(--text);font-variant-numeric:tabular-nums}
+::selection{background:var(--signal);color:var(--ground)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+a{color:inherit;text-underline-offset:.2em;touch-action:manipulation}
+a:hover,a:active{color:var(--signal)}
+a:active{background:var(--active)}
+h1,h2,h3,h4,p,figure{margin:0;overflow-wrap:anywhere}
+h1,h2,h3{font-family:var(--display);font-size:var(--title);line-height:1.2;font-weight:650;letter-spacing:-.02em}
+h1{font-size:var(--heading)}
+h3{font-size:var(--value)}
+h4,figcaption{font-size:var(--body);font-weight:600}
+.report-shell{max-width:1184px;margin:auto;padding:var(--space) var(--edge) var(--section)}
+.mast,.section-head,.pass-heads h3{display:flex;align-items:center;justify-content:space-between;gap:var(--gap);flex-wrap:wrap}
+.mast{border-bottom:var(--rule);padding-bottom:var(--pad);margin-bottom:var(--gutter)}
+.brand{display:inline-flex;align-items:center;gap:var(--sm);font:700 var(--value)/1 var(--display);letter-spacing:-.04em}
+.brand svg{width:32px;height:32px}
+.report-sub,.report-section-meta,small,thead,.section-head a,.pass-heads a,.phase,.report-stat-label{
+ color:var(--secondary);font:500 var(--small)/1.4 var(--text);letter-spacing:normal
+}
+.context,.report-section-meta{margin-top:var(--sm);color:var(--secondary)}
+.report-note,.report-empty{font-size:var(--body);color:var(--secondary);margin-top:var(--pad);overflow-wrap:anywhere}
+.report-note{background:var(--surface);padding:var(--gap) var(--pad);border-radius:var(--radius)}
+.report-note strong{color:var(--note);margin-right:var(--sm)}
+table{width:100%;border-collapse:collapse;font-size:var(--small);line-height:1.4}
+td,th{padding:var(--sm) var(--gap);text-align:right;border-bottom:var(--rule)}
+th{font-weight:600}
+tr>:first-child{text-align:left;padding-left:0}
+tr>:last-child{padding-right:0}
+.comparison-wrap{margin-top:var(--gutter)}
+.comparison th,.comparison td{padding-block:var(--gap)}
+.comparison tbody th{width:25%;padding-block:0}
+.comparison tbody td{font:600 var(--title)/1.2 var(--display);font-variant-numeric:tabular-nums}
+.comparison tbody td.change{color:var(--secondary);font-size:var(--label);font-weight:500}
+.comparison a{display:flex;flex-direction:column;justify-content:center;min-height:64px;text-decoration:none;font-size:var(--label)}
+.comparison a span::after{content:" ↘";color:var(--signal)}
+.comparison a:hover span{text-decoration:underline}
+.patches{text-align:left;width:36%}
+.patches span{display:flex;gap:2px;height:20px}
+.patches i{flex:1;print-color-adjust:exact}
+.report-section,.readings{margin-top:var(--section);scroll-margin-top:var(--pad)}
+.report-section+.report-section{border-top:var(--rule);padding-top:var(--space)}
+.section-head a,.pass-heads a{display:inline-flex;align-items:center;min-height:44px}
+.section-head a:hover,.pass-heads a:hover{color:var(--signal)}
+/* Two equal passes share the available width after a single gutter. */
+.pass-heads,.plot-row,.report-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gutter)}
+.paired,.report-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pass-heads{margin-top:var(--gap)}
+.pass-heads h3{font-size:var(--label)}
+.post-cal{color:var(--post-cal)}
+.report-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--pad);margin-block:var(--pad)}
+.report-stat-value{font:600 var(--value)/1.4 var(--display);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pass-heads .report-summary{display:block;margin:0}
+.pass-heads .report-stat{display:flex;justify-content:space-between;gap:var(--sm);align-items:baseline;border-top:var(--rule);padding-block:var(--xs)}
+.pass-heads .report-stat-value{font-size:var(--label);text-align:right}
+.plot-row,.report-grid{margin-top:var(--gutter)}
+.plot-row>div{min-width:0}
+.phase{float:right;margin:var(--xs) 0 0 var(--sm)}
+figcaption,h4{margin-bottom:var(--sm)}
+figure img{display:block;width:100%;height:auto;border-radius:var(--radius);max-height:520px;object-fit:contain}
+.report-table-card{margin-top:var(--pad)}
+.report-table-wrap{overflow:auto}
+.report-table{white-space:nowrap}
+.report-table th{color:var(--secondary)}
+.report-table tr>:first-child{position:sticky;left:0;background:var(--ground);padding-right:var(--pad);white-space:normal;overflow-wrap:anywhere;min-width:92px;max-width:180px}
+.report-table tbody tr:hover,.report-table tbody tr:hover>:first-child{background:var(--active)}
+.report-table tbody td:last-child{font-weight:650}
+.swatch{display:inline-block;width:12px;height:12px;margin-right:var(--sm);vertical-align:middle;outline:1px solid var(--line);print-color-adjust:exact}
+@media screen and (max-width:850px){
+ .patches{width:25%}
+ .comparison tbody th{width:32%}
+ td,th{padding-inline:var(--sm)}
+ .paired,.report-grid{gap:var(--pad)}
+}
+@media screen and (max-width:680px){
+ :root{--section:32px;--space:24px;--title:20px;--gutter:16px}
+ .mast{gap:var(--sm)}
+ .report-sub{font-size:12px}
+ .brand{font-size:var(--label)}
+ .brand svg{width:26px;height:26px}
+ .paired,.report-grid{grid-template-columns:minmax(0,1fr)}
+ .comparison th,.comparison td{padding-inline:var(--xs)}
+ .comparison tbody th{width:auto}
+ .comparison a{font-size:var(--body);min-height:64px}
+ .comparison tbody td{font-size:var(--value)}
+ .comparison tbody td.change{font-size:var(--small)}
+ .comparison small,.comparison thead{font-size:12px}
+ .comparison tbody tr{position:relative}
+ .comparison .patches{width:0;padding:0;border-bottom:0}
+ .patches span{position:absolute;inset:auto var(--xs) var(--gap);height:10px}
+ .comparison tbody th,.comparison tbody td:not(.patches){padding-bottom:var(--pad)}
+ .comparison thead .patches{font-size:0}
+ .report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .report-table tr>:first-child{max-width:110px}
+ .report-table-wrap{padding-bottom:var(--xs)}
+ .comparison-wrap{overflow:auto;padding-inline:var(--xs);margin-inline:calc(-1 * var(--xs))}
+}
+@media screen and (max-width:380px){
+ .comparison a{font-size:var(--small)}
+ .comparison tbody td{font-size:var(--label)}
+}
+@media print{
+ :root{color-scheme:light;--ink:#151617;--secondary:#484a4c;--ground:#fff;--line:#d3d4d4;--surface:#f3f4f4;
+  --signal:#974000;--note:#8f4700;--post-cal:#217a36;--active:#fff;--section:24px;--space:16px;--gutter:16px;--value:16px;--title:20px}
+ @page{margin:12mm}
+ .report-shell{max-width:none;padding:0}
+ .section-head a{display:none}
+ a{text-decoration:none}
+ .comparison a span::after{content:none}
+ .pass-heads a{min-height:28px}
+ .comparison a{min-height:52px}
+ .report-table-wrap{overflow:visible}
+ .report-table{white-space:normal}
+ .report-table tr>:first-child{min-width:0;position:static;padding-right:var(--xs)}
+ td,th{padding:var(--xs)}
+ .report-section,.readings{margin-top:var(--pad)}
+ .report-section+.report-section{break-before:page;border:0;padding:0}
+ .plot-row,figure,.pass-heads,.comparison,.report-note,tr{break-inside:avoid}
+ .readings{break-before:page}
+ .report-table{font-size:8.5pt}
+ .report-table th,.report-table td{padding-block:3px}
+ .plot-row figcaption{font-size:9pt}
+ .phase{font-size:9pt;margin-top:0}
+ .pass-heads a{pointer-events:none}
+ .report-section,.readings{scroll-margin:0}
+ .section-head,h1,h2,h3,h4,figcaption,thead{break-after:avoid}
+ thead{display:table-header-group}
+ figure img{max-height:85mm}
+}`;
+}
+
+// The LUT container can differ from the measurement gamut. Compare the
+// recorded targets, leaving out measured white and black luminance.
+function meterReportTarget(snap){
+ const c=snap?.calibration_target_context||{};
+ return {
+  gamut:c.target_gamut||snap?.target_gamut,
+  gamma:snap?.target_gamma||c.target_gamma,
+  signal:snap?.signal_mode||c.signal_mode,
+  peak:snap?.max_luma||c.signal_peak_nits,
+  mapping:snap?.dv_map_mode||c.dv_map_mode,
+  whiteX:c.target_white_x,whiteY:c.target_white_y
+ };
+}
+
+function meterBuildReportDocument(sectionHtml,documentTitle,data){
  const title=String(documentTitle||'rampecho Measurement Report');
- return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+title+'</title>'
- +'<style>'
- +':root{color-scheme:light;} '
- +'body{font-family:Inter,Segoe UI,Arial,sans-serif;background:#eef2f8;color:#162032;margin:0;padding:28px;} '
- +'.report-shell{max-width:1200px;margin:0 auto;} '
- +'.report-header{margin-bottom:20px;padding:20px 24px;background:linear-gradient(135deg,#13203b 0%,#1c325a 100%);color:#fff;border-radius:16px;box-shadow:0 8px 24px rgba(8,20,44,.14);} '
- +'.report-title{font-size:28px;font-weight:800;letter-spacing:.2px;margin-bottom:4px;} '
- +'.report-sub{font-size:12px;color:#d3dced;} '
- +'.report-section{margin:0 0 22px 0;padding:18px;background:#fff;border:1px solid #d9e0ec;border-radius:16px;box-shadow:0 4px 16px rgba(15,23,42,.05);page-break-inside:avoid;} '
- +'.report-section-title{font-size:20px;font-weight:800;margin-bottom:4px;color:#162032;} '
- +'.report-section-meta{font-size:12px;color:#66748c;margin-bottom:14px;} '
- +'.report-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px;} '
- +'.report-stat{padding:12px 14px;border:1px solid #dde5f0;border-radius:12px;background:linear-gradient(180deg,#fbfcfe 0%,#f4f7fb 100%);} '
- +'.report-stat-label{font-size:11px;font-weight:700;color:#6a7892;margin-bottom:4px;} '
- +'.report-stat-value{font-size:20px;font-weight:800;color:#162032;} '
- +'.report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;} '
- +'.report-chart-card,.report-table-card{margin-top:14px;padding:12px;border:1px solid #e0e7f1;border-radius:12px;background:#fafcff;} '
- +'.report-grid-charts .report-chart-card{margin-top:0;} '
- +'.report-span-full{grid-column:1 / -1;} '
- +'.report-span-half{grid-column:span 1;} '
- +'.report-chart-title,.report-table-title{font-size:12px;font-weight:800;color:#50607d;margin-bottom:8px;} '
- +'.report-table-wrap{overflow-x:auto;} '
- +'.report-table{width:100%;border-collapse:collapse;font-size:12px;background:#fff;} '
- +'.report-table th,.report-table td{padding:8px 10px;border-bottom:1px solid #e7edf5;text-align:right;} '
- +'.report-table th:first-child,.report-table td:first-child{text-align:left;} '
- +'.report-table th{background:#f4f7fb;color:#52627e;font-weight:800;} '
- +'.report-empty{padding:16px;border:1px dashed #b8c5da;border-radius:12px;color:#61728e;background:#f7f9fc;font-size:13px;} '
- +'img{max-width:100%;display:block;} table{width:100%;} '
- +'@media (max-width:900px){.report-grid{grid-template-columns:1fr;} .report-span-full,.report-span-half{grid-column:1 / -1;}} '
- +'@media print{body{background:#fff;padding:0;} .report-shell{max-width:none;} .report-header{box-shadow:none;} .report-section{box-shadow:none;border-color:#cfd7e3;} }'
- +'</style></head><body><div class="report-shell">'
- +'<div class="report-header"><div class="report-title">'+title+'</div><div class="report-sub">Generated '+new Date().toLocaleString()+'</div></div>'
- +sectionHtml+'</div></body></html>';
+ const status=data?.completion_status||{};
+ const lut=status.lut3d||{};
+ const warning=meterRunWarning(status);
+ const mode=String(data?.signal_mode||'').toUpperCase();
+ const targets=[...(data?.pre_cal_skipped?[]:Object.values(data?.pre||{})),...Object.values(data?.post||{})]
+  .filter(meterSeriesSnapshotHasReadings).map(meterReportTarget);
+ const shared=key=>targets.length&&targets.every(t=>t[key]===targets[0][key])?targets[0][key]:'';
+ const gamut=String(shared('gamut')||'').toLowerCase();
+ const gamma=shared('gamma');
+ const context=[mode,({bt709:'BT.709',bt2020:'BT.2020',p3d65:'P3-D65',p3dci:'DCI-P3'})[gamut],
+  ({'2.2':'Gamma 2.2','2.4':'Gamma 2.4',bt1886:'BT.1886',st2084:'ST 2084',srgb:'sRGB'})[gamma],
+  lut.upload_verified===true?'3D LUT verified':''].filter(Boolean).join(' · ');
+ const now=new Date();
+ // Echo sequence from brand/rampecho-mark-dark.svg, drawn inline for offline use.
+ const mark='<svg aria-hidden="true" viewBox="0 0 64 64"><path fill="#4a4a51" d="M9 16h9v14H9zM18 34h9v14h-9z"/><path fill="#7c7c84" d="M18 16h9v14h-9zM27 34h9v14h-9z"/><path fill="#b0b0b7" d="M27 16h9v14h-9zM36 34h9v14h-9z"/><path fill="#e4e4e8" d="M36 16h9v14h-9zM45 34h9v14h-9z"/></svg>';
+ return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+  +'<title>'+pgHtmlEsc(title)+'</title><style>'+meterReportStyles()+'</style></head><body><main class="report-shell" id="overview">'
+  +'<header><div class="mast"><span class="brand">'+mark+'rampecho</span><time class="report-sub" datetime="'+now.toISOString()+'">Generated '+pgHtmlEsc(now.toLocaleString())+'</time></div>'
+  +'<h1>'+pgHtmlEsc(data?'Full AutoCal Report':title)+'</h1>'
+  +(context?'<p class="context">'+pgHtmlEsc(context)+'</p>':'')+'</header>'
+  +(warning?meterBuildNoticeReportSection('Meter note',warning):'')
+  +sectionHtml+'</main></body></html>';
 }
 
 async function meterGenerateReport(){
@@ -18778,8 +18997,8 @@ async function meterGenerateReport(){
     continue;
    }
    meterRestoreSeriesFromCache(key);
-   await meterPrepareCurrentSeriesForReport();
-   sectionHtml+=meterBuildCurrentSeriesReportSection(meterSeriesLabelFromKey(key));
+   const part=await meterPrepareCurrentSeriesForReport(false);
+   sectionHtml+=meterBuildCurrentSeriesReportSection(meterSeriesLabelFromKey(key),part);
   }
  } finally {
   if(restore.key){

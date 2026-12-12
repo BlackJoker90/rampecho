@@ -20145,18 +20145,22 @@ function meterXYYDeltasForLive(reading){
 // center line that represents the target (delta = 0). Positive bars
 // above, negative bars below. Each entry has its own autoscale based on
 // the data magnitude so bars stay readable.
-function drawDeltaBarsVertical(canvasId,spec){
- const c=document.getElementById(canvasId);
- if(!c) return;
- const rect=c.getBoundingClientRect();
- if(rect.width<2||rect.height<2) return;
- const dpr=pgCanvasPixelRatio();
- c.width=rect.width*dpr;
- c.height=rect.height*dpr;
- const ctx=c.getContext('2d');
- ctx.setTransform(dpr,0,0,dpr,0,0);
+function drawDeltaBarsVertical(canvasId,spec,ctx){
+ if(!ctx){
+  const c=document.getElementById(canvasId);
+  if(!c) return;
+  const rect=c.getBoundingClientRect();
+  if(rect.width<2||rect.height<2) return;
+  const dpr=pgCanvasPixelRatio();
+  c.width=rect.width*dpr;
+  c.height=rect.height*dpr;
+  ctx=c.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.w=rect.width;
+  ctx.h=rect.height;
+ }
  ctx.imageSmoothingEnabled=false;
- const W=rect.width,H=rect.height;
+ const W=ctx.w,H=ctx.h;
  ctx.fillStyle=pgThemeColor('--chart-bg','#0d0d15');ctx.fillRect(0,0,W,H);
  if(!spec||!spec.entries||!spec.entries.length){
   ctx.fillStyle='#555';ctx.font=pgChartFont(10);ctx.textAlign='center';

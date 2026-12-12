@@ -48,7 +48,25 @@ colors:
   day-warning: "#8f4700"
   day-error: "#c62828"
   day-success: "#217a36"
+  report-ground: "#0b0a09"
+  report-surface: "#191817"
+  report-ink: "#f6f5f3"
+  report-secondary: "#b8b4af"
+  report-signal: "#ff9a5c"
+  report-focus: "#ff8b45"
 typography:
+  report-title:
+    fontFamily: "PGen Glow Display, Sora, PGen Glow, Plus Jakarta Sans, Avenir Next, Segoe UI, system-ui, sans-serif"
+    fontSize: "1.5rem"
+    fontWeight: 650
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
+  report-body:
+    fontFamily: "PGen Glow, Plus Jakarta Sans, Avenir Next, Segoe UI, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 400
+    lineHeight: 1.5
+    fontFeature: "tnum"
   display:
     fontFamily: "PGen Mesopic, Avenir Next, Segoe UI, system-ui, sans-serif"
     fontSize: "1.75rem"
@@ -126,6 +144,24 @@ spacing:
   control-h: "36px"
   text-edge: "24px"
 components:
+  report:
+    backgroundColor: "{colors.report-ground}"
+    textColor: "{colors.report-ink}"
+    typography: "{typography.report-body}"
+  report-heading:
+    backgroundColor: "{colors.report-ground}"
+    textColor: "{colors.report-ink}"
+    typography: "{typography.report-title}"
+  report-note:
+    backgroundColor: "{colors.report-surface}"
+    textColor: "{colors.report-secondary}"
+    rounded: "{rounded.inner}"
+  report-link:
+    backgroundColor: "{colors.report-ground}"
+    textColor: "{colors.report-signal}"
+  report-focus:
+    backgroundColor: "{colors.report-ground}"
+    textColor: "{colors.report-focus}"
   card:
     backgroundColor: "{colors.night-panel}"
     rounded: "{rounded.lg}"
@@ -385,6 +421,16 @@ out of it: the ground lies behind opaque cards, as in every theme.
 **The Card Width Rule.** A layout step asks the card for its width (container queries on the settings, HDR, Self-Test and playlists cards), not the window: the Desktop content is narrower than the window by the rail, the Live Information drawer and Desktop Zoom. Every value is read whole in its field at every such width.
 
 **The Order Rule.** What the dashboard moves on screen it moves in the markup too, so the tab order is the order seen.
+
+### Offline measurement reports
+
+The standalone export in `usr/share/PGenerator/webui-workspace.js` uses Glow on a solid ground. Use the local Glow faces when available and system fallbacks elsewhere. The report must work without the Pi, a network connection or JavaScript. Keep the echo mark inline.
+
+- Put the recorded targets and any meter warning above the comparison. The patch strips show the target sequence. Their job is to help identify the series. Only the numbers describe the error.
+- Align tabular averages by pass, label each ΔE formula and show a signed difference only for comparable measurements. Pair the same plot across passes. On a phone, stack the pair and repeat the pass label. Keep the patch name in view as a wide table scrolls.
+- Mark Post-Cal labels in green (#5fb878 on screen, #217a36 in print), including when Pre-Cal was skipped. Keep measurement values neutral regardless of the direction of change.
+- Use 13 px for table text, 15–16 px for labels and 20–32 px for key figures and headings. Separate rows with a #393634 rule. Use amber for a meter note, a 2 px orange focus outline and #272523 for a pressed link.
+- Render plots at twice their logical resolution. Print on white, keep related plots together and start each pass’s readings on a fresh page.
 
 ## Do's and Don'ts
 

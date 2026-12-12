@@ -790,6 +790,7 @@ On-device closed-loop calibration of LG TVs through the webOS calibration API. L
 - **`meter_lg_3d_autocal.pl`:** 3D LUT autocal. It probes a colour cube, fits the residuals into the TV's LUT and re-measures.
 - **SDR and HDR10:** `sdr26` and `hdr20` DDC layouts. The Pi switches the HDMI mode itself.
 - **Full AutoCal pipeline:** display type, meter profile and use case → pre-cal reads → 26-pt greyscale → 3D LUT → HDR tone map → optional Shadow Fix → post-cal reads. These are asked once, first (Dolby Vision has no use case, its output format is fixed), so the pre-cal reads already use the output format, meter correction, patch size and pattern insertion the calibration runs with. The meter profile is saved when you pick it, as in the greyscale wizard; display type and use case are applied only when you start the run, so cancelling leaves them as they were. When the use case changes the output, nothing is measured until the Pi reports the renderer running with a display on the cable; if it does not, the run does not start and the dialog says why (the greyscale wizard on its own does the same at its use case step). The settings stay saved, so the next try checks the live HDMI output on the Pi without re-saving and goes on once the renderer and display are ready.
+- **Full AutoCal reports** pair Pre-Cal and Post-Cal charts for each series. The overview lists the average ΔE, its formula and the signed change (Post-Cal minus Pre-Cal). Select a series to inspect the plots and individual readings. A change is shown only when both passes use the same patches, targets and error formula. If neutral patches use a separate formula, the report lists both. If the meter returned invalid zero readings during 3D LUT profiling, both the result and the report flag the remeasured patches. The HTML works offline and prints on a light background.
 - **Tone Mapping Shadow Fix:** probes the panel's post-cal DPG zones and trims the 0–30 % PQ shadow band, with revert-if-worse.
 - **Panel stabilisation**, display-type presets, manual target white and black, live per-stage status, HTML and JSON reports, and restart-safe runs.
 - **webOS 11 and later (webOS 26):** new pairings use LG's signed test remote identity, listed on the TV as "Test Remote App". A TV paired with an earlier version keeps its pairing; to move it to the new identity, remove the old entry under LG Connect Apps on the TV and pair again from Display.
@@ -965,7 +966,7 @@ All endpoints are on port 80 and return JSON.
 - **GET** `/api/meter/status`: Detect the meter and `spotread`
 - **POST** `/api/meter/read`: Start a manual read
 - **GET** `/api/meter/read/result`: Poll the latest read
-- **POST** `/api/meter/series`: Start a greyscale, colour or saturation series
+- **POST** `/api/meter/series`: Start a greyscale, colour or saturation series. An optional `start_token` (8–32 lowercase ASCII letters or digits) becomes the final underscore-delimited part of `series_id`. If the reply is lost, check that suffix in the status response before assuming the start succeeded.
 - **POST** `/api/meter/series/preview`: The steps that series would send, with nothing started or stopped
 - **GET** `/api/meter/series/status`: Series progress and readings
 - **POST** `/api/meter/stop` · `/clear` · `/reset`: Stop, clear results, force a meter reset

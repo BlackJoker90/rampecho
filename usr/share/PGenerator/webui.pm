@@ -7243,6 +7243,9 @@ my $dv_tunnel_grid=($signal_mode eq "dv" && &pg_dv_tunnel_pg16_grid($dv_cable)) 
 	 }
 
 	 my $series_id="${type}_".int(Time::HiRes::time()*1000)."_".int(rand(1000000));
+	 # The worker carries the id from launch through completion. A browser
+	 # that missed the POST reply can identify its own start in /status.
+	 $series_id.="_$1" if(!$preview && $body=~/"start_token"\s*:\s*"([a-z0-9]{8,32})"/);
 	 my $selection_run=($body=~/"selection_run"\s*:\s*true/i)?1:0;
 	 my $total=scalar(@steps);
 	 my $series_type_json=&_webui_json_escape($type);
