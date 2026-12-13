@@ -53,6 +53,18 @@ sub discovery_devicecontrol (@) {
 ###############################################
 #           LightSpace Discovery           #
 ###############################################
+sub lightspace_disconnect (@) {
+ my ($ip,$drawn)=@_;
+ &release_source_rgb_quant_range("lightspace") if($rgb_quant_range_source eq "lightspace");
+ return unless($calibration_client_software eq "LightSpace" && $calibration_client_ip eq $ip);
+ $calibration_client_ip="";
+ $calibration_client_software="";
+ return unless($drawn && $last_pattern_requested_by eq "lightspace" && &signal_patches_refused() eq "");
+ &sync_pattern_bits_default();
+ my $black=($pgenerator_conf{"is_ll_dovi"} && &effective_rgb_quant_range()==1) ? "64,64,64" : $bg_default;
+ &create_pattern_file("RECTANGLE","$w_s,$h_s",100,$black,"","","","",1,"lightspace");
+}
+
 sub discovery_lightspace (@) {
  my $message = "";
  my $socket_server = IO::Socket::INET -> new (
@@ -80,13 +92,8 @@ sub discovery_lightspace (@) {
    $socket_server->close();
    &stats("connections",1);
    &sudo("OPEN_IPTABLES_FOR_LS",@{[$ip_ls]},$ls_port);
-   $calibration_client_ip=$ip_ls;
-   $calibration_client_software="LightSpace";
-   $thr=threads->create(\&lightspace_connect,$ip_ls,$ls_port)->join;
-  &release_source_rgb_quant_range("lightspace");
-   $calibration_client_ip="";
-   $calibration_client_software="";
-   &create_pattern_file("RECTANGLE","$w_s,$h_s",100,"$bg_default","","","","",1,"lightspace"); # when LS disconnects a black pattern is displayed
+   my $drawn=threads->create(\&lightspace_connect,$ip_ls,$ls_port)->join;
+   &lightspace_disconnect($ip_ls,$drawn);
    # Listen again in this frame: a call would nest one level per session.
    goto &discovery_lightspace;
   }

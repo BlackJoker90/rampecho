@@ -340,6 +340,9 @@ New in rampecho: **full control** from Calman (patches, signal modes, G1 pattern
 **Calman G1 specialty patterns**<br/>
 New in rampecho: all 19 rendered on the Pi, started from Calman or the WebUI
 
+**ColourSpace Network Server**<br/>
+Original and rampecho support Network Server. In rampecho 3.0.30, RGB windows and backgrounds work on a fresh install without a pattern template.
+
 **ColourSpace's `PiTPG` hardware entry**<br/>
 New in rampecho: **PiTPG protocol 2 on port 85**: patches with frame timing, signal settings, the 11 PiTPG test patterns, EDID / HDMI / InfoFrame texts
 
@@ -449,16 +452,33 @@ rampecho: **off by default** (Settings → Network Access); patterns and signal 
 
 Pi 4 and Pi 5 use separate images — do not flash a Pi 4 image onto a Pi 5 or vice versa.
 
-1. Download the matching image from [Releases](https://github.com/BlackJoker90/rampecho/releases):
-   - **Raspberry Pi 4 / Pi 400:** the newest release with split Pi 4 image parts (`PGenerator_Plus_vX.Y.Z_pi4.img.xz.001` and `.002`). Image releases are rare by design — grab the latest image and OTA-update from there.
-   - **Raspberry Pi 5:** the Pi 5 `.img.xz` release (`rampecho_vX.Y.Z_pi5_bookworm_armhf_EXPERIMENTAL.img.xz`, single file — no splitting/joining needed).
-2. Flash to a microSD card or USB stick of at least 8 GB:
-   - **Pi 4 (Windows):** open `.001` with [7-Zip](https://www.7-zip.org/) to get the `.img`, then flash it with [Balena Etcher](https://etcher.balena.io/) or [Rufus](https://rufus.ie/).
-   - **Pi 4 (macOS / Linux):** `cat PGenerator_Plus_*_pi4.img.xz.0* > pgen.img.xz`, then flash `pgen.img.xz` with [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
-   - **Pi 5:** flash the `.img.xz` directly with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (**Use custom**, skip OS customisation). Imager reads `.xz` directly.
+1. Choose the image for your board. Existing Pi 4 installations on 3.0.x can use **System → Software Update**.
+   - **Raspberry Pi 4 / Pi 400** — [Download the single 3.0.30 image](https://github.com/BlackJoker90/rampecho/releases/download/v3.0.30/PGenerator_Plus_v3.0.30_pi4.img.xz) and its [SHA-256 checksum](https://github.com/BlackJoker90/rampecho/releases/download/v3.0.30/PGenerator_Plus_v3.0.30_pi4.img.xz.sha256). No joining or extraction is needed.
+   - **Raspberry Pi 5** — choose the Pi 5 `.img.xz` from [Releases](https://github.com/BlackJoker90/rampecho/releases) (`rampecho_vX.Y.Z_pi5_bookworm_armhf_EXPERIMENTAL.img.xz`).
+2. Check the SHA-256 of the **compressed** `.img.xz` before flashing. In the download folder, run `Get-FileHash .\PGenerator_Plus_v3.0.30_pi4.img.xz -Algorithm SHA256` in Windows PowerShell, `shasum -a 256 -c PGenerator_Plus_v3.0.30_pi4.img.xz.sha256` on macOS, or `sha256sum -c PGenerator_Plus_v3.0.30_pi4.img.xz.sha256` on Linux. Compare the PowerShell result with the hash in the checksum file. If it differs, stop and download again. The extracted `.img` has a different hash.
+   - Back up any files on the target first. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/) choose **Use custom**, select the `.img.xz` and an 8 GB or larger microSD card or USB stick, skip OS customisation and let verification finish. If verification fails, keep the error details and use a verified write before calibration. A successful boot alone cannot confirm the write.
 3. Boot the Pi (connect HDMI to **HDMI0**, next to USB-C) and connect to it, using one of the methods below.
 4. Open **`http://rampecho.local`** (or the Pi's IP address). `http://pgenerator.local` still works and forwards to `rampecho.local`.
-5. On Pi 4 (and on Pi 5 once Pi 5 OTA tarballs are published for newer releases), go to **System → Software Update → Check for Updates** to move to the newest OTA release.
+5. Check **System → Software Update → Check for Updates** for newer releases for your board.
+
+<details>
+<summary>Already downloaded the two older Pi 4 v3.0.0 files?</summary>
+
+Put just the two parts in the same folder. Join them in this order before checking the hash. On Windows, use Command Prompt (`cmd.exe`).
+
+```bat
+copy /b PGenerator_Plus_v3.0.0_pi4.img.xz.001+PGenerator_Plus_v3.0.0_pi4.img.xz.002 PGenerator_Plus_v3.0.0_pi4.img.xz
+```
+
+On macOS or Linux, run
+
+```sh
+cat PGenerator_Plus_v3.0.0_pi4.img.xz.001 PGenerator_Plus_v3.0.0_pi4.img.xz.002 > PGenerator_Plus_v3.0.0_pi4.img.xz
+```
+
+Only for [v3.0.0](https://github.com/BlackJoker90/rampecho/releases/tag/v3.0.0), the joined `.img.xz` is 2,456,989,840 bytes and its SHA-256 is `9f36184ef7329c46340b913c4d2dcae527000d3b43a47627383bf24a9e4df6de`. The uncompressed `.img` is 7,494,893,568 bytes with SHA-256 `2599eab2aaf8d2f9e34f5302b6d36eb3901b8b729a156efadae91ab665661ed7`.
+
+</details>
 
 <details>
 <summary><b>Connection methods (Bluetooth PAN, Wi-Fi AP, Ethernet)</b></summary>
@@ -514,7 +534,7 @@ rampecho is a free, open-source display calibration suite for the Raspberry Pi 4
 
 - **Precision HDMI patterns:** full-screen patches, windows, APL backgrounds, custom RGB triplets and patch sizes, drawn through DRM/KMS.
 - **HDR and Dolby Vision:** HDR10 (ST.2084 PQ with mastering metadata), HLG, standard and Low Latency Dolby Vision. AVI, DRM and DOVI infoframes are set correctly, and capabilities are detected from the EDID.
-- **Network control:** Calman (UPGCI, port 2100), ColourSpace / LightSpace and HCFR (port 85; ColourSpace also through its `PiTPG` entry, PiTPG protocol 2), DeviceControl, and the Resolve XML protocol (port 20002, outbound). UDP discovery runs on port 1977. Names and values a port 85 client sends never reach a shell or a path outside their directory, and templates never run as Perl (`EVALPATTERN` templates are refused, as `EVAL=` lines always were): template names (`GETCONF`, `SETCONF`, `TESTTEMPLATE`, `SAVEIMAGES`) are file names without `/` or control characters, `FUNCTIONS` names are plain words, and `VIDEO` plays only with `omxplayer` or `pg_diag_video_player`, a file under the video directory and a duration such as `30s`. A refused request is answered `ERR` (`ERR:Refused: …` where the command has a reply). Device commands (`SET_BOOT_CONFIG`, `SET_DTOVERLAY`, memory, network, WiFi, Bluetooth, host name, governor, `REBOOT`, `HALT`) are refused unless **System commands over the network** is on (Settings → Network Access); patterns and signal settings work either way. A connection that starts like an HTTP request (other than the image list's `GET`) is closed unread, so a web page cannot send commands to these ports through a browser.
+- **Network control:** Calman (UPGCI, port 2100), ColourSpace / LightSpace Network Server (UDP 20123 and outbound TCP, usually 20002), PiTPG and HCFR (TCP 85), DeviceControl, and the Resolve XML protocol (port 20002, outbound). UDP discovery runs on port 1977. Names and values a port 85 client sends never reach a shell or a path outside their directory, and templates never run as Perl (`EVALPATTERN` templates are refused, as `EVAL=` lines always were): template names (`GETCONF`, `SETCONF`, `TESTTEMPLATE`, `SAVEIMAGES`) are file names without `/` or control characters, `FUNCTIONS` names are plain words, and `VIDEO` plays only with `omxplayer` or `pg_diag_video_player`, a file under the video directory and a duration such as `30s`. A refused request is answered `ERR` (`ERR:Refused: …` where the command has a reply). Device commands (`SET_BOOT_CONFIG`, `SET_DTOVERLAY`, memory, network, WiFi, Bluetooth, host name, governor, `REBOOT`, `HALT`) are refused unless **System commands over the network** is on (Settings → Network Access); patterns and signal settings work either way. A connection that starts like an HTTP request (other than the image list's `GET`) is closed unread, so a web page cannot send commands to these ports through a browser.
 - **Web dashboard:** signal settings, diagnostic patterns, a live infoframe decoder, HDMI-CEC, networking, OTA, and meter measurements. The measurement workspaces can be hidden for pattern-only setups.
 - **LG AutoCal (SDR and HDR):** on-device closed-loop calibration of LG TVs: 26-point greyscale, RGB balance, 3D LUT and HDR tone mapping, with an optional Tone Mapping Shadow Fix.
 - **Meter workflows:** ArgyllCMS `spotread` with persistent sessions, greyscale, colour and saturation sweeps, CCSS management, and live ΔE and chromaticity charts.
@@ -558,9 +578,17 @@ rampecho is a free, open-source display calibration suite for the Raspberry Pi 4
 
 ### ColourSpace / LightSpace CMS
 
-- **Protocol:** XML network calibration protocol (port `85`)
-- **Connect:** **Hardware Options** → Hardware `Network` (or `PGenerator`) → enter the Pi's IP.
-- **Connect as PiTPG:** in a Profiling window, **Hardware Options** → Hardware `PiTPG` → enter the Pi's IP in *Network Address* (rampecho is `rampecho.local` or `pgenerator.local`, not `PiTPG.local`). Port 85 tells the two protocols apart by the client's first bytes, so the classic entry keeps working.
+For RGB patch control on a Pi 4, update to **3.0.30** or later. Use one connection at a time in a ColourSpace Profiling window.
+
+**Network Server** is the simplest way to check patches.
+
+1. Before connecting, set the desired signal and output depth on the Pi. For a first check use SDR, RGB Full and 8 bit. In ColourSpace **Settings**, match **Patch Scale / Resolution** to Full and 8 bit.
+2. Open **Hardware Options**, select **Network Server**, leave the default port at `20002` and click **Connect**. Wait for the Pi under **Connected Clients**. The dashboard can label this session **LightSpace**.
+3. Set **Calibration Patches** to **Automatic**. In **Manual Measure**, change the RGB values and check that the window changes. For 10-bit testing, disconnect, select 10-bit output on the Pi and 10 bit in ColourSpace, then reconnect.
+
+If the list stays empty, check that discovery is enabled and both devices are on the same LAN. ColourSpace announces the server over UDP `20123`. The Pi then connects back to the PC on the TCP port shown in ColourSpace. Allow ColourSpace on the PC's private network. If the Pi is listed but the patch stays black, check **Calibration Patches** and the installed rampecho version.
+
+**PiTPG** also lets ColourSpace change the signal. In **Hardware Options**, select **PiTPG**, enter the Pi's numeric IP address in **Network Address** and click **Connect** (TCP `85`). Check the signal settings ColourSpace applies, then select **Calibration Patches → Automatic**. If connection fails, use Network Server for patches and include the exact ColourSpace build and error when reporting the problem.
 
 <details>
 <summary><b>PiTPG in detail: what it does, codes and depth, differences</b></summary>
@@ -850,6 +878,7 @@ Daemon: PGeneratord.pl (Perl TCP server)
   ├─ TCP port 80   — Web UI (HTTP + JSON API, gzip + ETag)
   ├─ UDP port 5353 — mDNS responder
   ├─ UDP port 1977 — Device discovery
+  ├─ UDP port 20123 — ColourSpace Network Server discovery (outbound TCP to advertised port)
   ├─ UDP port 3529 — RPC discovery
   ├─ Spawns PGeneratord (C/C++ renderer, reads operations.txt) once a display is connected
   │    └─ PGeneratord.dv variant for Dolby Vision

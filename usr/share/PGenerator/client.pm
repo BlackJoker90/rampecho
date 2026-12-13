@@ -43,94 +43,145 @@ sub create_socket(@){
 #                LightSpace Connect           #
 ###############################################
 sub lightspace_connect() {
- my $ip_ls=shift;
- my $port_ls=shift;
- $socket_lightspace=&create_socket($ip_ls,$port_ls,$timeout_client,0);
- while() {
-  $select = IO::Select->new();
-  $select->add($socket_lightspace);
+ my ($ip,$port)=@_;
+ my $socket=eval { &create_socket($ip,$port,$timeout_client,0) };
+ if(!$socket) {
+  &log("LightSpace: cannot connect to $ip:$port");
+  return;
+ }
+ $calibration_client_ip=$ip;
+ $calibration_client_software="LightSpace";
+ my $select=IO::Select->new($socket);
+ my $buffer="";
+ my $drawn=0;
+ local $SIG{PIPE}="IGNORE";
+ while(1) {
   if(!$select->can_read($timeout_client)) {
-   $socket_lightspace->send("Command:IsAlive");
-   if(!$select->can_read($timeout_client)) {
-    $socket_lightspace->close();
-    threads->exit() if threads->can('exit');
-    exit;
-   }
+   last if(!defined $socket->send("Command:IsAlive") || !$select->can_read($timeout_client));
   }
-  $socket_lightspace->recv($command, 1024);
-  return if($command eq "");
-  if($command=~/<calibration>/) {
-   my $start=time;
-   my ($dim_perc,$pos_perc,$dim,$pos,$rgb)="";
-   my ($r_p,$g_p,$b_p,$r_c,$g_c,$bits,$b_c,$x,$y,$cs,$cy)="";
-   my ($r_bg,$g_bg,$b_bg)="";
-   $command=~s/.*\<calibration\>/\<calibration\>/s;
-   $command=~s/\<\/calibration\>.*/\<\/calibration\>/s;
-   my $command_hash=XMLin($command);
-   if(ref($command_hash->{shapes}->{rectangle}) eq 'ARRAY') {
-    # LS with background
-    $r_bg=$command_hash->{shapes}->{rectangle}[0]->{color}->{red};
-    $g_bg=$command_hash->{shapes}->{rectangle}[0]->{color}->{green};
-    $b_bg=$command_hash->{shapes}->{rectangle}[0]->{color}->{blue};
-    $r_p=$command_hash->{shapes}->{rectangle}[1]->{color}->{red};
-    $g_p=$command_hash->{shapes}->{rectangle}[1]->{color}->{green};
-    $b_p=$command_hash->{shapes}->{rectangle}[1]->{color}->{blue};
-    $r_c=$command_hash->{shapes}->{rectangle}[1]->{colex}->{red};
-    $g_c=$command_hash->{shapes}->{rectangle}[1]->{colex}->{green};
-    $b_c=$command_hash->{shapes}->{rectangle}[1]->{colex}->{blue};
-    $bits=$command_hash->{shapes}->{rectangle}[1]->{colex}->{bits};
-    $x=$command_hash->{shapes}->{rectangle}[1]->{geometry}->{x};
-    $y=$command_hash->{shapes}->{rectangle}[1]->{geometry}->{y};
-    $cx=$command_hash->{shapes}->{rectangle}[1]->{geometry}->{cx};
-    $cy=$command_hash->{shapes}->{rectangle}[1]->{geometry}->{cy};
-    $rgb="$r_p,$g_p,$b_p;$r_bg,$g_bg,$b_bg";
-    $rgb="$r_c,$g_c,$b_c;$r_bg,$g_bg,$b_bg" if($is_rpi_4 && $bits ne "");
-   } else {
-    # LS without background
-    $r_p=$command_hash->{shapes}->{rectangle}->{color}->{red};
-    $g_p=$command_hash->{shapes}->{rectangle}->{color}->{green};
-    $b_p=$command_hash->{shapes}->{rectangle}->{color}->{blue};
-    $r_c=$command_hash->{shapes}->{rectangle}->{colex}->{red};
-    $g_c=$command_hash->{shapes}->{rectangle}->{colex}->{green};
-    $b_c=$command_hash->{shapes}->{rectangle}->{colex}->{blue};
-    $bits=$command_hash->{shapes}->{rectangle}->{colex}->{bits};
-    $x=$command_hash->{shapes}->{rectangle}->{geometry}->{x};
-    $y=$command_hash->{shapes}->{rectangle}->{geometry}->{y};
-    $cx=$command_hash->{shapes}->{rectangle}->{geometry}->{cx};
-    $cy=$command_hash->{shapes}->{rectangle}->{geometry}->{cy};
-    $rgb="$r_p,$g_p,$b_p;$bg_default";
-    $rgb="$r_c,$g_c,$b_c;$bg_default" if($is_rpi_4 && $bits ne "");
+  my $chunk;
+  last if(!defined $socket->recv($chunk,8192) || $chunk eq "");
+  $buffer.=$chunk;
+  # ColourSpace prefixes each XML document with its byte count. Older
+  # clients also send bare XML and keepalives. Frame on the root tags,
+  # retaining a split opening tag and recovering at the next document.
+  my ($open,$close)=("<calibration>","</calibration>");
+  while(1) {
+   my $start=index($buffer,$open);
+   if($start<0) {
+    $buffer=substr($buffer,1-length($open)) if(length($buffer)>=length($open));
+    last;
    }
-   $pos_perc=&get_float_from_string($x).",".&get_float_from_string($y);
-   $dim_perc=&get_float_from_string($cx).",".&get_float_from_string($cy);
-   $dim=&get_val_from_perc($dim_perc);
-   $pos=&get_val_from_perc($pos_perc);
-   $rgb.=";$draw_default;$dim;$pos;$res_default;;;";
-   $rgb.="$bits" if($is_rpi_4 && $bits ne "");
-   next if($rgb eq $last_rgb);
-   $last_rgb=$rgb;
-    &apply_source_rgb_quant_range("lightspace",2);
-   &get_pattern($test_template_command,"$pattern_dynamic","$rgb","lightspace");
+   substr($buffer,0,$start,"") if($start);
+   my $end=index($buffer,$close);
+   my $next=index($buffer,$open,length($open));
+   if($next>=0 && ($end<0 || $next<$end)) {
+    substr($buffer,0,$next,"");
+    next;
+   }
+   if($end<0) {
+    last if(length($buffer)<=65536);
+    substr($buffer,0,length($open),"");
+    next;
+   }
+   my $xml=substr($buffer,0,$end+length($close),"");
+   my $ok=eval { length($xml)<=65536 ? &lightspace_patch($xml) : undef };
+   &log("LightSpace: invalid or unsupported calibration patch") unless(defined $ok);
+   $drawn=1 if($ok);
   }
  }
+ $socket->close();
+ return $drawn;
 }
 
-###############################################
-#             Get Val From Perc               #
-###############################################
-sub get_val_from_perc(@) {
- my $val = shift;
- my @el=split(",",$val);
- return &round_val($el[0]*$w_s).",".&round_val($el[1]*$h_s);
+sub lightspace_color (@) {
+ my ($rect)=@_;
+ return if(ref($rect) ne "HASH");
+ my $col=$rect->{colex} || $rect->{color};
+ return if(ref($col) ne "HASH");
+ my $bits=$col->{bits} // 8;
+ return if($bits!~/\A(?:8|10|12)\z/);
+ my @rgb=@$col{qw(red green blue)};
+ for(@rgb) { return if(!defined || !/\A[0-9]{1,4}\z/ || $_ >= (1 << $bits)); }
+ return ($bits,@rgb);
 }
 
-
-###############################################
-#             Get Float From String           #
-###############################################
-sub get_float_from_string(@) {
- my $val = shift;
- return  $val=~s/,/\./gr;
+sub lightspace_patch (@) {
+ my ($xml)=@_;
+ my $doc=XMLin($xml,ForceArray=>0,KeyAttr=>[]);
+ my $rects=$doc->{shapes}{rectangle};
+ my @rect=ref($rects) eq "ARRAY" ? @$rects : ($rects);
+ return unless(@rect==1 || @rect==2);
+ my $fg=pop @rect;
+ my ($bits,@rgb)=&lightspace_color($fg);
+ return unless($bits);
+ my $bg=$bg_default;
+ if(@rect) {
+  my ($bg_bits,@bg)=&lightspace_color($rect[0]);
+  return unless($bg_bits);
+  # Legacy backgrounds may only have an 8-bit color alongside a finer patch.
+  $bg=join(",",map { &round_val($_*((1<<$bits)-1)/((1<<$bg_bits)-1)) } @bg);
+ }
+ my $geo=$fg->{geometry} // {x=>0,y=>0,cx=>1,cy=>1};
+ my @coords=@$geo{qw(x y cx cy)};
+ for(@coords) {
+  return if(!defined || !/\A-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)\z/);
+  tr/,/./;
+ }
+ my ($x,$y,$cx,$cy)=@coords;
+ # ColourSpace sends (-0.5,-0.5) on its full-screen black/off frame.
+ ($x,$y)=(0,0) if($cx==1 && $cy==1 && $x==-0.5 && $y==-0.5);
+ return if($cx<=0 || $cy<=0 || $cx>1 || $cy>1 || $x<0 || $y<0 || $x>=1 || $y>=1);
+ my ($w,$h)=(&round_val($cx*$w_s),&round_val($cy*$h_s));
+ my ($left,$top)=(&round_val($x*$w_s),&round_val($y*$h_s));
+ return if(!$w || !$h || $left>=$w_s || $top>=$h_s ||
+           $left+$w>$w_s+1 || $top+$h>$h_s+1);
+ # Position and extent can round up by one pixel at the far edge.
+ $left=$w_s-$w if($left+$w>$w_s);
+ $top=$h_s-$h if($top+$h>$h_s);
+ my $rgb=&lut(join(",",@rgb));
+ if($rgb!~/\A[0-9]+,[0-9]+,[0-9]+\z/ || grep { $_ >= (1<<$bits) } split(",",$rgb)) {
+  &log("LightSpace: LUT result outside the patch code range");
+  return 0;
+ }
+ if((my $why=&signal_patches_refused()) ne "") {
+  &log("LightSpace: settings refused: $why");
+  return 0;
+ }
+ # Dolby Vision owns its transport range. Requesting Full on every
+ # LLDV patch would restart the renderer only to restore Limited.
+ if(!&legacy_external_dv_active()) {
+  &apply_source_rgb_quant_range("lightspace",2);
+  if($pgenerator_conf{"rgb_quant_range"} ne "2" || $rgb_quant_range_source ne "lightspace") {
+   &log("LightSpace: cannot apply Full range");
+   return 0;
+  }
+ }
+ # As for Resolve, the XML describes code precision. Keep the output
+ # depth set in the dashboard and let the renderer map finer codes.
+ &sync_pattern_bits_default();
+ my ($draw,$source_max)=("RECTANGLE".$bits."bit",0);
+ if(&legacy_external_dv_source_max()==4095) {
+  ($draw,$rgb,$bg,$source_max)=&legacy_external_prepare_dv_pattern($draw,$rgb,$bg,$bits);
+ } elsif(&legacy_external_dv_active()) {
+  # LLDV bypasses the renderer's SOURCE_MAX conversion. Map Full codes
+  # once to its 10-bit surface, including the background.
+  my ($black,$span)=&effective_rgb_quant_range()==1 ? (64,876) : (0,1023);
+  my $max=(1<<$bits)-1;
+  for my $triplet ($rgb,$bg) {
+   $triplet=join(",",map { $black+&round_val($_*$span/$max) } split(",",$triplet));
+  }
+  $draw="RECTANGLE10bit";
+ } elsif($bits>$bits_default) {
+  ($draw,$source_max)=("RECTANGLE",(1<<$bits)-1);
+ }
+ # The renderer has a single reload marker. Wait for the flip before the
+ # next document in a TCP burst can overwrite this patch.
+ my @before=&pitpg_presented();
+ my $written=&pitpg_monotonic_us();
+ return 0 unless(&create_pattern_file($draw,"$w,$h",100,$rgb,$bg,"$left,$top","","",1,"lightspace","",$source_max));
+ my (undef,$shown)=&pitpg_wait_presented($written,@before);
+ return $shown;
 }
 
 return 1;

@@ -86,7 +86,8 @@ sub create_pattern_file (@) {
  my $requested_by=(($requested_by=shift) eq "") ? $requested_by_default : $requested_by;
  my $source_range=shift;
  my $source_max=int(shift || 0);
- my $scaling_disabled=($requested_by eq "RGB") ? 1 : 0;
+ # Network Server geometry has already been converted to output pixels.
+ my $scaling_disabled=($requested_by eq "RGB" || $requested_by eq "lightspace") ? 1 : 0;
  my ($min_rgb,$max_rgb)=(0,255);
  my @el_rgb=split(",",$rgb);
  my $bits="";
@@ -143,9 +144,10 @@ sub create_pattern_file (@) {
                             pattern=>$pattern_string);
  my $locked=&output_pattern_begin($requested_by);
  if(!&pattern_file_write($pattern_string)) { &output_pattern_end($locked);return 0; }
- &load_new_pattern_file("$requested_by");
+ my $loaded=&load_new_pattern_file("$requested_by");
  &output_pattern_end($locked);
- &stats("patterns",1);
+ my $result=&stats("patterns",1);
+ return $requested_by eq "lightspace" ? $loaded : $result;
 }
 
 # A name from a port 85 client (GETCONF, SETCONF, TESTTEMPLATE, SAVEIMAGES)
