@@ -92,8 +92,24 @@ sub is_clip_name {
  return $CLIP_EXT_SET{lc($1)} ? 1 : 0;
 }
 
-# First existing Ted's pack directory that actually contains files or folders
-# (so an empty directory does not falsely advertise edition "ted").
+# A skeleton of empty folders must not mask a later installed pack.
+# Check up to PiTPG-sets/<mode>/<group>/preview, stopping at the first
+# image. Keep an unlistable folder eligible for direct file requests.
+sub _has_pack_images {
+ my ($dir,$levels,$seen)=@_;
+ my ($dev,$ino)=stat($dir);
+ return 0 if(!defined($ino) || $seen->{"$dev:$ino"});
+ local $seen->{"$dev:$ino"}=1;
+ return $levels < 4 if(!opendir(my $dh,$dir));
+ while(my $name=readdir($dh)) {
+  next if(substr($name,0,1) eq ".");
+  my $path="$dir/$name";
+  return 1 if(is_image_name($name) && -f $path);
+  return 1 if($levels && -d $path && _has_pack_images($path,$levels-1,$seen));
+ }
+ return 0;
+}
+
 sub find_ted_root {
  my ($opt)=@_;
  $opt={} if(ref($opt) ne "HASH");
@@ -104,14 +120,7 @@ sub find_ted_root {
  my $dirs=ref($opt->{ted_dirs}) eq "ARRAY" ? $opt->{ted_dirs} : \@TED_DEFAULT_DIRS;
  for my $d (@$dirs) {
   next if(!defined($d) || $d eq "" || !-d $d);
-  next if(!opendir(my $dh,$d));
-  my $has=0;
-  while(my $e=readdir($dh)) {
-   next if(substr($e,0,1) eq ".");
-   if(-d "$d/$e" || is_image_name($e)) { $has=1; last; }
-  }
-  closedir($dh);
-  return $d if($has);
+  return $d if(_has_pack_images($d,4,{}));
  }
  return "";
 }
@@ -252,6 +261,22 @@ sub _scan_dir_files {
  closedir($dh);
 }
 
+# ColourSpace 2541 disconnects before set_settings if any of these 13
+# optional groups is empty. Expose a real built-in image in those groups.
+my $empty_group_check="PiTPG Pixel Check.png";
+my $optional_group=qr/\A(?:Pre Calibration Tools|Color Reproduction (?:0[1-9]|1[0-2]))\z/;
+
+# Called only after path validation and lookup of both installed variants.
+# Recheck the list so a stale request cannot override new pack contents.
+sub missing_image_check {
+ my ($res,$opt)=@_;
+ return "" if(!$res->{is_ted} || $res->{ted_rel}!~m{^([^/]+)/+\Q$empty_group_check\E\z});
+ my $group=$1;
+ return "" if($group!~$optional_group);
+ my $names=list_folder("images/$TED_FOLDER/$group",$opt);
+ return ($names && @$names == 1 && $names->[0] eq $empty_group_check) ? $empty_group_check : "";
+}
+
 # List image/clip names for a ColourSpace images_list folder request.
 # Returns \@names (ASCII sorted, matching pitpgd's cmp_names), or undef if
 # $folder is not allowed.
@@ -278,6 +303,7 @@ sub list_folder {
   my $video_dir=defined($opt->{video_dir}) ? $opt->{video_dir} : "/var/lib/PGenerator/video";
   _scan_dir_files($video_dir,1,\%seen,\@names);
  }
+ push(@names,$empty_group_check) if(!@names && $res->{is_ted} && $res->{ted_rel}=~$optional_group);
  @names=sort { $a cmp $b } @names;
  return \@names;
 }

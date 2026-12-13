@@ -344,7 +344,7 @@ New in rampecho: all 19 rendered on the Pi, started from Calman or the WebUI
 Original and rampecho support Network Server. In rampecho 3.0.30, RGB windows and backgrounds work on a fresh install without a pattern template.
 
 **ColourSpace's `PiTPG` hardware entry**<br/>
-New in rampecho: **PiTPG protocol 2 on port 85**: patches with frame timing, signal settings, the 11 PiTPG test patterns, EDID / HDMI / InfoFrame texts
+New in rampecho: **PiTPG protocol 2 on port 85**: patches with frame timing, signal settings, the 11 PiTPG test patterns, EDID / HDMI / InfoFrame texts. From 3.0.31, ColourSpace 2.0.0.2541 can connect on a standard installation without an optional image pack.
 
 **HLG meter targets**<br/>
 Original: power curve: 50 % HLG targeted 435 cd/m² on a 1000 cd/m² display<br/>
@@ -578,7 +578,7 @@ rampecho is a free, open-source display calibration suite for the Raspberry Pi 4
 
 ### ColourSpace / LightSpace CMS
 
-For RGB patch control on a Pi 4, update to **3.0.30** or later. Use one connection at a time in a ColourSpace Profiling window.
+For **PiTPG** on a Pi 4, update to **3.0.31** or later via **System → Software Update**, including after flashing the 3.0.30 image. **Network Server** patch control works from **3.0.30**. Use one connection at a time in a ColourSpace Profiling window.
 
 **Network Server** is the simplest way to check patches.
 
@@ -588,7 +588,9 @@ For RGB patch control on a Pi 4, update to **3.0.30** or later. Use one connecti
 
 If the list stays empty, check that discovery is enabled and both devices are on the same LAN. ColourSpace announces the server over UDP `20123`. The Pi then connects back to the PC on the TCP port shown in ColourSpace. Allow ColourSpace on the PC's private network. If the Pi is listed but the patch stays black, check **Calibration Patches** and the installed rampecho version.
 
-**PiTPG** also lets ColourSpace change the signal. In **Hardware Options**, select **PiTPG**, enter the Pi's numeric IP address in **Network Address** and click **Connect** (TCP `85`). Check the signal settings ColourSpace applies, then select **Calibration Patches → Automatic**. If connection fails, use Network Server for patches and include the exact ColourSpace build and error when reporting the problem.
+**PiTPG** also lets ColourSpace change the signal. ColourSpace 2.0.0.2541 can show **Error** during connection if an optional image folder is empty. From 3.0.31, rampecho offers its built-in **PiTPG Pixel Check** in those empty folders. Existing images and previews keep their usual entries.
+
+In **Hardware Options**, select **PiTPG**, enter the Pi's numeric IP address in **Network Address** and click **Connect** (TCP `85`). Check the signal settings ColourSpace applies, then select **Calibration Patches → Automatic**. If connection fails, use Network Server for patches and include the exact ColourSpace build and error when reporting the problem.
 
 <details>
 <summary><b>PiTPG in detail: what it does, codes and depth, differences</b></summary>

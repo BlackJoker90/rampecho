@@ -2537,16 +2537,22 @@ sub pitpg_image_show (@) {
  for my $fr (@in_frames) {
   my $f=$fr->{file};
   my $chk=PGPiTPGImages::check_pattern_name($f);
+  my ($img_path,$ted_set);
+  if($chk eq "") {
+   my $res=PGPiTPGImages::resolve_path($f,$opts);
+   return ("bad_request","Image path not allowed: $f") if(!$res);
+   ($img_path,$ted_set)=PGPiTPGImages::ted_match_path($res,$W,$H,$ted_fb);
+   if(!defined($img_path) || $img_path eq "" || !-f $img_path) {
+    $chk=PGPiTPGImages::missing_image_check($res,$opts);
+    return ("failed","Image could not be found: $f") if($chk eq "");
+   }
+  }
   if($chk ne "") {
    my $cbits=($chk eq "PiTPG Bit Depth Check.png") ? 10 : 8;
    $max_bits=10 if($cbits == 10);
    push(@resolved,{check=>$chk,w=>$W,h=>$H,bits=>$cbits,ms=>$fr->{ms}});
    next;
   }
-  my $res=PGPiTPGImages::resolve_path($f,$opts);
-  return ("bad_request","Image path not allowed: $f") if(!$res);
-  my ($img_path,$ted_set)=PGPiTPGImages::ted_match_path($res,$W,$H,$ted_fb);
-  return ("failed","Image could not be found: $f") if(!defined($img_path) || $img_path eq "" || !-f $img_path);
   my $info=PGPiTPGImages::probe_image_file($img_path);
   return ("failed","Image could not be read: $f") if(!$info);
   $max_bits=10 if($info->{bits} == 10);
