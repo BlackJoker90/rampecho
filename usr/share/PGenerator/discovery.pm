@@ -55,6 +55,7 @@ sub discovery_devicecontrol (@) {
 ###############################################
 sub lightspace_disconnect (@) {
  my ($ip,$drawn)=@_;
+ $calibration_dialed="" if($calibration_dialed eq "LightSpace|$ip");
  &release_source_rgb_quant_range("lightspace") if($rgb_quant_range_source eq "lightspace");
  return unless($calibration_client_software eq "LightSpace" && $calibration_client_ip eq $ip);
  $calibration_client_ip="";

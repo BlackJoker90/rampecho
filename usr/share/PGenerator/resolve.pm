@@ -60,6 +60,7 @@ sub resolve_connection_thread (@) {
   # client has (the status line names the newest session).
   if($resolve_session_up) {
    &log("Resolve: disconnected from $ip:$port");
+   $calibration_dialed="" if($calibration_dialed eq "Resolve|$ip");
    my $owner=$calibration_client_software;
    if($owner eq "Resolve") {
     $calibration_client_ip="";
@@ -161,6 +162,7 @@ sub resolve_connect (@) {
  $resolve_session_up=1;
  $calibration_client_ip=$ip;
  $calibration_client_software="Resolve";
+ $calibration_dialed="Resolve|$ip";
  # Arm SO_LINGER so any close path (requested or peer EOF) issues TCP RST.
  # DisplayCAL never reads the socket and only re-arms its wait() popup after
  # a failed sendall; graceful FIN can leave Windows sockets still "connected".

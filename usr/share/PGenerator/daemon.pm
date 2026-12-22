@@ -1343,8 +1343,9 @@ sub calibration_session_close (@) {
  return 1;
 }
 # Newest session wins the status bar. Resolve (resolve.pm) and LightSpace
-# (discovery.pm) set the status from their own threads: it is cleared here
-# only if this thread wrote it.
+# (client.pm) set the status from their own threads: it is changed here only
+# if this thread wrote it, and goes back to them when the last session ends
+# while they are still connected.
 sub calibration_sessions_publish (@) {
  my @s=sort { $b->{since} <=> $a->{since} } values %calibration_session;
  $calibration_sessions=join("\n",map { join("|",map { my $v=defined($_) ? "$_" : ""; $v=~s/[|\n]//g; $v } @$_{qw(software protocol port ip since last_rx)}) } @s);
@@ -1354,8 +1355,14 @@ sub calibration_sessions_publish (@) {
   $calibration_sessions_owner="$s[0]->{ip}|$s[0]->{software}";
  } elsif($calibration_sessions_owner ne "") {
   if("$calibration_client_ip|$calibration_client_software" eq $calibration_sessions_owner) {
-   $calibration_client_ip="";
-   $calibration_client_software="";
+   # Once more when that program came or went in this moment.
+   my $dialed;
+   do {
+    $dialed=$calibration_dialed;
+    my ($software,$ip)=split(/\|/,$dialed);
+    $calibration_client_ip=$ip // "";
+    $calibration_client_software=$software // "";
+   } while($calibration_dialed ne $dialed);
   }
   $calibration_sessions_owner="";
  }

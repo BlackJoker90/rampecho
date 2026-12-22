@@ -401,6 +401,7 @@ sub webui_mdns (@) {
 #     times per window). These are :shared.
 my $_info_cache="";
 my $_info_cache_time=0;
+my $_info_cache_who="";
 my $_INFO_CACHE_TTL=5;
 
 my $_cec_cache="";
@@ -2735,9 +2736,11 @@ sub webui_handle_request (@) {
    }
    elsif($path eq "/api/info") {
     my $now=time();
-    if(!$_info_cache || ($now - $_info_cache_time) >= $_INFO_CACHE_TTL) {
+    my $who=&webui_calibration_who();
+    if(!$_info_cache || ($now - $_info_cache_time) >= $_INFO_CACHE_TTL || $_info_cache_who ne $who) {
      $_info_cache=&webui_info_json();
      $_info_cache_time=$now;
+     $_info_cache_who=$who;
     }
     my $len=length($_info_cache);
     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$_info_cache";
@@ -12209,6 +12212,12 @@ sub webui_calibration_sessions (@) {
  return @out;
 }
 
+# Who is connected, as one text: it changes when a program comes or goes, not
+# with the data one sends. An answer kept from before such a change is stale.
+sub webui_calibration_who (@) {
+ return join("\n",$calibration_client_software,$calibration_client_ip,$calibration_dialed,map { join("|",@$_{qw(software protocol port ip since)}) } &webui_calibration_sessions());
+}
+
 # Calibration software that sets the signal over its own connection
 # (Calman: CONF_FORMAT/CONF_LEVEL/CONF_HDR, ColourSpace and other port 85
 # clients: SET_PGENERATOR_CONF_*, LightSpace). While it is connected the
@@ -13211,6 +13220,8 @@ sub webui_info_json (@) {
  # The WebUI locks its signal fields while this is true (webui_signal_owner).
  my $cal_owns=(&webui_signal_owner() ne "")?"true":"false";
  my $cal_sessions=join(",",map { my $x=$_; '{'.join(",",map { '"'.$_.'":'.(/^(?:port|since|last_rx)$/ && $x->{$_}=~/^\d+$/ ? $x->{$_} : '"'.&_webui_json_escape($x->{$_}).'"') } qw(software protocol port ip since last_rx)).'}' } &webui_calibration_sessions());
+ my ($dialed_sw,$dialed_ip)=split(/\|/,$calibration_dialed);
+ $_=&_webui_json_escape($_ // "") foreach($dialed_sw,$dialed_ip);
  my $meminfo=&read_from_file("/proc/meminfo");
  my $total_ram="";
  if($meminfo=~/MemTotal:\s*(\d+)/) { $total_ram=int($1/1024); }
@@ -13230,7 +13241,7 @@ sub webui_info_json (@) {
  my $model=&read_from_file($proc_device_model);
  $model="" if(!defined $model);
  $model=~s/[\x00\r\n]+//g; $model=~s/["\\]//g;
- return "{\"hostname\":\"$hostname\",\"model\":\"$model\",\"version\":\"$ver\",\"temperature\":\"$temp\",\"uptime\":\"$uptime\",\"resolution\":\"$resolution\",\"interfaces\":$ip_json,\"wifi\":{\"ssid\":\"$wifi_ssid\",\"freq\":\"$wifi_freq\",\"band\":\"$wifi_band\",\"signal\":\"$wifi_signal\",\"state\":\"$wifi_state\"},\"calibration\":{\"connected\":$cal_conn,\"ip\":\"$cal_ip\",\"software\":\"$cal_sw\",\"owns_signal\":$cal_owns,\"sessions\":[$cal_sessions],\"now\":".time()."},\"total_ram\":\"$total_ram\",\"gpu_mem\":\"$gpu_mem\",\"cma_mb\":$cma_json,\"hdmi_port\":$hdmi_port_json}";
+ return "{\"hostname\":\"$hostname\",\"model\":\"$model\",\"version\":\"$ver\",\"temperature\":\"$temp\",\"uptime\":\"$uptime\",\"resolution\":\"$resolution\",\"interfaces\":$ip_json,\"wifi\":{\"ssid\":\"$wifi_ssid\",\"freq\":\"$wifi_freq\",\"band\":\"$wifi_band\",\"signal\":\"$wifi_signal\",\"state\":\"$wifi_state\"},\"calibration\":{\"connected\":$cal_conn,\"ip\":\"$cal_ip\",\"software\":\"$cal_sw\",\"owns_signal\":$cal_owns,\"sessions\":[$cal_sessions],\"dialed\":{\"software\":\"$dialed_sw\",\"ip\":\"$dialed_ip\"},\"now\":".time()."},\"total_ram\":\"$total_ram\",\"gpu_mem\":\"$gpu_mem\",\"cma_mb\":$cma_json,\"hdmi_port\":$hdmi_port_json}";
 }
 
 sub _webui_log_ipv4_class (@) {

@@ -51,6 +51,7 @@ sub lightspace_connect() {
  }
  $calibration_client_ip=$ip;
  $calibration_client_software="LightSpace";
+ $calibration_dialed="LightSpace|$ip";
  my $select=IO::Select->new($socket);
  my $buffer="";
  my $drawn=0;
