@@ -362,6 +362,18 @@ sub ycc_codes {
  return [[map { int($_+0.5) } @raw],$tie];
 }
 
+# An R'G'B' code of $from bits as the code of $to bits it is sent with. Studio
+# range is Round[(219 E' + 16) x 2^(n-8)] (BT.709), so 4 times the code from 8
+# to 10 bit; full range spans the whole scale, rounded. A 10-bit code has an
+# 8-bit one only where it is a multiple of 4 (undef otherwise).
+sub rgb_code_at {
+ my ($code,$from,$to,$range)=@_;
+ return $code if($from == $to);
+ return ($code & 3) ? undef : $code >> 2 if($from == 10 && $to == 8);
+ return undef if($from != 8 || $to != 10);
+ return $range eq "FULL" ? int(($code*1023+127)/255) : $code << 2;
+}
+
 # A 12-bit source code (SOURCE_MAX=4095) as the 10-bit code it is sent
 # with: studio range keeps its place, D10 = Round(D12 / 4); full range
 # D10 = Round(1023 x D12 / 4095) (BT.2100 Table 9).

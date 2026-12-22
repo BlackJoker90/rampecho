@@ -22541,8 +22541,8 @@ function pgInitialRetry(name,fn,delays){
     pq.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + esc(label) + '">' + s + '</svg>';
   }
 
-  /* ---- Signal Self-Test: one ring segment per mode, drawn by its result ----
-     The modes are SELFTEST_MODES, the results the page's own selftestState
+  /* ---- Signal Self-Test: one ring segment per mode and client connection, drawn by its result ----
+     They are SELFTEST_MODES, the results the page's own selftestState
      (/api/selftest/status). A result is never told by colour alone: a mode
      not run is a thin line, bit-exact a full green segment, a mismatch
      hatched, not provable dotted; the list beside the ring counts them. */
@@ -22590,18 +22590,19 @@ function pgInitialRetry(name,fn,delays){
     });
     var pass = count(stat, 'pass'), fail = count(stat, 'fail'), skip = count(stat, 'skip'), tested = pass + fail + skip, running = st.state === 'running';
     var inSet = st.set === 'quick' ? MODES.filter(function (m) { return m.quick; }).length : MODES.length;
-    var say = !tested && !running ? MODES.length + ' modes, not run yet'
-      : running ? tested + ' of ' + inSet + ' modes tested'
-        : pass + ' of ' + tested + ' tested modes bit-exact' + (fail ? ', ' + fail + ' mismatch' : '') + (skip ? ', ' + skip + ' not provable' : '');
+    var clients = MODES.filter(function (m) { return m.group === 'Client'; }).length;
+    var say = !tested && !running ? (MODES.length - clients) + ' modes' + (clients ? ' and ' + clients + ' client connections' : '') + ', not run yet'
+      : running ? tested + ' of ' + inSet + ' tests done'
+        : pass + ' of ' + tested + ' tests bit-exact' + (fail ? ', ' + fail + ' mismatch' : '') + (skip ? ', ' + skip + ' not provable' : '');
     var svg = $('glowRingSvg');
     svg.setAttribute('aria-label', (stale ? 'Self-test, old result (the output now runs another resolution): ' : 'Self-test: ') + say);
     svg.innerHTML = '<defs><pattern id="glowHatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ee7570"/><rect width="2" height="5" fill="#191817"/></pattern></defs>' + segs;
     $('glowRingN').textContent = running ? tested + '/' + inSet : tested ? pass + '/' + tested : MODES.length;
-    $('glowRingW').textContent = stale ? 'old result' : running ? 'tested' : tested ? 'bit-exact' : 'modes';
+    $('glowRingW').textContent = stale ? 'old result' : running ? 'tested' : tested ? 'bit-exact' : 'tests';
     var seen = ['pass', 'fail', 'skip'].filter(function (s) { return count(stat, s); });
     $('glowLeg').innerHTML = groups.map(function (g) {
       var ss = stat.slice(g.from, g.from + g.n), any = ss.some(function (s) { return s !== 'pending'; }), p = count(ss, 'pass'), f = count(ss, 'fail'), k = count(ss, 'skip');
-      var words = any ? p + ' of ' + g.n + ' bit-exact' + (f ? ', ' + f + ' mismatch' : '') + (k ? ', ' + k + ' not provable' : '') : g.n + (g.n === 1 ? ' mode' : ' modes');
+      var words = any ? p + ' of ' + g.n + ' bit-exact' + (f ? ', ' + f + ' mismatch' : '') + (k ? ', ' + k + ' not provable' : '') : g.n + (g.name === 'Client' ? ' connections' : g.n === 1 ? ' mode' : ' modes');
       return '<li><span class="glow-leg-n">' + esc(g.name) + '</span><span class="glow-pips" aria-hidden="true">' + ss.map(function (s) { return '<i class="rs-' + s + '"></i>'; }).join('') + '</span><b aria-hidden="true">' + (any ? p + '/' + g.n : g.n) + '</b><span class="glow-sr">: ' + esc(words) + (stale && any ? ', old result' : '') + '</span></li>';
     }).join('') + (seen.length ? '<li class="glow-key" aria-hidden="true">' + seen.map(function (s) { return '<span><i class="rs-' + s + '"></i>' + RS[s] + '</span>'; }).join('') + '</li>' : '');
   }

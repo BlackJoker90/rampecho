@@ -14637,8 +14637,10 @@ sub webui_hdmi_link_status (@) {
  return \%st;
 }
 
-# What was being measured when the link changed ("" = nothing).
+# What was being measured when the link changed ("" = nothing). The self-test
+# measures nothing, although its clients count as calibration software.
 sub webui_hdmi_link_during (@) {
+ return "" if(&webui_selftest_running());
  return "$calibration_client_software session" if(defined $calibration_client_software && $calibration_client_software ne "");
  return "measurement series" if(eval { &webui_meter_series_alive() });
  return "AutoCal run" if(eval { &webui_meter_lg_autocal_running() || &webui_meter_lg_3d_autocal_running() });

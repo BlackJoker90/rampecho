@@ -38,7 +38,7 @@ What no other PGenerator build does today. The comparison basis is the latest up
 
 ### 🔬 Codes proven on the cable
 
-The Pi reads back its own scanout. The built-in **Signal Self-Test** draws known codes in thirteen signal modes and checks the pixels, the link depth, the AVI infoframe (format, range, colorimetry, VIC), the HDR metadata field by field and the Dolby Vision infoframe, in PGenerator 1.6's form with no override left in the configuration. 10-bit codes stay 10-bit, and **RGB Limited goes out without the kernel's compression** (patched vc4). A full 0–1023 sweep comes back exact.
+The Pi reads back its own scanout. The built-in **Signal Self-Test** draws known codes in thirteen signal modes and checks the pixels, the link depth, the AVI infoframe (format, range, colorimetry, VIC), the HDR metadata field by field and the Dolby Vision infoframe, in PGenerator 1.6's form with no override left in the configuration. Then it draws over the connections of calibration software (Calman, port 85, PiTPG, Resolve) and reads those patches back too. 10-bit codes stay 10-bit, and **RGB Limited goes out without the kernel's compression** (patched vc4). A full 0–1023 sweep comes back exact.
 
 ### 🕶️ A silent source: no SPD InfoFrame
 
@@ -127,7 +127,7 @@ Without a display, the renderer waits instead of failing. The UI says so in a ba
 
 ### 🖥️ A reworked Web UI
 
-**14 themes**, eleven dark and three light, and workspace navigation. Every theme has the same look and differs in its colours (Nachhall, a port of a T3 Code theme, also keeps that theme's grey glass and red gradient button): Output laid out as a dashboard, the settings as tiles with an icon, each with a line for what the generator actually sends, the HDR metadata on its ST 2084 curve, and the Signal Self-Test as a ring with one segment per mode.
+**14 themes**, eleven dark and three light, and workspace navigation. Every theme has the same look and differs in its colours (Nachhall, a port of a T3 Code theme, also keeps that theme's grey glass and red gradient button): Output laid out as a dashboard, the settings as tiles with an icon, each with a line for what the generator actually sends, the HDR metadata on its ST 2084 curve, and the Signal Self-Test as a ring with one segment per mode and client connection.
 
 <details>
 <summary>More detail</summary>
@@ -164,13 +164,14 @@ mDNS answers AAAA queries with an NSEC record, so clients do not wait for an IPv
 
 ### 🧪 Signal self-test
 
-One button in **Output** runs thirteen signal modes (SDR RGB Limited/Full and YCbCr 4:2:2/4:4:4, HDR10 RGB Limited and YCbCr 4:2:2/4:4:4, SDR RGB Limited 8-bit again straight after HDR10, HLG RGB Limited and YCbCr 4:4:4, Dolby Vision Standard and Low Latency).
+One button in **Output** runs thirteen signal modes (SDR RGB Limited/Full and YCbCr 4:2:2/4:4:4, HDR10 RGB Limited and YCbCr 4:2:2/4:4:4, SDR RGB Limited 8-bit again straight after HDR10, HLG RGB Limited and YCbCr 4:4:4, Dolby Vision Standard and Low Latency), then draws over the connections of calibration software: Calman, port 85, PiTPG and Resolve.
 
 <details>
 <summary>More detail</summary>
 
 - In each mode it draws known codes (greys, colours checked against the BT.709/BT.2020 Y'CbCr formulas, 8-bit and 12-bit source codes), **reads back what the Pi scans out** and checks the link depth and the AVI infoframe: format, range, colorimetry and the VIC of the running mode.
 - It also reads the infoframes from the HDMI packet RAM: HDR metadata only in HDR (the SDR mode straight after HDR10 proves the HDR infoframe is switched off again; without an HDR infoframe read right before it, it is not run), field by field against your settings (ST 2084 primaries and luminances; HLG without mastering data), and in Dolby Vision the infoframe the display switches on (the Dolby VSIF with low latency for Low Latency; for Standard the HDMI 1.4b VSIF or the Dolby VSIF without low latency).
+- The **client connections** follow the modes: the Pi connects to itself as Calman (port 2100), as a classic port 85 client, as ColourSpace over PiTPG and as Resolve (there the Pi connects to the client), draws in SDR RGB with 8-bit and 10-bit codes and reads back the patch, the background, the edges of the window and the link's depth and range. It also has Calman change depth and range, sends Resolve's patch again after the WebUI drew over it, asks PiTPG for an image that is not there and changes the resolution once under Resolve. Where the display takes no 10-bit RGB, the 8-bit steps run alone. Not covered: HDR, Dolby Vision and Y'CbCr over a client, Calman's other commands, port 2101, HCFR and LightSpace. Real calibration software that connects meanwhile ends the test.
 - Your signal settings come back afterwards; a quick check covers five modes (SDR, HDR10 in 4:2:2 and 4:4:4, and back to SDR) in about a minute; at 4K50/60, where the 10-bit RGB and 4:4:4 modes do not fit the link, HDR10 4:2:2 and back to SDR still run.
 - A mode it cannot read back is marked **Not provable** with the reason, not failed: the scanout or the HDMI registers could not be read, or the infoframe bytes could not be read. On Pi 4 and Pi 5 alike, the AVI, HDR and Dolby Vision infoframes are read from the HDMI packet RAM, the bytes the HDMI block sends. The HDR metadata fields and the Dolby Vision infoframe are marked `not verified` where the packet RAM cannot be read. Whether the HDR infoframe is on comes from the HDMI block's packet gate register, and from the kernel log on the BiasiLinux image where that register cannot be read, named as such in the report. When the AVI slot cannot be judged, the AVI infoframe is taken from the kernel's own copy, named as such in the report: its `debugfs` file when only the packet RAM cannot be read, else the kernel log (BiasiLinux image; the Bookworm kernel logs none). Without either it is marked `not verified`. A run in which no mode could be proven ends as **No mode could be fully verified** instead of a pass. What it reads but does not match, a framebuffer it cannot decode included, still fails.
 - **Download Logs** includes the last self-test result, its output and a fresh scanout probe, so a failed or unverified run can be explained from the report.
@@ -633,7 +634,7 @@ Served on **port 80** at `http://rampecho.local`. It has a **Desktop** layout wi
 - A **Sent** line in each setting field shows what is actually sent, checked against the setting, and any quiet adjustment; banners show refused settings (with what works), HDMI link interruptions during a measurement and a test EDID in use.
 - Shows a banner while no display is connected.
 - Moving the cable to the other HDMI port keeps the resolution (the mode is followed by its timing, not its list position) and the output follows the cable.
-- Below it the **Signal Self-Test**: draws known codes in every signal mode and reads the scanout back, next to link depth, range CSC, AVI infoframe, HDR metadata and the Dolby Vision infoframe
+- Below it the **Signal Self-Test**: draws known codes in every signal mode and over the connections of Calman, port 85, PiTPG and Resolve and reads the scanout back, next to link depth, range CSC, AVI infoframe, HDR metadata and the Dolby Vision infoframe
 
 **Patterns**
 

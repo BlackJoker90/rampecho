@@ -1898,7 +1898,7 @@ background:linear-gradient(135deg,var(--sw-bg) 0 50%,var(--sw-card) 50% 100%)}
 .selftest-mode[data-group="hdr"] .selftest-group{--grp:var(--status-warning);--grp-text:var(--warning-text)}
 .selftest-mode[data-group="dv"] .selftest-group{--grp:var(--status-dv)}
 .selftest-group-short{display:none}
-@container (max-width:380px){.selftest-group-long{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.selftest-group-short{display:inline}}
+@container (max-width:380px){.selftest-group-long{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.selftest-group-short{display:inline}.selftest-modes .selftest-group{padding-inline:8px}.selftest-modes .selftest-bits{padding-inline:4px}}
 .selftest-mode-name{font-size:var(--fs-md);font-weight:600;color:var(--text-primary);white-space:nowrap}
 /* Link depth chip: one hue per depth, kept apart from the group chips (grey,
    HDR orange, DV violet) and the result colours; the text mixes towards the

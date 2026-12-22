@@ -2694,6 +2694,9 @@ async function loadInfo(quiet){
  const calWrap=document.getElementById('calStatusWrap');
  const calDot=document.getElementById('calDot');
  const calText=document.getElementById('calStatusText');
+ // The Full Test connects as calibration software does: while it runs, what is
+ // connected is the test itself (it stops when anything else connects).
+ if(info.calibration && typeof selftestState!=='undefined' && selftestState && selftestState.state==='running') info.calibration={connected:false};
  if(info.calibration && info.calibration.connected){
   calDot.style.background='var(--status-success)';
   calText.style.color='';
@@ -5646,12 +5649,18 @@ const SELFTEST_MODES=[
  {id:'hlg_rgb_lim_10',group:'HLG',label:'RGB Limited',depth:10,quick:false},
  {id:'hlg_ycc444_10',group:'HLG',label:'YCbCr 4:4:4',depth:10,quick:false},
  {id:'dv_std_rgb_8',group:'Dolby Vision',label:'Standard',depth:8,quick:false},
- {id:'lldv_ycc422_12',group:'Dolby Vision',label:'Low Latency',depth:12,quick:false}
+ {id:'lldv_ycc422_12',group:'Dolby Vision',label:'Low Latency',depth:12,quick:false},
+ // The Full Test's last part, the connections of calibration software: rows
+ // of the list like the modes, counted on their own.
+ {id:'client_calman',group:'Client',label:'Calman',depth:'8/10',quick:false},
+ {id:'client_port85',group:'Client',label:'Port 85',depth:'8/10',quick:false},
+ {id:'client_pitpg',group:'Client',label:'PiTPG',depth:'8/10',quick:false},
+ {id:'client_resolve',group:'Client',label:'Resolve',depth:'8/10',quick:false}
 ];
 // Chip colour per group (grey SDR, orange HDR, violet DV) and the short
 // name narrow cards show so the state still fits on the first line: no
 // wider than "HDR10", whose chip sets the shared column's width there.
-const SELFTEST_GROUP_KEY={'SDR':'sdr','HDR10':'hdr','HLG':'hdr','Back to SDR':'sdr','Dolby Vision':'dv'};
+const SELFTEST_GROUP_KEY={'SDR':'sdr','HDR10':'hdr','HLG':'hdr','Back to SDR':'sdr','Dolby Vision':'dv','Client':'sdr'};
 const SELFTEST_GROUP_SHORT={'Dolby Vision':'DV','Back to SDR':'\u2192SDR'};
 const SELFTEST_STATUS_TEXT={pending:'Waiting',running:'Testing',pass:'Bit-exact',fail:'Mismatch',skip:'Not provable'};
 let selftestState=null;
@@ -5708,6 +5717,8 @@ function selftestModeRow(mode,result,running){
  const groupKey=SELFTEST_GROUP_KEY[mode.group]||'sdr';
  const short=SELFTEST_GROUP_SHORT[mode.group];
  const groupLabel=short?'<span class="selftest-group-long">'+pgHtmlEsc(mode.group)+'</span><span class="selftest-group-short" aria-hidden="true">'+pgHtmlEsc(short)+'</span>':pgHtmlEsc(mode.group);
+ // A client's depths are the run's: 8 bit alone where the output has no 10.
+ const depth=pgHtmlEsc(mode.group==='Client'&&/^\d+(?:\/\d+)?$/.test(r.depth)?r.depth:mode.depth);
  const open=!!selftestOpen[mode.id]&&(r.checks||[]).length>0;
  // Framebuffer channel order as the renderer stores it.
  const fmt=(r.link&&r.link.format)||'';
@@ -5723,7 +5734,7 @@ function selftestModeRow(mode,result,running){
   '</div>':'';
  return '<li class="selftest-mode" data-status="'+pgHtmlEsc(status)+'" data-group="'+groupKey+'">'+
   '<button type="button" class="selftest-mode-head"'+((r.checks||[]).length?' aria-expanded="'+open+'" aria-controls="selftestDetail_'+mode.id+'"':' disabled')+' data-mode="'+mode.id+'">'+
-   '<span class="selftest-mode-id"><span class="selftest-group">'+groupLabel+'</span><span class="selftest-mode-title"><span class="selftest-mode-name">'+pgHtmlEsc(mode.label)+'</span><span class="selftest-bits" data-bits="'+mode.depth+'">'+mode.depth+'-bit</span></span></span>'+
+   '<span class="selftest-mode-id"><span class="selftest-group">'+groupLabel+'</span><span class="selftest-mode-title"><span class="selftest-mode-name">'+pgHtmlEsc(mode.label)+'</span><span class="selftest-bits" data-bits="'+depth.split('/').pop()+'">'+depth+'-bit</span></span></span>'+
    '<span class="selftest-mode-link">'+pgHtmlEsc(r.note||selftestLinkText(r.link))+'</span>'+
    '<span class="selftest-strip" aria-hidden="true">'+strip+'</span>'+
    '<span class="selftest-score">'+score+'</span>'+
@@ -5763,8 +5774,8 @@ function selftestRender(st){
  const modes=ran?selftestState.scenarios
    .map(r=>SELFTEST_MODES.find(m=>m.id===r.id)||{id:r.id,group:String(r.group||''),label:String(r.label||r.id),depth:parseInt(r.depth,10)||''})
   :SELFTEST_MODES.filter(m=>state==='idle'||set==='full'||m.quick);
- const passed=modes.filter(m=>results[m.id]&&results[m.id].status==='pass').length;
- const failedModes=modes.filter(m=>results[m.id]&&results[m.id].status==='fail');
+ const count=(status,client)=>modes.filter(m=>(m.group==='Client')===client&&results[m.id]&&results[m.id].status===status).length;
+ const passed=count('pass',false);
  // A run with no mode bit-exact proved nothing (pgen_selftest.pl ends it as
  // "unverified"; an older script said "passed" with every mode refused).
  const unverified=state==='unverified'||(state==='passed'&&!passed);
@@ -5776,11 +5787,15 @@ function selftestRender(st){
   title.textContent='No mode could be fully verified';
  }else if(state==='passed'){
   // Lead with what was proven: modes the link cannot carry are not failures.
-  const skipped=modes.filter(m=>results[m.id]&&results[m.id].status==='skip').length;
+  const skipped=count('skip',false);
   title.textContent=!skipped?'All '+passed+' modes are bit-exact'
    :passed===1?'The 1 testable mode is bit-exact':'All '+passed+' testable modes are bit-exact';
  }else if(state==='failed'){
-  title.textContent=failedModes.length===1?'1 mode does not match':failedModes.length+' modes do not match';
+  const badModes=count('fail',false),badClients=count('fail',true);
+  const bad=[];
+  if(badModes||!badClients) bad.push(badModes+(badModes===1?' mode':' modes'));
+  if(badClients) bad.push(badClients+' client connection'+(badClients===1?'':'s'));
+  title.textContent=bad.join(' and ')+(badModes+badClients===1?' does not match':' do not match');
  }else if(state==='error'){
   title.textContent='The self-test could not run';
  }else if(state==='cancelled'){
@@ -5837,7 +5852,7 @@ function selftestMarkStale(){
 function selftestSubText(st){
  st=st||{};
  if(st.state==='passed'&&!(st.scenarios||[]).some(r=>r&&r.status==='pass')) return 'No mode was proven bit-exact in this run.';
- return st.message||'Full Test: 13 modes, about 3 min. Quick Check: 5 modes, about 1 min. Needs a display and no calibration software attached.';
+ return st.message||'Full Test: 13 modes and 4 client connections, about 4 min. Quick Check: 5 modes, about 1 min. Needs a display and no calibration software attached.';
 }
 function selftestPoll(delay){
  if(selftestPollTimer) clearTimeout(selftestPollTimer);
@@ -5853,7 +5868,7 @@ function selftestPoll(delay){
 async function selftestStart(set){
  const quick=set==='quick';
  const ok=await pgConfirm({title:quick?'Run a quick check?':'Run the full self-test?',
-  body:(quick?'5 modes, about 1 minute.':'13 modes, about 3 minutes.')+' The display switches through SDR'+(quick?', HDR10 and back to SDR':', HDR10, back to SDR, HLG and Dolby Vision')+' and shows dim test windows. Calibration software must stay disconnected until it finishes. Your signal settings come back afterwards.'+(hasUnsavedSettings()?' Unapplied changes are not part of the test.':''),
+  body:(quick?'5 modes, about 1 minute.':'13 modes and 4 client connections, about 4 minutes.')+' The display switches through SDR'+(quick?', HDR10 and back to SDR':', HDR10, back to SDR, HLG and Dolby Vision')+' and shows dim test windows.'+(quick?'':' Then the Pi draws as Calman, port 85, PiTPG and Resolve clients would have it draw, once in another resolution.')+' Calibration software must stay disconnected until it finishes. Your signal settings come back afterwards.'+(hasUnsavedSettings()?' Unapplied changes are not part of the test.':''),
   acceptLabel:quick?'Run Quick Check':'Run Full Test',tone:'caution'});
  if(!ok) return;
  selftestOpen={};
@@ -26521,7 +26536,7 @@ function pgPaletteActions(){
   {title:'Apply & Restart',hint:'Apply the changed signal settings',kbd:PG_MOD_LABEL+' Enter',when:dirty,run:()=>applySettings()},
   {title:'Discard changes',hint:'Back to the settings the generator runs now',when:dirty,run:()=>discardSettings()},
   {title:'Save as preset',hint:'Store the current signal settings under a name',when:typeof pgPresetSavePrompt==='function',run:()=>pgPresetSavePrompt()},
-  {title:'Run full self-test',hint:'Read back every signal mode at the HDMI output',when:!!document.getElementById('selftestRunBtn'),run:()=>{ pgPaletteReveal(document.getElementById('selftestCard')); selftestStart('full'); }},
+  {title:'Run full self-test',hint:'Read back every signal mode and client connection at the HDMI output',when:!!document.getElementById('selftestRunBtn'),run:()=>{ pgPaletteReveal(document.getElementById('selftestCard')); selftestStart('full'); }},
   {title:'Run quick check',hint:'5 modes, about 1 minute',when:!!document.getElementById('selftestQuickBtn'),run:()=>{ pgPaletteReveal(document.getElementById('selftestCard')); selftestStart('quick'); }},
   {title:'Reset display settings to defaults',hint:'Asks first; nothing changes until Apply',when:typeof resetDefaults==='function',run:()=>resetDefaults()},
   {title:'Keyboard shortcuts',hint:'Show every shortcut',kbd:'?',when:true,run:()=>pgPaletteOpen('help')}

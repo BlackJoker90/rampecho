@@ -8,9 +8,11 @@
 # SCANOUT_PROBE), plus the measured link depth, the range CSC, the connector
 # range property and the infoframes: AVI format, range, colorimetry and VIC,
 # the DRM (HDR) metadata field by field, the Dolby Vision VSIF. The expected
-# values are in PGSelfTestCheck.pm. Results go to a JSON state file the
-# WebUI polls. The user's signal settings are put back at the end, also on
-# cancel and on error.
+# values are in PGSelfTestCheck.pm. The Full Test then draws through the
+# connections of the calibration clients (PGSelfTestClients.pm), which its
+# signal modes do not touch. Results go to a JSON state file the WebUI polls.
+# The user's signal settings are put back at the end, also on cancel and on
+# error.
 #
 # Usage: pgen_selftest.pl <state_file> [quick|full]
 # Started by webui.pm (POST /api/selftest/start); runs as the daemon user.
@@ -24,6 +26,7 @@ use MIME::Base64 qw(encode_base64);
 use Time::HiRes qw(sleep time);
 use lib "/usr/share/PGenerator";
 use PGSelfTestCheck;
+use PGSelfTestClients;
 use PGSignalCheck ();
 use PGEdidDolby ();
 
@@ -115,14 +118,22 @@ my @scenarios=(
 # 4:2:2 (594 MHz) and back to SDR still run (maintainer 2026-11-23).
 @scenarios=grep { $_->{id}=~/^(sdr_rgb_lim_10|sdr_ycc444_10|hdr10_ycc422_10|hdr10_ycc444_10|sdr_after_hdr_rgb_lim_8)$/ } @scenarios if($set eq "quick");
 
+# The Full Test's second part: the client connections, after the modes.
+my @walks=($set eq "quick") ? () : @PGSelfTestClients::WALKS;
+
 my %state=(
  state=>"running", message=>"Preparing the self-test.", set=>$set, pid=>$$,
  started=>int(time()), finished=>0, step=>0, steps=>0, current=>"",
- scenarios=>[ map { { id=>$_->{id}, group=>$_->{group}, label=>$_->{label}, depth=>$_->{depth},
-                      status=>"pending", note=>"", link=>{}, checks=>[], passed=>0, total=>0 } } @scenarios ],
+ scenarios=>[ (map { &result_entry($_->{id},$_->{group},$_->{label},$_->{depth}) } @scenarios),
+              (map { &result_entry($_->{id},"Client",$_->{label},"8/10") } @walks) ],
 );
+sub result_entry {
+ my ($id,$group,$label,$depth)=@_;
+ return { id=>$id, group=>$group, label=>$label, depth=>$depth, status=>"pending", note=>"", link=>{}, checks=>[], passed=>0, total=>0 };
+}
 sub window_count { my $sc=shift; return scalar(@{$sc->{codes} || []})+scalar(@{$sc->{codes8} || []})+scalar(@{$sc->{codes12} || []}); }
 $state{steps}+=1+&window_count($_) for(@scenarios);
+$state{steps}+=1+scalar(@{$_->{steps}}) for(@walks);
 
 # 1 when the status was replaced. Otherwise the WebUI keeps showing an older
 # run: say so once on stderr (the daemon's /tmp/pgen-selftest.log).
@@ -247,6 +258,10 @@ sub scanout {
  my ($big)=sort { $b->{width}*$b->{height} <=> $a->{width}*$a->{height} } @planes;
  return { error=>($big->{error} || "no-area"), unreadable=>1, width=>$big->{width}, height=>$big->{height}, format=>$big->{format} };
 }
+
+# Whether the probe did not answer or could not map the plane: that says
+# nothing about the scanout. No plane, or one it cannot decode, does.
+sub scan_unread { my $plane=shift; return ($plane->{probe} || ($plane->{error} || "")=~/^(?:no-handle|map-dumb|mmap)$/) ? 1 : 0; }
 
 # The scanned-out size and the probe's answer. Right after a switch the
 # renderer's first frame may not be committed yet, so "no plane" is asked
@@ -546,6 +561,66 @@ sub packet_unread_why {
  return ($line=~/\S/) ? "no slot $slot line in pgen_hdmi_packet's output" : "no output from pgen_hdmi_packet";
 }
 
+# The link depth and the range CSC from the HDMI registers: (depth register,
+# bits per channel, CSC register, 1 when the CSC is unity); a register that
+# could not be read is undef.
+sub link_depth_csc {
+ my $reg=shift;
+ # The deep colour field as vc4 writes it: 4/5/6 for 8/10/12 bpc (the
+ # Pi 4's patched module), 0 for 8 bpc and for 4:2:2 (no deep colour,
+ # upstream rpi-6.12.y vc4_hdmi.c vc5_hdmi_set_timings, BCM2711 and
+ # BCM2712). A register that is not there is no depth at all.
+ my %bpc_for_depth=(0=>8,4=>8,5=>10,6=>12);
+ my $dc=$reg->{"HDMI_DEEP_COLOR_CONFIG_1"};
+ my $bpc=defined($dc) ? ($bpc_for_depth{$dc & 0xf} || 0) : 0;
+ my $csc=$reg->{"HDMI_CSC_12_11"};
+ return ($dc,$bpc,$csc,(defined($csc) && ($csc & 0xffff) == 0x2000) ? 1 : 0);
+}
+
+# The AVI on the wire: HDMI_PACKET slot 2, the packet RAM as sent, on
+# every board and OS (an invalid frame is a failure; the line's source=
+# names the kernel's debugfs infoframes/avi when the helper could not map
+# the packet RAM). Only when slot 2 cannot be judged (gate or packet RAM
+# unreadable, no debugfs copy) does the kernel log's last "AVI IF:" line
+# stand in: BiasiLinux's patched 5.10 vc4 writes one at every mode set,
+# the Bookworm kernel none. Kernel state is not the cable: its source is
+# recorded in link.avi_source and named in every AVI check label. With
+# neither the AVI is not verified.
+# $if: the kernel log's infoframes. Returns bytes; slot_off: nothing is sent;
+# bad: slot 2 is on but holds no AVI the checks can read (another type, too
+# short), a failure; why, log_why: why slot 2 and the log could not be judged;
+# unread: neither could.
+sub avi_on_wire {
+ my $if=shift;
+ my @avi=();
+ my ($avi_slot_off,$avi_source,$avi_bad,$avi_why)=(0,"","","");
+ my $pkt2=&sudo_cmd("HDMI_PACKET",2) // "";
+ my $p=PGSelfTestCheck::packet_fields($pkt2,2);
+ my ($src2)=$pkt2=~/^slot=2 .*? source=([a-z-]+)/m;
+ if($p && $p->{enabled} eq "0") {
+  $avi_slot_off=1;
+  $avi_source=$p->{source} // "";
+ } elsif($p && $p->{enabled} eq "1" && defined($p->{pb0}) && ref($p->{pb}) eq "ARRAY" &&
+          PGSelfTestCheck::avi_fields([$p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}}])) {
+  @avi=($p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}});
+  $avi_source=$p->{source} // "";
+ } elsif(&slot_line_cut($pkt2,2)) {
+  $avi_why="slot 2 line cut short";
+ } elsif($pkt2=~/^slot=2 enabled=1 type=([0-9a-f]{2}) version=[0-9a-f]{2} length=([0-9a-f]{2})/m) {
+  $avi_bad=sprintf("slot 2 on, holding type 0x%s length 0x%s: no AVI infoframe",$1,$2);
+  $avi_source=$src2 // "";
+ } else {
+  $avi_why=&packet_unread_why($pkt2,2);
+ }
+ my $avi_log_why=$if->{unread} ? "not readable" : @{$if->{bytes}} ? "AVI line not decodable" : "no AVI infoframe";
+ if(!$avi_slot_off && !@avi && $avi_bad eq "" && PGSelfTestCheck::avi_fields($if->{bytes})) {
+  @avi=@{$if->{bytes}};
+  $avi_source="kernel-log";
+ }
+ my $avi_unread=(!$avi_slot_off && !@avi && $avi_bad eq "") ? 1 : 0;
+ return { bytes=>\@avi, slot_off=>$avi_slot_off, source=>$avi_source, bad=>$avi_bad, why=>$avi_why, log_why=>$avi_log_why, unread=>$avi_unread };
+}
+
 # The suffix of every AVI check label: where the AVI bytes came from when
 # not from the packet RAM (link.avi_source).
 sub avi_source_tag {
@@ -582,11 +657,8 @@ sub expected_fb {
  }
  my $promote=($bits == 8 && $sc->{depth} >= 10);
  if($promote) {
-  if($link_format eq "RGB" && ($sc->{range} || "") eq "FULL") {
-   @c=map { int(($_*1023+127)/255) } @c;
-  } else {
-   @c=map { $_ << 2 } @c;
-  }
+  my $full=($link_format eq "RGB" && ($sc->{range} || "") eq "FULL");
+  @c=map { PGSelfTestCheck::rgb_code_at($_,8,10,$full ? "FULL" : "LIMITED") } @c;
  }
  return [@c] if($link_format eq "RGB");
  # Y'CbCr: a grey is Y=code, Cb=Cr neutral; a colour takes the matrix the
@@ -680,11 +752,221 @@ sub restore_user_state {
  return $err;
 }
 
+#
+# The client connections (PGSelfTestClients.pm): what a walk needs of the
+# daemon and of the output.
+#
+# The client this script is right now: its door, its socket, the bytes
+# received and not looked at yet, the address and port the daemon lists it
+# under.
+my %client;
+# Seconds to wait for an answer: as long as a renderer restart may take.
+my $CLIENT_PATIENCE=60;
+
+# Connects as the client of $door. "" or why it could not.
+sub client_open {
+ my $door=shift;
+ my $d=$PGSelfTestClients::DOOR{$door};
+ %client=(door=>$d,rx=>"",ip=>"127.0.0.1",port=>0);
+ if($d->{dials_in}) {
+  my $listen=IO::Socket::INET->new(LocalAddr=>$client{ip},LocalPort=>0,Listen=>1,Proto=>"tcp") or return "no free port ($!)";
+  my ($code)=&http("POST","/api/resolve/connect",$JSON->encode({ip=>$client{ip},port=>$listen->sockport+0}));
+  return "refused (HTTP $code)" if($code != 200);
+  return "the Pi did not connect within 12 seconds" if(!IO::Select->new($listen)->can_read(12));
+  $client{sock}=$listen->accept() or return "the connection failed ($!)";
+  for(my $try=0;$try<20;$try++) {
+   my ($c,$st)=&http_json("GET","/api/resolve/status");
+   return "" if($c == 200 && $st->{connected});
+   sleep(0.25);
+  }
+  return "the Pi did not take the connection as Resolve's";
+ }
+ my ($code,$conf)=&http_json("GET","/api/config");
+ my $ip=$conf->{ip_pattern} // "";
+ $client{ip}=$ip if($ip=~/^\d+\.\d+\.\d+\.\d+\z/ && $ip ne "0.0.0.0");
+ $client{port}=$d->{port};
+ $client{port}=$conf->{port_pattern} if($d->{port} == 85 && ($conf->{port_pattern} // "")=~/^\d+\z/);
+ $client{sock}=IO::Socket::INET->new(PeerAddr=>$client{ip},PeerPort=>$client{port},Proto=>"tcp",Timeout=>5) or return "port $client{port} did not answer ($!)";
+ $client{ip}=$client{sock}->sockhost;
+ return defined($d->{magic}) ? &client_talk($d->{magic}) : "";
+}
+
+# Sends $bytes and gives the reply as $take reads it.
+sub client_talk {
+ my ($bytes,$take)=@_;
+ my $sock=$client{sock} or return "not connected";
+ while(length($bytes)) {
+  my $n=syswrite($sock,$bytes);
+  return "connection lost" if(!$n);
+  substr($bytes,0,$n)="";
+ }
+ return "" if(!$take);
+ my $deadline=time()+$CLIENT_PATIENCE;
+ while(1) {
+  my $answer=$take->(\$client{rx});
+  return $answer if(defined($answer));
+  my $left=$deadline-time();
+  return "no answer" if($left <= 0 || !IO::Select->new($sock)->can_read($left));
+  my $n=sysread($sock,$client{rx},65536,length($client{rx}));
+  return "connection lost" if(!$n);
+ }
+}
+
+# Leaves as the client does and waits until the daemon has let it go. ""
+# or why it has not. Without a client it does nothing: finish() calls it on
+# every way out, before the settings come back.
+sub client_shut {
+ my $d=$client{door} or return "";
+ my $sock=$client{sock};
+ if($sock) {
+  if(defined($d->{bye})) {
+   &client_talk($d->{frame}->($d->{bye}));
+   # Its answer, or the daemon closing the connection.
+   IO::Select->new($sock)->can_read($CLIENT_PATIENCE);
+  }
+  close($sock);
+  delete $client{sock};
+ }
+ my $own=0;
+ for(my $try=0;$try<40;$try++) {
+  ($own)=&clients_connected();
+  last if(!$own);
+  sleep(0.25);
+ }
+ %client=();
+ # Resolve's session is over before its black is drawn.
+ sleep(1.0) if($d->{dials_in});
+ return $own ? "still connected" : "";
+}
+
+# Who the daemon says is connected: (1 when this script's client is, the
+# name of another one or "").
+sub clients_connected {
+ my ($code,$info)=&http_json("GET","/api/info");
+ return (0,"") if($code != 200);
+ my $cal=$info->{calibration} || {};
+ my $d=$client{door} || {};
+ my ($own,@other)=(0);
+ # On the pattern ports, and the one the Pi itself connects to.
+ foreach my $s (@{$cal->{sessions} || []}) {
+  if(!$own && !$d->{dials_in} && ($s->{ip} // "") eq ($client{ip} // "") && ($s->{port} // "") eq ($client{port} // "")) { $own=1; }
+  else { push(@other,$s->{software} || "Calibration software"); }
+ }
+ my $out=$cal->{dialed} || {};
+ if($out->{software}) {
+  if($d->{dials_in} && $out->{software} eq $d->{software} && $out->{ip} eq $client{ip}) { $own=1; }
+  else { push(@other,$out->{software}); }
+ }
+ return ($own,$other[0] // "");
+}
+
+# Another resolution for the step that needs one: (config,label) or
+# (undef,why not). Of the usual ones the display lists, the one nearest in
+# refresh rate, one with no higher pixel clock first.
+sub client_other_mode {
+ my $idx=$state{mode_idx} // "";
+ my ($code,$modes)=&http_json("GET","/api/modes");
+ my @modes=grep { ref($_) eq "HASH" && ($_->{resolution} // "")=~/^\d+x\d+\z/ } (ref($modes) eq "ARRAY" ? @$modes : ());
+ my ($now)=grep { "$_->{idx}" eq $idx } @modes;
+ return (undef,"the output's own mode is not in the display's list") if(!$now);
+ my @other;
+ foreach my $res (grep { $_ ne $now->{resolution} } qw(1920x1080 1280x720 3840x2160)) {
+  push(@other,sort { abs($a->{refresh}-$now->{refresh}) <=> abs($b->{refresh}-$now->{refresh}) } grep { $_->{resolution} eq $res } @modes);
+ }
+ my ($pick)=((grep { $_->{clock} <= $now->{clock} } @other),@other);
+ return (undef,"the display lists no other resolution") if(!$pick);
+ # From here on the resolution is one of the settings to put back.
+ $restore{mode_idx}=$idx;
+ return ({mode_idx=>"$pick->{idx}"},$pick->{resolution});
+}
+
+sub client_link {
+ my $entry=shift;
+ my %reg=&hdmi_regs();
+ my ($dc,$bpc,$csc,$unity)=&link_depth_csc(\%reg);
+ my $avi=&avi_on_wire(&infoframes());
+ my @why;
+ push(@why,"HDMI registers not readable") if(!defined($dc) || !defined($csc));
+ push(@why,"AVI slot 2: $avi->{why}; kernel log: $avi->{log_why}") if($avi->{unread});
+ my @b=@{$avi->{bytes}};
+ my $range=$avi->{slot_off} ? "without an AVI infoframe" : $avi->{bad} ne "" ? "with $avi->{bad}" : @b < 7 ? "unknown" :
+           ((($b[4]>>5)&3) != 0) ? "not RGB" : ("Default","LIMITED","FULL","Reserved")[($b[6]>>2)&3];
+ $entry->{link}={ format=>"RGB", bpc=>$bpc, csc=>(!defined($csc) ? "unread" : $unity ? "unity" : "range") };
+ return { depth=>$bpc, range=>$range, csc=>$unity, why=>join("; ",@why), tag=>&avi_source_tag($avi->{source}) };
+}
+
+# A uniform area as "r g b", another as the range of each channel, or what
+# is wrong with the scanout; "" and why when it cannot be read.
+sub client_scan {
+ my $plane=&scanout(@_);
+ return &scan_unread($plane) ? ("","pgen_scanout: $plane->{error}") : ("no readback ($plane->{error})","") if(!$plane->{area});
+ return (join(" ",map { $_->[0] == $_->[1] ? $_->[0] : "$_->[0]-$_->[1]" } @{$plane->{area}}),"");
+}
+
+# One client's walk: its output first, as for a mode, then its steps.
+sub client_walk {
+ my ($walk,$entry,$deep)=@_;
+ my $steps=scalar(@{$walk->{steps}});
+ my $end=$state{step}+1+$steps;
+ $entry->{status}="running";
+ $state{current}="$entry->{group} $entry->{label}";
+ $entry->{depth}="8" if(!$deep);
+ $state{message}="Switching to SDR for $entry->{label}.";
+ &write_state();
+ my ($code,$conf)=&http_json("GET","/api/config");
+ if($walk->{not_with} && grep { ($conf->{$_} // "")=~$walk->{not_with}{$_} } keys %{$walk->{not_with}}) {
+  @$entry{qw(status note)}=("skip",$walk->{not_with_text});
+  $state{step}=$end;
+  return;
+ }
+ my ($err,$refusal)=&apply_config($walk->{config});
+ $state{step}++;
+ if($refusal || $err) {
+  @$entry{qw(status note)}=$refusal ? ("skip","Not possible here: $refusal") : ("fail",$err);
+  $entry->{refused}=1 if($refusal);
+  $state{step}=$end;
+  return;
+ }
+ my $out=PGSelfTestClients::run_walk($walk,{
+  size=>sub { my ($w,$h,$plane)=&screen_size(); return ($w,$h,&scan_unread($plane) ? "pgen_scanout: $plane->{error}" : ""); },
+  open=>\&client_open, talk=>\&client_talk, shut=>\&client_shut,
+  apply=>\&apply_config, other_mode=>\&client_other_mode,
+  clear=>sub { &http("POST","/api/pattern",'{"name":"stop"}'); },
+  link=>sub { return &client_link($entry); }, scan=>\&client_scan,
+  conf=>sub { return $conf->{$_[0]}; }, pause=>sub { sleep($_[0]); },
+  check=>sub { add_check($entry,@_); },
+  step=>sub {
+   my $name=shift;
+   return "cancelled" if(&cancelled());
+   my (undef,$other)=&clients_connected();
+   return $other if($other ne "");
+   $state{step}++;
+   $state{message}="$entry->{label}: $name.";
+   &write_state();
+   return "";
+  },
+ },$deep);
+ $state{step}=$end;
+ # One that came during the last step: no step after it has looked.
+ $out->{stopped}=(&clients_connected())[1] if($out->{stopped} eq "");
+ &finish("cancelled","The self-test was stopped. Your signal settings are back.") if($out->{stopped} eq "cancelled");
+ &finish("error","$out->{stopped} connected during the test, so the self-test stopped and gave the output back.") if($out->{stopped} ne "");
+ my @note;
+ push(@note,"8 bit only: this output does not carry 10-bit RGB.") if(@{$out->{left_out}});
+ push(@note,"No other resolution was tested: $out->{no_mode}.") if($out->{no_mode});
+ push(@note,"Not everything could be read back ($out->{unread}).") if($out->{unread} ne "");
+ $entry->{note}=join(" ",$walk->{way}.(@note ? "." : ""),@note);
+ $entry->{status}=($entry->{passed} != $entry->{total}) ? "fail" : ($out->{unread} ne "" || !$entry->{total}) ? "skip" : "pass";
+}
+
 my $finishing=0;
 sub finish {
  my ($final,$message)=@_;
  return if($finishing++);
- # An error inside the restore must still leave a final state behind.
+ # The client of a walk leaves first, so the settings go back with nobody
+ # connected. An error in here or inside the restore must still leave a
+ # final state behind.
+ eval { &client_shut(); };
  my $err=eval { &restore_user_state() };
  $err=$@ ? "internal error: $@" : ($err || "");
  $message.=" Restoring the settings failed: $err" if($err);
@@ -800,54 +1082,12 @@ for(my $n=0;$n<@scenarios;$n++) {
  # Link state.
  my $format=&link_format_for($sc);
  my %reg=&hdmi_regs();
- # The deep colour field as vc4 writes it: 4/5/6 for 8/10/12 bpc (the
- # Pi 4's patched module), 0 for 8 bpc and for 4:2:2 (no deep colour,
- # upstream rpi-6.12.y vc4_hdmi.c vc5_hdmi_set_timings, BCM2711 and
- # BCM2712). A register that is not there is no depth at all.
- my %bpc_for_depth=(0=>8,4=>8,5=>10,6=>12);
- my $dc=$reg{"HDMI_DEEP_COLOR_CONFIG_1"};
- my $bpc=defined($dc) ? ($bpc_for_depth{$dc & 0xf} || 0) : 0;
- my $csc=$reg{"HDMI_CSC_12_11"};
- my $csc_unity=(defined($csc) && ($csc & 0xffff) == 0x2000) ? 1 : 0;
+ my ($dc,$bpc,$csc,$csc_unity)=&link_depth_csc(\%reg);
  my $prop=&quant_range_prop();
  my $if=&infoframes();
- # The AVI on the wire: HDMI_PACKET slot 2, the packet RAM as sent, on
- # every board and OS (an invalid frame is a failure; the line's source=
- # names the kernel's debugfs infoframes/avi when the helper could not map
- # the packet RAM). Only when slot 2 cannot be judged (gate or packet RAM
- # unreadable, no debugfs copy) does the kernel log's last "AVI IF:" line
- # stand in: BiasiLinux's patched 5.10 vc4 writes one at every mode set,
- # the Bookworm kernel none. Kernel state is not the cable: its source is
- # recorded in link.avi_source and named in every AVI check label. With
- # neither the AVI is not verified.
- # $avi_bad: slot 2 is on but holds no AVI the checks can read (another
- # type, too short), a failure. $avi_why: why slot 2 could not be judged.
- my @avi=();
- my ($avi_slot_off,$avi_source,$avi_bad,$avi_why)=(0,"","","");
- my $pkt2=&sudo_cmd("HDMI_PACKET",2) // "";
- my $p=PGSelfTestCheck::packet_fields($pkt2,2);
- my ($src2)=$pkt2=~/^slot=2 .*? source=([a-z-]+)/m;
- if($p && $p->{enabled} eq "0") {
-  $avi_slot_off=1;
-  $avi_source=$p->{source} // "";
- } elsif($p && $p->{enabled} eq "1" && defined($p->{pb0}) && ref($p->{pb}) eq "ARRAY" &&
-          PGSelfTestCheck::avi_fields([$p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}}])) {
-  @avi=($p->{type},$p->{version},$p->{length},$p->{pb0},@{$p->{pb}});
-  $avi_source=$p->{source} // "";
- } elsif(&slot_line_cut($pkt2,2)) {
-  $avi_why="slot 2 line cut short";
- } elsif($pkt2=~/^slot=2 enabled=1 type=([0-9a-f]{2}) version=[0-9a-f]{2} length=([0-9a-f]{2})/m) {
-  $avi_bad=sprintf("slot 2 on, holding type 0x%s length 0x%s: no AVI infoframe",$1,$2);
-  $avi_source=$src2 // "";
- } else {
-  $avi_why=&packet_unread_why($pkt2,2);
- }
- my $avi_log_why=$if->{unread} ? "not readable" : @{$if->{bytes}} ? "AVI line not decodable" : "no AVI infoframe";
- if(!$avi_slot_off && !@avi && $avi_bad eq "" && PGSelfTestCheck::avi_fields($if->{bytes})) {
-  @avi=@{$if->{bytes}};
-  $avi_source="kernel-log";
- }
- my $avi_unread=(!$avi_slot_off && !@avi && $avi_bad eq "") ? 1 : 0;
+ my $sent=&avi_on_wire($if);
+ my @avi=@{$sent->{bytes}};
+ my ($avi_slot_off,$avi_source,$avi_bad,$avi_why,$avi_log_why,$avi_unread)=@$sent{qw(slot_off source bad why log_why unread)};
  my $avi_tag=&avi_source_tag($avi_source);
  my %fmt_name=(0=>"RGB",1=>"YCbCr 4:2:2",2=>"YCbCr 4:4:4");
  my $avi_format=@avi > 4 ? ($fmt_name{($avi[4]>>5)&3} || "?") : "";
@@ -1014,7 +1254,7 @@ for(my $n=0;$n<@scenarios;$n++) {
   # first probe, not verified. Codes from an earlier try decide the window
   # (a wrong code is never hidden by a later timeout); no plane, or a plane
   # the probe cannot decode, still fails below.
-  if($got eq "" && ($plane->{probe} || ($plane->{error} || "")=~/^(?:no-handle|map-dumb|mmap)$/)) {
+  if($got eq "" && &scan_unread($plane)) {
    add_check($entry,$label.$kind,join(" ",@$expect),"not verified (pgen_scanout: $plane->{error})",0,1);
    $entry->{unverified}=1;
    $entry->{window_unread}="pgen_scanout: $plane->{error}";
@@ -1050,9 +1290,28 @@ for(my $n=0;$n<@scenarios;$n++) {
  &write_state();
 }
 
+# The client connections, in SDR RGB: 10 bit where the modes had it.
+my $deep=(grep { $_->{refused} && $_->{id} eq "sdr_rgb_lim_10" } @{$state{scenarios}}) ? 0 : 1;
+my @clients=@{$state{scenarios}}[scalar(@scenarios)..$#{$state{scenarios}}];
+for(my $n=0;$n<@walks;$n++) {
+ &finish("cancelled","The self-test was stopped. Your signal settings are back.") if(&cancelled());
+ if(my $sw=&calibration_busy()) {
+  &finish("error","$sw connected during the test, so the self-test stopped and gave the output back.");
+ }
+ &client_walk($walks[$n],$clients[$n],$deep);
+ if($clients[$n]{status} eq "fail" && !&hdmi_connected()) {
+  &finish("error","The display was disconnected during the test, so it stopped. Connect a display and run it again.");
+ }
+ &write_state();
+}
+my %walked;
+$walked{$_->{status}}++ foreach(@clients);
+sub connections { my $n=shift; return "$n client ".($n == 1 ? "connection" : "connections"); }
+
 my $total=scalar(@scenarios);
-if($failed) {
- &finish("failed","$failed of $total modes did not match. Your signal settings are back.");
+if($failed || $walked{fail}) {
+ &finish("failed",join(" ",($failed ? "$failed of $total modes did not match." : ()),
+                           ($walked{fail} ? "$walked{fail} of ".&connections(scalar(@clients))." did not match." : ()))." Your signal settings are back.");
 }
 # "passed" says something was proven: with no mode bit-exact (every one
 # refused by the link or the display, or not readable) the run proved
@@ -1063,9 +1322,11 @@ my $unread=$skipped-$codes_exact;
 my $refused_text=$refused ? "$refused ".($refused == 1 ? "mode is" : "modes are")." not possible with this display and resolution." : "";
 my $exact_text=$codes_exact ? "$codes_exact ".($codes_exact == 1 ? "mode has" : "modes have")." bit-exact codes, but an infoframe or the scanned-out mode could not be read." : "";
 my $unread_text=($unread > 0) ? "$unread ".($unread == 1 ? "mode" : "modes")." could not be read back." : "";
+my $clients_text=join(" ",($walked{pass} ? &connections($walked{pass})." drew the codes ".($walked{pass} == 1 ? "it was" : "they were")." sent." : ()),
+                      ($walked{skip} ? &connections($walked{skip})." could not be tested." : ()));
 my $no_hdr_text=$no_hdr ? "$no_hdr ".($no_hdr == 1 ? "mode was" : "modes were")." not run: no HDR infoframe was read right before ".($no_hdr == 1 ? "it" : "them").", so the switch back from HDR is not tested." : "";
-if(!grep { ($_->{status} || "") eq "pass" } @{$state{scenarios}}) {
- my @why=grep { $_ ne "" } ($refused_text,$exact_text,$unread_text,$no_hdr_text);
+if(!grep { ($_->{status} || "") eq "pass" } @{$state{scenarios}}[0..$#scenarios]) {
+ my @why=grep { $_ ne "" } ($refused_text,$exact_text,$unread_text,$no_hdr_text,$clients_text);
  push(@why,"No mode could be verified.") if(!@why);
  # Only when refusals left nothing to run: a mode that ran but could not be
  # read (a Pi 5 logs no AVI) would end the same way in the Full Test. The
@@ -1075,4 +1336,4 @@ if(!grep { ($_->{status} || "") eq "pass" } @{$state{scenarios}}) {
  &finish("unverified",join(" ",@why)." Your signal settings are back.");
 }
 &finish("passed",join(" ",(($skipped || $no_hdr) ? "All provable modes are bit-exact." : $refused ? "Every possible mode is bit-exact." : "Every mode is bit-exact."),
-                          grep { $_ ne "" } ($exact_text,$unread_text,$refused_text,$no_hdr_text))." Your signal settings are back.");
+                          grep { $_ ne "" } ($exact_text,$unread_text,$refused_text,$no_hdr_text,$clients_text))." Your signal settings are back.");
