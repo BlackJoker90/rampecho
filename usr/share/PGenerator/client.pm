@@ -97,7 +97,7 @@ sub lightspace_connect() {
 sub lightspace_color (@) {
  my ($rect)=@_;
  return if(ref($rect) ne "HASH");
- my $col=$rect->{colex} || $rect->{color};
+ my $col=exists($rect->{colex}) ? $rect->{colex} : $rect->{color};
  return if(ref($col) ne "HASH");
  my $bits=$col->{bits} // 8;
  return if($bits!~/\A(?:8|10|12)\z/);

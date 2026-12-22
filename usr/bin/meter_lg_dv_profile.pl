@@ -347,11 +347,17 @@ sub read_patch {
  my $start=api_json("POST","/api/meter/read",$payload,55);
  return (undef,"cancelled") if(cancelled());
  return (undef,$start->{"message"}||"Unable to start meter read") if(($start->{"status"}||"") eq "error");
+ my $request_id=$start->{"request_id"}||"";
  my $deadline=Time::HiRes::time()+60;
  while(Time::HiRes::time() < $deadline) {
   return (undef,"cancelled") if(cancelled());
   my $pre_sig=_meter_read_file_sig(_meter_read_file_path());
   my $result=api_json("GET","/api/meter/read/result",undef,10);
+  # The result of a read that was still running before this one.
+  if($request_id ne "" && ($result->{"request_id"}//"") ne "" && $result->{"request_id"} ne $request_id) {
+   _wait_for_meter_read_change($pre_sig,$deadline);
+   next;
+  }
   if((($result->{"status"}||"") eq "ok") && ref($result->{"readings"}) eq "ARRAY" && @{$result->{"readings"}}) {
    my $reading=$result->{"readings"}[0];
    # meter_session.sh owns the null-read detection and the re-measure (it is

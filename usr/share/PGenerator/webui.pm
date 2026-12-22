@@ -529,6 +529,8 @@ require $_icc_module_path;
 # webui_meter_read). A private copy per worker would let one read per worker
 # through each window instead of one read total.
 my $_meter_last_read_time :shared = 0;
+my $_meter_last_request_id :shared="";
+my $_meter_last_read_body :shared="";
 my $_ccss_dir="/usr/share/PGenerator/ccss";
 my $_custom_ccss_dir="$var_dir/ccss/custom";
 
@@ -2987,6 +2989,11 @@ sub webui_handle_request (@) {
     my $len=length($json);
     print $client "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\n$cors\r\n$json";
    }
+	   elsif($path=~/^\/api\/cec\/(?!(?:status|power|scan)(?:\W|$))/ && $method ne "POST") {
+	    # As /api/reboot: a plain GET must not switch the TV off or its input.
+	    my $r='{"status":"error","message":"Use POST"}';
+	    print $client "HTTP/1.1 405 Method Not Allowed\r\nAllow: POST\r\nContent-Type: application/json\r\nContent-Length: ".length($r)."\r\n$cors\r\n$r";
+	   }
 	   elsif($path=~/^\/api\/cec\/(\w+)/) {
 	    my $cec_cmd=$1;
 	    my $result;
@@ -4675,16 +4682,17 @@ sub webui_meter_read (@) {
   }
  }
 
- # Debounce: coalesce accidental double-clicks. The session daemon serializes
- # the actual reads, so this is purely a UI-side protection.
+ # Debounce: coalesce accidental double-clicks, the same request twice. The
+ # session daemon serializes the actual reads, so this is purely a UI-side
+ # protection. Another patch within that time is a read of its own.
  my $now=Time::HiRes::time();
  my $is_continuous=0;
  $is_continuous=1 if($body=~/"continuous"\s*:\s*true/i);
  my $calibrate_only=($body=~/"calibrate_only"\s*:\s*true/i) ? 1 : 0;
- if(!$is_continuous && !$calibrate_only && ($now - $_meter_last_read_time < 0.25)) {
-  return '{"status":"measuring"}';
+ if(!$is_continuous && !$calibrate_only && ($now - $_meter_last_read_time < 0.25) && $body eq $_meter_last_read_body) {
+  # The read in flight is the answer to this one too.
+  return '{"status":"measuring","request_id":"'.$_meter_last_request_id.'"}';
  }
- $_meter_last_read_time=$now if(!$is_continuous);
 
  my $display_type_key="lcd";
  $display_type_key=$1 if($body=~/"display_type"\s*:\s*"([^"\\]{1,160})"/);
@@ -4846,6 +4854,10 @@ sub webui_meter_read (@) {
 		   return '{"status":"error","message":"Meter diagnostic is running"}';
 		  }
 		 }
+		 # The session finishes a read that is still running (Continuous was
+		 # stopped, the page was closed) before this one, and its result lands
+		 # in the same file: the caller tells them apart by this id.
+		 $request_id=sprintf("web-%.0f-%d",Time::HiRes::time()*1000,int(rand(1000000))) if($request_id eq "");
 		 my $signal_mode=&webui_pattern_signal_mode($body);
  my $max_luma=&webui_pattern_max_luma($body);
  $transport_signal_range=$signal_range if($transport_signal_range eq "");
@@ -4983,7 +4995,9 @@ sub webui_meter_read (@) {
   }
  }
 
- return '{"status":"measuring"}';
+ # What a double-click is answered with: a read that was sent.
+ ($_meter_last_read_time,$_meter_last_read_body,$_meter_last_request_id)=($now,$body,$request_id) if(!$is_continuous && !$calibrate_only);
+ return '{"status":"measuring","request_id":"'.$request_id.'"}';
 }
 
 sub webui_meter_read_result (@) {
@@ -12228,6 +12242,7 @@ sub _webui_conf_value_text (@) {
 }
 
 # Values a signal key may take: the WebUI's choices (webui-body.html), the
+# renderer's six mastering primaries (as port 85 and PiTPG take them), the
 # DRM colorimetry enum 0-12 (drm_override.c), the DV transport values and
 # plain numbers for the HDR metadata, and "Range with Calman" and "Dolby
 # Vision with Calman" (calman_range, calman_dv_container; not signal keys:
@@ -12240,7 +12255,7 @@ our %webui_signal_value_ok=(
  rgb_quant_range=>qr/^[0-2]$/,
  colorimetry=>qr/^(?:[0-9]|1[0-2])$/,
  eotf=>qr/^[0-3]$/,
- primaries=>qr/^[0-3]$/,
+ primaries=>qr/^[0-5]$/,
  is_sdr=>qr/^[01]$/,
  is_hdr=>qr/^[01]$/,
  dv_status=>qr/^[01]$/,
@@ -12568,8 +12583,10 @@ sub webui_apply_config (@) {
   # missing.
   my $pre_dv_range=(($pgenerator_conf{"pre_dv_rgb_quant_range"} // "")=~/^([12])$/) ? $1 : "2";
   my $pre_dv_bpc=(($pgenerator_conf{"pre_dv_max_bpc"} // "")=~/^(8|10|12)$/) ? $1 : "8";
+  # The self-test names every value it wants: none of them is a leftover.
+  my $chosen=sub { return $selftest && defined $changes{$_[0]}; };
   if($dv_before && $leaves_dv) {
-   if(!defined $changes{"rgb_quant_range"} || $changes{"rgb_quant_range"} eq ($pgenerator_conf{"rgb_quant_range"} // "")) {
+   if(!$chosen->("rgb_quant_range") && (!defined $changes{"rgb_quant_range"} || $changes{"rgb_quant_range"} eq ($pgenerator_conf{"rgb_quant_range"} // ""))) {
     $changes{"rgb_quant_range"}=$pre_dv_range;
    }
    # LLDV runs YCbCr 4:2:2; a leftover 4:2:2 would force 10 bpc below. Give
@@ -12584,14 +12601,16 @@ sub webui_apply_config (@) {
    my $format=defined $changes{"color_format"} ? $changes{"color_format"} : ($pgenerator_conf{"color_format"} // "");
    # (An emptied pre_dv_color_format is RGB, as a missing one.)
    my $pre_dv_format=(($pgenerator_conf{"pre_dv_color_format"} // "")=~/^([012])$/) ? $1 : "0";
-   if(&pg_dv_transport_mode() eq "lldv" && $format eq $dv_format && $format ne $pre_dv_format) {
+   if(!$chosen->("color_format") && &pg_dv_transport_mode() eq "lldv" && $format eq $dv_format && $format ne $pre_dv_format) {
     $pre_dv_back{"color_format"}=$pre_dv_format;
    }
    # The WebUI sends the target mode's bpc; only a leftover LLDV 12 (or the
    # LL RGB depth) needs undoing.
    my $bpc=defined $changes{"max_bpc"} ? $changes{"max_bpc"} : ($pgenerator_conf{"max_bpc"} // "");
    $changes{"dv_ll_rgb"}="" if($ll_rgb);
-   if($ll_rgb && $bpc eq ($pgenerator_conf{"max_bpc"} // "") && $bpc ne "12") {
+   if($chosen->("max_bpc")) {
+    # As posted.
+   } elsif($ll_rgb && $bpc eq ($pgenerator_conf{"max_bpc"} // "") && $bpc ne "12") {
     $pre_dv_back{"max_bpc"}=$pre_dv_bpc;
     $pre_dv_floor{"max_bpc"}="8";
    } elsif($bpc eq "12") {
@@ -12641,7 +12660,11 @@ sub webui_apply_config (@) {
    $changes{"dv_interface"}="0";
    $changes{"dv_metadata"}="0";
    $changes{"eotf"}=($signal_mode eq "hlg") ? "3" : "2";
-   $changes{"primaries"}="2";
+   # The mastering primaries the caller named, P3-D65 otherwise. 0 is what
+   # SDR holds (a whole SDR form posted back with a new mode); only the
+   # self-test's restore means BT.709 by it.
+   my $primaries=$changes{"primaries"} // "";
+   $changes{"primaries"}="2" if($primaries eq "" || ($primaries eq "0" && !$selftest));
    # HDR10/HLG are BT.2020 signals; see normalize_signal_mode_conf().
    $changes{"colorimetry"}="9";
   } elsif($signal_mode eq "dv") {
@@ -12907,8 +12930,7 @@ sub webui_apply_config (@) {
  # colorimetry given back when leaving HDR) is sent as BT.709. Other
  # settings still save. The self-test's restore puts the user's state back
  # as it was.
- if(!$selftest && ($effective_color_format == 1 || $effective_color_format == 2) && $effective_colorimetry=~/^[78]$/) {
-  my $name=($effective_colorimetry eq "7") ? "opRGB (colorimetry 7) is an RGB colorimetry" : "BT.2020 constant luminance (colorimetry 8) cannot be encoded by the renderer";
+ if(!$selftest && (my $name=&signal_ycc_colorimetry_unsent($effective_color_format,$effective_colorimetry)) ne "") {
   if(!exists $posted{"colorimetry"} && defined $changes{"colorimetry"}) {
    push(@adjusted,"$name: YCbCr is sent as BT.709.");
    $changes{"colorimetry"}="2";
@@ -15916,6 +15938,18 @@ sub webui_tvmenu_announce (@) {
  if(open(my $fh,">",$_tvmenu_announce_file)) { close($fh); }
 }
 
+# What of the generator's own runs measures the patterns now ("" = nothing).
+# Not a session that is only open, and not single or Continuous reads: there
+# the operator picks the patterns, with the remote too.
+sub webui_measuring_run (@) {
+ return "A measurement series" if(&webui_meter_series_alive());
+ return "An AutoCal run" if(&webui_meter_lg_autocal_running() || &webui_meter_lg_3d_autocal_running());
+ return "A Dolby Vision profile run" if(&webui_meter_lg_dv_profile_running());
+ return "An Auto-Delay run" if(&webui_meter_auto_delay_running());
+ return "Create Meter Profile" if(&_webui_ccss_create_alive());
+ return "";
+}
+
 # POST /api/remote/key {"key":"up|down|left|right|ok|back|exit|menu|next|prev|0-9|timeout"}
 # and POST /api/tvmenu/open|close from the WebUI.
 sub webui_remote_key (@) {
@@ -15940,6 +15974,13 @@ sub webui_remote_key (@) {
   }
  }
  return '{"status":"error","message":"The signal self-test is running."}' if(&webui_selftest_running());
+ my $measuring=&webui_measuring_run();
+ if($measuring ne "") {
+  # Its patch stays on the output, whatever is pressed on the TV remote.
+  &webui_tvmenu_state_write({ view => "", sel => int($st->{sel} || 0) }) if($view ne "");
+  return '{"status":"ok","view":""}' if($key eq "timeout" || $key eq "close");
+  return '{"status":"error","message":"'.$measuring.' is running and owns the patterns."}';
+ }
  $view="" if($view eq "playlist" && !$playlist_active);
  my $entries=&webui_tvmenu_entries();
  my $count=scalar(@$entries);
@@ -19138,7 +19179,9 @@ elsif($pat eq "" && $name eq "uploaded_diag_video") {
   if($sz >= 101 && $sz <= 998) {
    my $apl_pct=$sz - 100;
    $win_pct=10;
-   my $apl_signal_range=($signal_mode eq "dv") ? 1 : $signal_range;
+   # The range the codes are written in (SOURCE_RANGE): a request may name
+   # none, or another one for the link.
+   my $apl_signal_range=($signal_mode eq "dv") ? 1 : $pattern_signal_range;
    $bg_rgb=&webui_pattern_apl_bg_triplet($pr,$pg,$pb,$target_bits,$win_pct,$apl_pct,$apl_signal_range,$black_rgb);
   }
   if($win_pct>=100) {

@@ -2055,6 +2055,16 @@ sub signal_patches_refused (@) {
  return ($f && $f->{reason}) ? $f->{reason} : "The requested signal settings were refused.";
 }
 
+# Why Y'CbCr codes cannot go out under this colorimetry ("" when they can):
+# the renderer has no matrix for it and would encode BT.709 under its name.
+sub signal_ycc_colorimetry_unsent (@) {
+ my ($color_format,$colorimetry)=map { defined($_) ? $_ : "" } @_;
+ return "" if($color_format!~/^[12]\z/);
+ return "opRGB (colorimetry 7) is an RGB colorimetry" if($colorimetry eq "7");
+ return "BT.2020 constant luminance (colorimetry 8) cannot be encoded by the renderer" if($colorimetry eq "8");
+ return "";
+}
+
 # Name for the program asking: the given one, else the connected client.
 sub signal_source_label (@) {
  my $name=shift;

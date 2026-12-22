@@ -167,6 +167,7 @@ class KeepAliveHTTP(object):
             self.conn = None
 
     def post_json(self, path, payload_str, timeout=10.0):
+        """Return (HTTP status, body), (0, b"") without an answer."""
         full_path = self.prefix + path
         body = payload_str.encode("utf-8")
         headers = {
@@ -182,15 +183,13 @@ class KeepAliveHTTP(object):
                     self.conn.sock.settimeout(timeout)
                 self.conn.request("POST", full_path, body=body, headers=headers)
                 resp = self.conn.getresponse()
-                resp.read()
+                data = resp.read()
                 if resp.will_close:
                     self.close()
-                return 200 <= resp.status < 300
+                return resp.status, data
             except Exception:
                 self.close()
-                if attempt == 2:
-                    return False
-        return False
+        return 0, b""
 
 
 def atomic_write_text(path, content, mode=0o666, chown_pgen=True):
@@ -534,6 +533,7 @@ class MeterSessionWorker(object):
         self.advertised_pid = os.environ.get("PGEN_SESSION_PID", "").strip() or str(os.getpid())
         self.initial_ppid = os.getppid()
         self.companion_sequence = 0
+        self.read_request_id = ""
         self.setup_step_id = 0
         self.port_num = ""
         self.lock_fd = -1
@@ -657,6 +657,14 @@ class MeterSessionWorker(object):
         payload += "}"
         return payload
 
+    def companion_patch_failed(self, message):
+        # With the id of the read it belongs to (none while the session
+        # starts): the session goes on, and a read that waits behind this one
+        # must not take the error for its own.
+        self.patch_failure = message
+        self.write_state({"status": "error", "request_id": self.read_request_id, "message": message})
+        return False
+
     def post_companion_patch(self, r, g, b, size, signal_mode, max_luma, signal_range, input_max):
         if not input_max or input_max == "-":
             input_max = "255"
@@ -677,8 +685,7 @@ class MeterSessionWorker(object):
             % (seq, r, g, b, size, imax, code_min, code_max, signal_mode, max_luma)
         )
         if not atomic_write_text(self.companion_cmd_file, payload, mode=0o644, chown_pgen=False):
-            self.write_state({"status": "error", "message": "Could not send a patch to Patch Companion"})
-            return False
+            return self.companion_patch_failed("Could not send a patch to Patch Companion")
 
         deadline = time.monotonic() + 30.0
         last_sig = None
@@ -698,14 +705,12 @@ class MeterSessionWorker(object):
                 if isinstance(ack, dict) and parse_int(ack.get("sequence"), -1) == seq:
                     if ack.get("status") == "ok":
                         return True
-                    msg = ack.get("message") or "Patch Companion could not render the requested patch"
-                    self.write_state({"status": "error", "message": msg})
-                    return False
+                    return self.companion_patch_failed(
+                        str(ack.get("message") or "Patch Companion could not render the requested patch"))
             time.sleep(0.002)
         if self.stop_requested:
             return False
-        self.write_state({"status": "error", "message": "Patch Companion did not acknowledge the patch"})
-        return False
+        return self.companion_patch_failed("Patch Companion did not acknowledge the patch")
 
     def companion_show_alignment(self):
         if self.pattern_provider != "companion":
@@ -721,11 +726,22 @@ class MeterSessionWorker(object):
             chown_pgen=False,
         )
 
-    def post_patch(self, r, g, b, size, signal_mode, max_luma, signal_range="", transport_signal_range="", input_max="255", timeout=10.0):
+    def _patch_pause(self, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.stop_requested:
+            time.sleep(0.05)
+        return not self.stop_requested
+
+    def post_patch(self, r, g, b, size, signal_mode, max_luma, signal_range="", transport_signal_range="", input_max="255", timeout=10.0, attempts=3):
+        """True once the patch is drawn; patch_failure says why it is not."""
+        self.patch_failure = ""
         if self.pattern_provider == "companion":
             return self.post_companion_patch(r, g, b, size, signal_mode, max_luma, signal_range, input_max)
         body = self.patch_request_body(r, g, b, size, signal_mode, max_luma, signal_range, transport_signal_range, input_max)
-        return self.http.post_json("/pattern", body, timeout=timeout)
+        self.patch_failure = _meter_result.show_patch(
+            lambda: self.http.post_json("/pattern", body, timeout=timeout),
+            self._patch_pause, attempts=attempts)
+        return self.patch_failure == ""
 
     def _run_quick_cmd(self, argv, timeout=5.0):
         proc = None
@@ -1014,7 +1030,7 @@ class MeterSessionWorker(object):
                     return True
                 if not refresh_done and REFRESH_CAL_RE.search(co):
                     self.log("performing refresh-rate calibration during continuous-read recovery")
-                    self.post_patch("204", "204", "204", "100", self.signal_mode_default, self.max_luma_default, timeout=5.0)
+                    self.post_patch("204", "204", "204", "100", self.signal_mode_default, self.max_luma_default, timeout=5.0, attempts=1)
                     time.sleep(2.0)
                     self.spotread.send(" ")
                     refresh_done = True
@@ -1138,6 +1154,7 @@ class MeterSessionWorker(object):
         signal_range = arg(10, "")
         transport_signal_range = arg(11, "")
         request_id = arg(12, "")
+        self.read_request_id = request_id
         input_max = arg(13, "255")
         cmd_read_timeout = arg(14, "")
         cmd_low_light_mode = arg(15, "off")
@@ -1182,12 +1199,12 @@ class MeterSessionWorker(object):
         })
 
         if not self.post_patch(r, g, b, psize, signal_mode, max_luma, signal_range, transport_signal_range, input_max):
-            self.log("pattern provider failed for " + name)
+            self.log("pattern provider failed for %s: %s" % (name, self.patch_failure))
             if not self.stop_requested and self.pattern_provider == "local":
                 self.write_state({
                     "status": "error",
                     "request_id": request_id,
-                    "message": "Failed to display measurement patch",
+                    "message": "Failed to display measurement patch: " + self.patch_failure,
                 })
             return True
 
@@ -1463,7 +1480,12 @@ class MeterSessionWorker(object):
             if not self.respawn_spotread("continuous read timeout"):
                 self.log("continuous read-timeout recovery failed")
                 return False
-        self.write_state({"status": "error", "message": read_failure_message})
+        failure = {"status": "error", "message": read_failure_message}
+        # Without the id when the session ends here: a read that waits behind
+        # this one is lost with it, and its caller must see the error.
+        if not read_session_fatal:
+            failure["request_id"] = request_id
+        self.write_state(failure)
         if read_session_fatal:
             self.log("retiring spotread after incomplete read so no late result can reach another patch")
             return False
@@ -1650,7 +1672,7 @@ class MeterSessionWorker(object):
                         startup_log_offset = len(clean_out)
                 if (not refresh_cal_done) and REFRESH_CAL_RE.search(new_out):
                     self.log("performing refresh-rate calibration during startup")
-                    self.post_patch("204", "204", "204", "100", self.signal_mode_default, self.max_luma_default, timeout=5.0)
+                    self.post_patch("204", "204", "204", "100", self.signal_mode_default, self.max_luma_default, timeout=5.0, attempts=1)
                     time.sleep(2.0)
                     self.spotread.send(" ")
                     refresh_cal_done = True
@@ -1752,7 +1774,7 @@ class MeterSessionWorker(object):
 
             if (not refresh_cal_done) and REFRESH_CAL_RE.search(self.spotread.buf):
                 self.log("performing refresh-rate calibration")
-                self.post_patch("204", "204", "204", "100", self.signal_mode_default, self.max_luma_default, timeout=5.0)
+                self.post_patch("204", "204", "204", "100", self.signal_mode_default, self.max_luma_default, timeout=5.0, attempts=1)
                 time.sleep(2.0)
                 self.spotread.send(" ")
                 time.sleep(2.0)
@@ -1788,6 +1810,7 @@ class MeterSessionWorker(object):
                     self.log("STOP received")
                     break
                 if line == "CALIBRATE":
+                    self.read_request_id = ""
                     if self.startup_calibration_completed:
                         self.startup_calibration_completed = False
                         self.write_state({"status": "ok", "message": "Meter calibration complete"})

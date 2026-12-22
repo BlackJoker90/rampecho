@@ -114,6 +114,7 @@ sub pitpg_closed (@) {
    %pitpg_session_before=();
    $pitpg_bit_depth=0;
    $pitpg_patch_range=-1;
+   $pitpg_range_waiting=undef;
    $pitpg_auto_bpc=0;
    $pitpg_bpc_ceiling=0;
    $pitpg_ceiling_at="";
@@ -209,9 +210,26 @@ sub pitpg_refusal (@) {
  if(!&hdmi_sink_connected()) {
   return ("no_display","No display is connected to the HDMI port of the Pi (or it is off), so nothing can be shown.");
  }
+ return &pitpg_settings_refusal();
+}
+
+# Why nothing is drawn on the settings in force. () when they are fine.
+sub pitpg_settings_refusal (@) {
  my $why=&signal_patches_refused();
  return ("settings_not_applied","The current settings could not be applied, so nothing is shown. $why") if($why ne "");
+ # A conf saved before these were refused can still hold them.
+ $why=&pitpg_colorimetry_refused();
+ return ("settings_not_applied","Nothing is shown with the current settings. $why") if($why ne "");
  return ();
+}
+
+# Why the colorimetry cannot go out as YCbCr. SDR only: HDR10, HLG and Dolby
+# Vision write their own.
+sub pitpg_colorimetry_refused (@) {
+ my ($ll,$std)=&pitpg_dv_flags();
+ return "" if($ll || $std || &pitpg_setting_value("is_hdr") eq "1");
+ my $name=&signal_ycc_colorimetry_unsent(&pitpg_setting_value("color_format"),&pitpg_setting_value("colorimetry"));
+ return $name eq "" ? "" : "$name. With YCbCr choose BT.709 or BT.2020, or set Colour Format in Hardware Options to RGB.";
 }
 
 # Texts of hdmi_info, edid_info, log, kernel_log and infoframes, in
@@ -556,6 +574,11 @@ our $pitpg_kind_keys="(?:dv_status|is_ll_dovi|is_std_dovi|color_format|rgb_quant
 # The last patch (window, colours, depth): test patterns are drawn in it.
 our %pitpg_last_patch=();
 our $pitpg_apply_seq=0;
+# The scale from before an image that failed after its own was applied, or one
+# that could not be put back (pitpg_patch_range_state). Requests that name none
+# put it back first. It ends once it is back, or once something is shown in a
+# scale that was named.
+our $pitpg_range_waiting;
 
 sub pitpg_backend (@) {
  my $connection=shift;
@@ -1128,6 +1151,7 @@ sub pitpg_snapshot (@) {
  return {conf=>\%conf,settings=>{%pitpg_settings},client=>{%pitpg_client_value},mode_error=>$pitpg_mode_error,
          bit_depth=>$pitpg_bit_depth,patch_range=>$pitpg_patch_range,auto_bpc=>$pitpg_auto_bpc,
          bpc_ceiling=>$pitpg_bpc_ceiling,depth_note=>$pitpg_depth_note,session_bpc_auto=>$pitpg_session_bpc_auto,ceiling_at=>$pitpg_ceiling_at,
+         range_waiting=>$pitpg_range_waiting,
          session_bpc=>exists($pitpg_session_before{max_bpc}) ? $pitpg_session_before{max_bpc} : undef};
 }
 
@@ -1170,6 +1194,7 @@ sub pitpg_restore (@) {
  $pitpg_mode_error=$s->{mode_error};
  $pitpg_bit_depth=$s->{bit_depth};
  $pitpg_patch_range=$s->{patch_range};
+ $pitpg_range_waiting=$s->{range_waiting};
 }
 
 # What pitpg_restore could not write goes back before anything builds on it: at
@@ -1219,6 +1244,7 @@ sub pitpg_clear_patch_state (@) {
  &log("PiTPG: client bit depth and range cleared") if($pitpg_bit_depth || $pitpg_patch_range >= 0);
  $pitpg_bit_depth=0;
  $pitpg_patch_range=-1;
+ $pitpg_range_waiting=undef;
  return scalar(@pairs)/2;
 }
 
@@ -1270,6 +1296,8 @@ sub pitpg_apply_settings (@) {
  my $ll_rgb_why=&pitpg_ll_rgb_limited_refused($ll_now,&pitpg_setting_value("color_format") eq "0",
                                               &pitpg_setting_value("rgb_quant_range"));
  return $ll_rgb_why if($ll_rgb_why ne "");
+ my $colorimetry_why=&pitpg_colorimetry_refused();
+ return $colorimetry_why if($colorimetry_why ne "");
  if($pitpg_mode_error ne "") {
   # As a refusal of the signal gate: patches are refused until settings
   # that work come (the protocol puts the conf back).
@@ -1655,6 +1683,39 @@ sub pitpg_set_patch_range (@) {
  return ("");
 }
 
+# The patch scale and the range it put on the link, to go back to it after
+# an image with another scale.
+sub pitpg_patch_range_state (@) {
+ return {range=>$pitpg_patch_range,map { ($_ => $pgenerator_conf{$_} // "") } qw(rgb_quant_range dv_signal_range)};
+}
+
+sub pitpg_patch_range_back (@) {
+ my $was=shift;
+ $pitpg_range_waiting=$was;
+ my @pairs=map { ($_,$was->{$_}) } grep { ($pgenerator_conf{$_} // "") ne $was->{$_} } qw(rgb_quant_range dv_signal_range);
+ if(@pairs) {
+  if(!&pitpg_conf_write(@pairs)) {
+   &log("PiTPG: the patch scale from before the image could not be written");
+   return ("settings_not_applied","The patch scale could not be applied: the RGB range could not be written.");
+  }
+  my $why=&pitpg_apply_output("PiTPG patch scale");
+  return ("settings_not_applied","The patch scale could not be applied. $why") if($why ne "");
+ }
+ $pitpg_patch_range=$was->{range};
+ $pitpg_range_waiting=undef;
+ &log("PiTPG: patch scale of the last patch is back");
+ return ("");
+}
+
+# The scale a request names; without one, the scale in force, after one still
+# to be put back.
+sub pitpg_use_patch_range (@) {
+ my $r=shift // -1;
+ return &pitpg_set_patch_range($r) if($r >= 0 && $r != $pitpg_patch_range);
+ return &pitpg_patch_range_back($pitpg_range_waiting) if($r < 0 && $pitpg_range_waiting);
+ return ("");
+}
+
 # The client's patch depth: the link follows it outside Dolby Vision.
 # A depth the output cannot carry is refused for this patch alone, checked on
 # a copy of the conf before anything is written: no write, no restore (which
@@ -1890,10 +1951,8 @@ sub pitpg_show (@) {
 sub pitpg_patch (@) {
  my $p=shift;
  &pitpg_hdr_cycle_stop("PiTPG patch",1,1);
- if($p->{range} >= 0 && $p->{range} != $pitpg_patch_range) {
-  my @e=&pitpg_set_patch_range($p->{range});
-  return @e if($e[0] ne "");
- }
+ my @re=&pitpg_use_patch_range($p->{range});
+ return @re if($re[0] ne "");
  if($p->{bits} != $pitpg_bit_depth) {
   my @e=&pitpg_set_bit_depth($p->{bits});
   return @e if($e[0] ne "");
@@ -1906,11 +1965,17 @@ sub pitpg_patch (@) {
  # -1 centres (as pitpgd).
  $x=int(($W-$w)/2) if($x == -1);
  $y=int(($H-$h)/2) if($y == -1);
- %pitpg_last_patch=(x=>$x,y=>$y,w=>$w,h=>$h,rgb=>[@{$p->{rgb}}],bg=>[@{$p->{bg}}],bits=>$p->{bits},apply_seq=>$pitpg_apply_seq);
+ my %before=%pitpg_last_patch;
+ %pitpg_last_patch=(x=>$x,y=>$y,w=>$w,h=>$h,rgb=>[@{$p->{rgb}}],bg=>[@{$p->{bg}}],bits=>$p->{bits},scale=>&pitpg_patch_range_state(),apply_seq=>$pitpg_apply_seq);
  # Standard DV: the patch's own codes at its own depth.
  my $fb=&pitpg_dv_tv_led() ? $p->{bits} : &pitpg_fb_bits();
  my $frame=&pitpg_show($fb,[&pitpg_patch_frame($W,$H,$fb)]);
- return ("failed",&pitpg_not_shown("The patch")) if(!$frame);
+ if(!$frame) {
+  # Not the one to come back to after an image.
+  %pitpg_last_patch=%before;
+  return ("failed",&pitpg_not_shown("The patch"));
+ }
+ $pitpg_range_waiting=undef;
  &log("PiTPG: patch ".join(",",@{$p->{rgb}})." bg ".join(",",@{$p->{bg}})." $p->{bits}-bit at $x,$y ${w}x$h");
  return ("",$frame,&pitpg_peak_note($p));
 }
@@ -1999,7 +2064,19 @@ sub pitpg_level_code (@) {
 
 sub pitpg_restore_last_patch (@) {
  my ($W,$H,$label)=@_;
+ # A patch as any other: while the settings are refused nothing is drawn.
+ # The patch's own depth or scale put back would also pass the gate on the
+ # settings that were kept and so end the refusal.
+ my @refused=&pitpg_settings_refusal();
+ return @refused if(@refused);
  my $patch_current=(%pitpg_last_patch && ($pitpg_last_patch{apply_seq} // -1) == $pitpg_apply_seq) ? 1 : 0;
+ # An image or test pattern shown since can have changed the patch scale. With
+ # the patch back on its own, no other one is waiting.
+ my $scale=$patch_current ? $pitpg_last_patch{scale} : $pitpg_range_waiting;
+ if($scale && ($pitpg_range_waiting || $scale->{range} != $pitpg_patch_range)) {
+  my @e=&pitpg_patch_range_back($scale);
+  return @e if($e[0] ne "");
+ }
  if($patch_current && defined($pitpg_last_patch{bits}) && $pitpg_last_patch{bits} != $pitpg_bit_depth) {
   my @e=&pitpg_set_bit_depth($pitpg_last_patch{bits},"patch");
   return @e if($e[0] ne "");
@@ -2027,6 +2104,8 @@ sub pitpg_test_pattern (@) {
  my $max=$p->{max} // 255;
  return ("failed","Test pattern levels must be min < max < ".(2**$bits).".") if($min >= $max || $max >= 2**$bits);
  return ("failed","GRANGER is not available while Dolby Vision is on here.") if($name eq "GRANGER" && &legacy_external_dv_active());
+ my @re=&pitpg_use_patch_range();
+ return @re if($re[0] ne "");
  if(defined($p->{bits}) && $p->{bits} != $pitpg_bit_depth) {
   my @e=&pitpg_set_bit_depth($p->{bits},"test pattern");
   return @e if($e[0] ne "");
@@ -2264,6 +2343,13 @@ sub pitpg_hdr_cycle_stop (@) {
  return &webui_hdr_cycle_end($why,$reload ? 1 : 0,undef,$keep_plate ? 1 : 0) ? 1 : 0;
 }
 
+# Whether a Metadata Cycle has a record. One that cannot be looked for counts:
+# only "no such file" says that there is none.
+sub pitpg_hdr_cycle_runs () {
+ return 0 if(!defined(&webui_hdr_cycle_state_file));
+ return (-e &webui_hdr_cycle_state_file() || !$!{ENOENT}) ? 1 : 0;
+}
+
 # Whether built-in PiTPG images (check patterns, HDR Steps) should render
 # legal/limited codes (16..235 / 64..940) or full-range codes (0..255 / 0..1023).
 # Follows pitpg_peak_note's rule: in TV-led DV limited only for scale Legal (1);
@@ -2298,36 +2384,83 @@ sub pitpg_images_list (@) {
  return ("",$names);
 }
 
-# Check if the current patch_range conflicts with the current link (pitpgd
-# patch_range_check@0x405600).
+# Check if a patch_range (default: the current one) conflicts with the current
+# link (pitpgd patch_range_check@0x405600).
 sub pitpg_check_patch_range_conflict (@) {
- return ("") if($pitpg_patch_range < 0 || $pitpg_patch_range > 2);
- if(&pitpg_dv_tv_led() && $pitpg_patch_range == 2) {
+ my $r=shift // $pitpg_patch_range;
+ return ("") if($r < 0 || $r > 2);
+ if(&pitpg_dv_tv_led() && $r == 2) {
   return ("range","Dolby Vision TV-led has no room for Extended range values (the Pi converts patch values to Dolby's own signal). Set Patch Scale in ColourSpace Settings to Full (a full-range Dolby signal, finest steps) or Legal (a limited-range Dolby signal).");
  }
- if(!&pitpg_dv_tv_led() && ($pgenerator_conf{"color_format"} || "0") ne "0" && $pitpg_patch_range == 0) {
+ if(!&pitpg_dv_tv_led() && ($pgenerator_conf{"color_format"} || "0") ne "0" && $r == 0) {
   return ("range","ColourSpace is set to Full range, but YCbCr is always sent as limited range. Set Patch Scale in ColourSpace Settings to Legal.");
  }
  return ("");
 }
 
+# Why the settings in force rule an image out, asked before the output changes
+# for it: (code,message), () when they do not. Bits: its deepest file. Diag: the
+# WebUI's name of a diagnostic pattern. ofApp's image path in Dolby Vision is
+# 8-bit, so 10-bit images are refused there rather than silently quantized.
+sub pitpg_image_refused (@) {
+ my ($hdr_kind,$bits,$diag)=@_;
+ my $dv=&legacy_external_dv_active();
+ my $hdr=(int($pgenerator_conf{"is_hdr"} || 0) == 1) ? 1 : 0;
+ if($hdr_kind) {
+  return ("failed","The PiTPG HDR Steps patterns are for HDR10 (PQ); they are not available in Dolby Vision modes.") if($dv);
+  return ("failed","The PiTPG HDR Steps patterns are available only in HDR10 (PQ).") if(!$hdr || int($pgenerator_conf{"eotf"} // 0) != 2);
+  # The Metadata Cycle (kind 2) names its own peak. A cycle that runs gives
+  # the client's values back when it ends for this image.
+  if($hdr_kind != 2) {
+   my @no=&pitpg_hdr_steps_refused(&pitpg_hdr_cycle_runs() ? &webui_hdr_cycle_user_values() : {});
+   return @no if(@no);
+  }
+ }
+ # As webui_pattern, which draws these.
+ return ("failed",($diag eq "range_check" ? "The Range Check is" : "G1 patterns are")." available only in SDR") if(($diag // "")=~/^(?:g1_|range_check\z)/ && ($dv || $hdr));
+ return () if($bits < 10);
+ return ("bit_depth","10-bit images are not supported while Dolby Vision is active (the renderer uses an 8-bit image path in Dolby Vision). Use an 8-bit image or switch to SDR/HDR10.") if($dv);
+ my (undef,$refused)=&pitpg_image_link_depth();
+ return () if($refused eq "");
+ &log("PiTPG: 10-bit image refused, the output stays as it is: $refused");
+ return ("bit_depth","This image needs a 10-bit output, but the output cannot be 10-bit here. $refused Use an 8-bit image, or choose a mode that carries 10-bit.");
+}
+
+# A clip play_video would not accept, asked with its own source check, or one
+# that a later request for the output has overtaken during that check, as
+# play_video gives up then: (code,message), () when it plays.
+sub pitpg_clip_refused (@) {
+ my $clip=shift;
+ return ("failed","Video playback is not available.") if(!defined(&play_video));
+ my $latest=&output_request_latest();
+ my $check=&sudo("CHECK_VIDEO_SOURCE",$clip,"rate") // "";
+ chomp($check);
+ $check="Video start superseded by a later pattern request" if(&output_request_latest() != $latest);
+ return () if($check=~/^OK(?::|\z)/);
+ $check=~s/^ERR://;
+ return ("failed","The video clip could not be started: ".($check eq "" ? "Video source check failed" : $check).".");
+}
+
+# The depth a 10-bit image puts on the link, and why the output cannot carry it
+# ("" when it can): the one from before an 8-bit depth stated for patches (10
+# where that was 12 and only 10 fits), else 10.
+sub pitpg_image_link_depth (@) {
+ my $own=($pitpg_bit_depth == 8 && exists($pitpg_client_value{max_bpc})) ? int($pitpg_client_value{max_bpc} || 8) : 0;
+ return (10,"") if($own < 10 && &pitpg_link_bits() >= 10);
+ my $target=($own >= 10) ? $own : 10;
+ my $refused=&pitpg_depth_refused($target);
+ return (10,"") if($refused ne "" && $target == 12 && &pitpg_depth_refused(10) eq "");
+ return ($target,$refused);
+}
+
 # A 10-bit image ends any 8-bit depth override stated for patches, then
-# requires a 10-bit non-DV link (ofApp's image path in Dolby Vision is 8-bit,
-# so 10-bit images are refused there rather than silently quantized).
+# requires a 10-bit link.
 sub pitpg_require_image_bits (@) {
  my ($bits)=@_;
  return ("") if(($bits || 8) < 10);
- if(&legacy_external_dv_active()) {
-  return ("bit_depth","10-bit images are not supported while Dolby Vision is active (the renderer uses an 8-bit image path in Dolby Vision). Use an 8-bit image or switch to SDR/HDR10.");
- }
  if($pitpg_bit_depth == 8 && exists($pitpg_client_value{max_bpc}) && int($pitpg_client_value{max_bpc} || 8) >= 10) {
   my $orig=$pitpg_client_value{max_bpc};
-  my $target=$orig;
-  my $refused=&pitpg_depth_refused($target);
-  if($refused ne "" && int($target) == 12) {
-   my $r10=&pitpg_depth_refused(10);
-   if($r10 eq "") { $target=10; $refused=""; }
-  }
+  my ($target,$refused)=&pitpg_image_link_depth();
   if($refused ne "") {
    &log("PiTPG: 10-bit image refused, the output stays as it is: $refused");
    return ("bit_depth","This image needs a 10-bit output, but the output cannot be 10-bit here. $refused Use an 8-bit image, or choose a mode that carries 10-bit.");
@@ -2416,14 +2549,26 @@ sub pitpg_ted16_image_file (@) {
  return $src;
 }
 
+# (MaxDML,MaxCLL) as the renderer sends them: its default only for a key that
+# is not set (updateHDR_Infoframe; the Bookworm image's renderer has 0 for
+# MaxCLL), a 0 the client set as 0 (no plate names another peak, as the
+# WebUI's HDR Steps).
+sub pitpg_hdr_steps_metadata (@) {
+ my %conf=(%pgenerator_conf,%{$_[0] || {}});
+ require PGSignalCheck;
+ my %unset=(max_luma=>1000,max_cll=>PGSignalCheck::os_is_bookworm() ? 0 : 1000);
+ return map { (defined($conf{$_}) && $conf{$_} ne "") ? int($conf{$_}) : $unset{$_} } qw(max_luma max_cll);
+}
+
+# HDR Steps with a peak it has no bars for: (code,message), () otherwise.
+sub pitpg_hdr_steps_refused (@) {
+ my ($peak)=&pitpg_hdr_steps_metadata($_[0]);
+ return () if($peak >= 1 && $peak <= 10000);
+ return ("failed","HDR Steps needs a mastering display peak (MaxDML) from 1 to 10000 cd/m2; it is set to $peak.");
+}
+
 sub pitpg_hdr_steps_show (@) {
  my ($kind,$W,$H)=@_;
- if(&legacy_external_dv_active()) {
-  return ("failed","The PiTPG HDR Steps patterns are for HDR10 (PQ); they are not available in Dolby Vision modes.");
- }
- if(int($pgenerator_conf{"is_hdr"} || 0) != 1 || int($pgenerator_conf{"eotf"} // 0) != 2) {
-  return ("failed","The PiTPG HDR Steps patterns are available only in HDR10 (PQ).");
- }
  my @be=&pitpg_require_image_bits(10);
  return @be if($be[0] ne "");
  if($kind == 2) {
@@ -2443,10 +2588,7 @@ sub pitpg_hdr_steps_show (@) {
   &log("PiTPG: HDR Steps Metadata Cycle started");
   return ("",$frame);
  }
- my $peak=int($pgenerator_conf{"max_luma"} || 1000);
- $peak=1000 if($peak < 1);
- $peak=10000 if($peak > 10000);
- my $cll=int($pgenerator_conf{"max_cll"} || $peak);
+ my ($peak,$cll)=&pitpg_hdr_steps_metadata();
  my $lim=&pitpg_image_is_limited();
  my @levels=PGHdrPatterns::hdr_steps_levels($peak);
  my $file=&calman_g1_cache_dir()."/pitpg_hdr_steps_${W}x${H}_${peak}_${cll}_".($lim ? "lim" : "full").".png";
@@ -2497,67 +2639,85 @@ sub pitpg_diag_pattern_show (@) {
  return ("",$frame);
 }
 
+# What rules an image out is asked before the output changes for it. One that
+# fails later is answered with its reason and nothing else is drawn: another
+# client can have the output by then. The scale from before it comes back with
+# the next request.
 sub pitpg_image_show (@) {
+ my $p=shift;
+ my $was=$pitpg_range_waiting || &pitpg_patch_range_state();
+ my @r=&pitpg_image_draw($p);
+ if($r[0] eq "") { $pitpg_range_waiting=undef; }
+ elsif($pitpg_patch_range != $was->{range}) { $pitpg_range_waiting=$was; }
+ return @r;
+}
+
+sub pitpg_image_draw (@) {
  my $p=shift;
  my @in_frames=@{$p->{frames} || []};
  return ("bad_request","The template has no image.") if(!@in_frames);
  my @diag_names=grep { $_ ne "" } map { PGPiTPGImages::diag_pattern_name($_->{file}) } @in_frames;
  return ("bad_request","Built-in diagnostic charts cannot be combined in a multi-frame template.") if(@diag_names && @in_frames > 1);
- &pitpg_hdr_cycle_stop("PiTPG image",1,1);
- if($p->{range} >= 0 && $p->{range} != $pitpg_patch_range) {
-  my @e=&pitpg_set_patch_range($p->{range});
-  return @e if($e[0] ne "");
- } else {
-  my @re=&pitpg_check_patch_range_conflict();
-  return @re if($re[0] ne "");
- }
  my ($W,$H)=&pitpg_screen();
  my $opts=&pitpg_image_opts();
- return &pitpg_diag_pattern_show($diag_names[0]) if(@diag_names);
+ my ($clip_base,$clip_path,$hdr_kind);
+ if(!@diag_names) {
+  ($clip_base,$clip_path)=PGPiTPGImages::clip_resolve($in_frames[0]{file},$opts);
+  $hdr_kind=PGPiTPGImages::hdr_steps_kind($in_frames[0]{file}) if(!defined($clip_base));
+ }
+ # The files are found and read before the output changes for them: a new
+ # scale restarts the renderer, and the patch on screen would be gone. A
+ # Metadata Cycle that runs ends after that too: ended for an image that is
+ # refused, its plate would stay and name metadata no longer sent.
+ my ($max_bits,@resolved)=($hdr_kind ? 10 : 8);
+ if(defined($clip_base)) {
+  my @no=&pitpg_clip_refused($clip_base);
+  return @no if(@no);
+ } elsif(!@diag_names && !$hdr_kind) {
+  my ($code,$message,$frames);
+  ($code,$message,$max_bits,$frames)=&pitpg_image_files(\@in_frames,$W,$H,$opts);
+  return ($code,$message) if($code ne "");
+  @resolved=@$frames;
+ }
+ # HDR Steps names the metadata on the output, so a cycle that runs has to give
+ # the client's back for it. One lock from the question to the cycle's end: a
+ # step changes the record and the conf one after the other, and can end the
+ # cycle itself.
+ my $steps=(($hdr_kind // 0) == 1) ? 1 : 0;
+ my $lock=($steps && defined(&webui_hdr_cycle_lock)) ? &webui_hdr_cycle_lock() : undef;
+ return ("failed","The HDR Metadata Cycle that runs could not be locked, so HDR Steps was not drawn.") if($steps && !$lock && &pitpg_hdr_cycle_runs());
+ my @refused=&pitpg_image_refused($hdr_kind,$max_bits,$diag_names[0]);
+ return @refused if(@refused);
+ # The scale this image will have: its own, one still to be put back, or the
+ # one in force.
+ my $scale=(($p->{range} // -1) >= 0) ? $p->{range} : ($pitpg_range_waiting || {})->{range};
+ my @re=&pitpg_check_patch_range_conflict($scale);
+ return @re if($re[0] ne "");
+ if($steps) {
+  # Not drawn when they are not given back, or when the record stays and the
+  # cycle would go on. The values given back are asked as well.
+  return ("failed","The HDR Metadata Cycle that runs could not be ended, so HDR Steps was not drawn.") if(&pitpg_hdr_cycle_runs() && (!&webui_hdr_cycle_end_locked("PiTPG image",1,undef,1) || &pitpg_hdr_cycle_runs()));
+  undef $lock;
+  @refused=&pitpg_hdr_steps_refused();
+  return @refused if(@refused);
+ } else { &pitpg_hdr_cycle_stop("PiTPG image",1,1); }
+ @re=&pitpg_use_patch_range($p->{range});
+ return @re if($re[0] ne "");
 
  # Video clip (listed in images_list with ".png" appended): play via play_video.
- my ($clip_base,$clip_path)=PGPiTPGImages::clip_resolve($in_frames[0]{file},$opts);
  if(defined($clip_base)) {
-  return ("failed","Video playback is not available.") if(!defined(&play_video));
   my $res=&play_video("pg_diag_video_player",$clip_base,"1h-1",$W,$H,undef,1) // "";
   return ("failed","The video clip could not be started: $res.") if($res ne "OK");
   &log("PiTPG: playing clip $clip_base");
   return ("",{seq=>0,time_us=>&pitpg_monotonic_us(),period_us=>0});
  }
 
+ return &pitpg_diag_pattern_show($diag_names[0]) if(@diag_names);
+
  # Built-in PiTPG HDR Steps / Metadata Cycle.
- my $hdr_kind=PGPiTPGImages::hdr_steps_kind($in_frames[0]{file});
  return &pitpg_hdr_steps_show($hdr_kind,$W,$H) if($hdr_kind);
 
- # Regular images (user images, Ted's pack, or built-in PiTPG check patterns).
- my $ted_fb=&pitpg_image_target_fb();
  my $full=&pitpg_image_is_limited() ? 0 : 1;
- my $max_bits=8;
- my @resolved;
- for my $fr (@in_frames) {
-  my $f=$fr->{file};
-  my $chk=PGPiTPGImages::check_pattern_name($f);
-  my ($img_path,$ted_set);
-  if($chk eq "") {
-   my $res=PGPiTPGImages::resolve_path($f,$opts);
-   return ("bad_request","Image path not allowed: $f") if(!$res);
-   ($img_path,$ted_set)=PGPiTPGImages::ted_match_path($res,$W,$H,$ted_fb);
-   if(!defined($img_path) || $img_path eq "" || !-f $img_path) {
-    $chk=PGPiTPGImages::missing_image_check($res,$opts);
-    return ("failed","Image could not be found: $f") if($chk eq "");
-   }
-  }
-  if($chk ne "") {
-   my $cbits=($chk eq "PiTPG Bit Depth Check.png") ? 10 : 8;
-   $max_bits=10 if($cbits == 10);
-   push(@resolved,{check=>$chk,w=>$W,h=>$H,bits=>$cbits,ms=>$fr->{ms}});
-   next;
-  }
-  my $info=PGPiTPGImages::probe_image_file($img_path);
-  return ("failed","Image could not be read: $f") if(!$info);
-  $max_bits=10 if($info->{bits} == 10);
-  push(@resolved,{path=>$img_path,ted_set=>$ted_set,w=>$info->{w},h=>$info->{h},bits=>$info->{bits},ms=>$fr->{ms}});
- }
  if($max_bits == 10) {
   my @be=&pitpg_require_image_bits(10);
   return @be if($be[0] ne "");
@@ -2588,6 +2748,40 @@ sub pitpg_image_show (@) {
  return ("failed",&pitpg_not_shown("The image")) if(!$frame);
  &log("PiTPG: image_show ".scalar(@draw_frames)." frame(s) ($max_bits-bit max): ".$in_frames[0]{file});
  return ("",$frame);
+}
+
+# Regular images (user images, Ted's pack, or built-in PiTPG check patterns):
+# ("",undef,deepest bits,[frames]) or (code,message).
+sub pitpg_image_files (@) {
+ my ($in_frames,$W,$H,$opts)=@_;
+ my $ted_fb=&pitpg_image_target_fb();
+ my $max_bits=8;
+ my @resolved;
+ for my $fr (@$in_frames) {
+  my $f=$fr->{file};
+  my $chk=PGPiTPGImages::check_pattern_name($f);
+  my ($img_path,$ted_set);
+  if($chk eq "") {
+   my $res=PGPiTPGImages::resolve_path($f,$opts);
+   return ("bad_request","Image path not allowed: $f") if(!$res);
+   ($img_path,$ted_set)=PGPiTPGImages::ted_match_path($res,$W,$H,$ted_fb);
+   if(!defined($img_path) || $img_path eq "" || !-f $img_path) {
+    $chk=PGPiTPGImages::missing_image_check($res,$opts);
+    return ("failed","Image could not be found: $f") if($chk eq "");
+   }
+  }
+  if($chk ne "") {
+   my $cbits=($chk eq "PiTPG Bit Depth Check.png") ? 10 : 8;
+   $max_bits=10 if($cbits == 10);
+   push(@resolved,{check=>$chk,w=>$W,h=>$H,bits=>$cbits,ms=>$fr->{ms}});
+   next;
+  }
+  my $info=PGPiTPGImages::probe_image_file($img_path);
+  return ("failed","Image could not be read: $f") if(!$info);
+  $max_bits=10 if($info->{bits} == 10);
+  push(@resolved,{path=>$img_path,ted_set=>$ted_set,w=>$info->{w},h=>$info->{h},bits=>$info->{bits},ms=>$fr->{ms}});
+ }
+ return ("",undef,$max_bits,\@resolved);
 }
 
 sub pitpg_image_off (@) {

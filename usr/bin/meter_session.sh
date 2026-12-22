@@ -442,13 +442,39 @@ patch_request_body() {
  printf '%s' "$payload"
 }
 
+# The daemon answers a patch it did not draw with HTTP 200 as well, as
+# "status":"error" (settings refused, renderer not started), or with the name
+# of the pattern drawn instead of it once the output was stopped ("stop",
+# "stabilization"). A reply cut short is no answer.
+# Returns 0 for a drawn patch; PATCH_FAILURE says why it was not
+# (pgen_meter_result.py patch_answer reads the answer the same way).
+patch_drawn() {
+ local answer="$1"
+ PATCH_FAILURE=""
+ [[ "$answer" == '{"status":"ok","pattern":"patch"'*'}' ]] && return 0
+ if [[ "$answer" == '{"status":"ok"'*'}' ]]; then
+  PATCH_FAILURE="the output was stopped"
+  return 1
+ fi
+ PATCH_FAILURE=$(printf '%s' "$answer" | sed -n 's/.*"message"[[:space:]]*:[[:space:]]*"\([^"\\]*\).*/\1/p')
+ PATCH_FAILURE="${PATCH_FAILURE:-the generator did not answer}"
+ return 1
+}
+
 post_patch() {
  if [[ "$PATTERN_PROVIDER" == "companion" ]]; then
   post_companion_patch "$@"
   return $?
  fi
- curl -s "$API_BASE/pattern" -X POST -H 'Content-Type: application/json' \
-  -d "$(patch_request_body "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9")" >/dev/null 2>&1
+ local body answer attempt
+ body=$(patch_request_body "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9")
+ for attempt in 1 2 3; do
+  (( attempt > 1 )) && sleep 1
+  answer=$(curl -s --max-time 10 "$API_BASE/pattern" -X POST -H 'Content-Type: application/json' -d "$body" 2>/dev/null)
+  patch_drawn "$answer" && return 0
+  [[ "$answer" == *'"refused":true'* ]] && break
+ done
+ return 1
 }
 
 post_patch_timeout() {
@@ -458,6 +484,14 @@ post_patch_timeout() {
  fi
  timeout 5 curl -s "$API_BASE/pattern" -X POST -H 'Content-Type: application/json' \
   -d "$(patch_request_body "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9")" >/dev/null 2>&1 || true
+}
+
+# With the id of the read it belongs to (none while the session starts): the
+# session goes on, and a read that waits behind this one must not take the
+# error for its own.
+companion_patch_failed() {
+ PATCH_FAILURE="$1"
+ write_state "{\"status\":\"error\",\"request_id\":\"${REQUEST_ID:-}\",\"message\":\"$1\"}"
 }
 
 post_companion_patch() {
@@ -474,9 +508,9 @@ post_companion_patch() {
  COMPANION_SEQUENCE=$sequence
  payload="{\"status\":\"patch\",\"sequence\":$sequence,\"r\":$r,\"g\":$g,\"b\":$b,\"size\":$size,\"input_max\":$input_max,\"code_min\":$code_min,\"code_max\":$code_max,\"signal_mode\":\"$signal_mode\",\"max_luma\":$max_luma}"
  tmp="${COMPANION_COMMAND_FILE}.$$.$sequence.tmp"
- printf '%s' "$payload" > "$tmp" || { write_state '{"status":"error","message":"Could not send a patch to Patch Companion"}'; return 1; }
+ printf '%s' "$payload" > "$tmp" || { companion_patch_failed "Could not send a patch to Patch Companion"; return 1; }
  chmod 644 "$tmp" 2>/dev/null || true
- mv -f "$tmp" "$COMPANION_COMMAND_FILE" || { write_state '{"status":"error","message":"Could not send a patch to Patch Companion"}'; return 1; }
+ mv -f "$tmp" "$COMPANION_COMMAND_FILE" || { companion_patch_failed "Could not send a patch to Patch Companion"; return 1; }
  # Windows can briefly pause the Companion while changing HDR or fullscreen
  # swapchains. Keep the patch pending long enough for polling to resume rather
  # than aborting an otherwise valid measurement run after ten seconds.
@@ -489,13 +523,13 @@ post_companion_patch() {
     ack_status=$(printf '%s' "$ack" | sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
     [[ "$ack_status" == "ok" ]] && return 0
     ack_message=$(printf '%s' "$ack" | sed -n 's/.*"message"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-    write_state "{\"status\":\"error\",\"message\":\"${ack_message:-Patch Companion could not render the requested patch}\"}"
+    companion_patch_failed "${ack_message:-Patch Companion could not render the requested patch}"
     return 1
    fi
   fi
   sleep 0.05
  done
- write_state '{"status":"error","message":"Patch Companion did not acknowledge the patch"}'
+ companion_patch_failed "Patch Companion did not acknowledge the patch"
  return 1
 }
 
@@ -1207,6 +1241,7 @@ fi
 while read -t "$IDLE_TIMEOUT" -u 4 line; do
  case "$line" in
   CALIBRATE)
+   REQUEST_ID=""
    # A cold session can be forced through calibration before its command loop
    # starts. In that case the queued button request is already satisfied and
    # must not immediately ask the operator to calibrate a second time.
@@ -1270,7 +1305,9 @@ while read -t "$IDLE_TIMEOUT" -u 4 line; do
   # from its last READ command. This also makes repeated reads of one patch
   # behave the same for the local renderer and Patch Companion.
 	  if ! post_patch "$R" "$G" "$B" "$PSIZE" "$SIGNAL_MODE" "$MAX_LUMA" "$SIGNAL_RANGE" "$TRANSPORT_SIGNAL_RANGE" "$INPUT_MAX"; then
-	   log "pattern provider failed for $NAME"
+	   log "pattern provider failed for $NAME: $PATCH_FAILURE"
+	   # The Patch Companion path has written its own error.
+	   [[ "$PATTERN_PROVIDER" == "companion" ]] || write_state "{\"status\":\"error\",\"request_id\":\"$REQUEST_ID\",\"message\":\"Failed to display measurement patch: $PATCH_FAILURE\"}"
 	   continue
 	  fi
 
@@ -1537,10 +1574,10 @@ print(json.dumps(out))
      if [[ -n "$OUT" ]]; then
       write_state "$OUT"
      else
-      write_state '{"status":"error","message":"Parse failed"}'
+      write_state "{\"status\":\"error\",\"request_id\":\"$REQUEST_ID\",\"message\":\"Parse failed\"}"
      fi
     else
-     write_state '{"status":"error","message":"No result line"}'
+     write_state "{\"status\":\"error\",\"request_id\":\"$REQUEST_ID\",\"message\":\"No result line\"}"
     fi
    else
     if [[ -z "${READ_FAILURE_MESSAGE:-}" ]]; then
@@ -1562,7 +1599,11 @@ print(json.dumps(out))
 	      exit 1
 	     fi
 	    fi
-    write_state "{\"status\":\"error\",\"message\":\"$READ_FAILURE_MESSAGE\"}"
+    # Without the id when the session ends here: a read that waits behind this
+    # one is lost with it, and its caller must see the error.
+    FAILED_ID=""
+    (( READ_SESSION_FATAL == 1 )) || FAILED_ID="\"request_id\":\"$REQUEST_ID\","
+    write_state "{\"status\":\"error\",$FAILED_ID\"message\":\"$READ_FAILURE_MESSAGE\"}"
     if (( READ_SESSION_FATAL == 1 )); then
      log "retiring spotread after incomplete read so no late result can reach another patch"
      exit 1

@@ -349,13 +349,43 @@ patch_request_body() {
  printf '%s' "$payload"
 }
 
+# The daemon answers a patch it did not draw with HTTP 200 as well, as
+# "status":"error" (settings refused, renderer not started), or with the name
+# of the pattern drawn instead of it once the output was stopped ("stop",
+# "stabilization"). A reply cut short is no answer.
+# Returns 0 for a drawn patch; PATCH_FAILURE says why it was not
+# (pgen_meter_result.py patch_answer reads the answer the same way).
+patch_drawn() {
+ local answer="$1"
+ PATCH_FAILURE=""
+ [[ "$answer" == '{"status":"ok","pattern":"patch"'*'}' ]] && return 0
+ if [[ "$answer" == '{"status":"ok"'*'}' ]]; then
+  PATCH_FAILURE="the output was stopped"
+  return 1
+ fi
+ PATCH_FAILURE=$(printf '%s' "$answer" | sed -n 's/.*"message"[[:space:]]*:[[:space:]]*"\([^"\\]*\).*/\1/p')
+ PATCH_FAILURE="${PATCH_FAILURE:-the generator did not answer}"
+ return 1
+}
+
+# A patch that is about to be measured: the series ends when it is not drawn.
 post_patch() {
  if [[ "$PATTERN_PROVIDER" == "companion" ]]; then
   post_companion_patch "$@"
   return $?
  fi
- curl -s --max-time 8 "$API_BASE/pattern" -X POST -H 'Content-Type: application/json' \
-  -d "$(patch_request_body "$1" "$2" "$3" "$4" "$5" "$6" "$7" "${8:-$TRANSPORT_SIGNAL_RANGE}" "$9")" >/dev/null 2>&1
+ local body answer attempt
+ body=$(patch_request_body "$1" "$2" "$3" "$4" "$5" "$6" "$7" "${8:-$TRANSPORT_SIGNAL_RANGE}" "$9")
+ for attempt in 1 2 3; do
+  if (( attempt > 1 )); then
+   sleep 1
+   series_stop_requested && series_cancel_exit
+  fi
+  answer=$(curl -s --max-time 8 "$API_BASE/pattern" -X POST -H 'Content-Type: application/json' -d "$body" 2>/dev/null)
+  patch_drawn "$answer" && return 0
+  [[ "$answer" == *'"refused":true'* ]] && break
+ done
+ companion_pattern_failure "Patch not shown: $PATCH_FAILURE"
 }
 
 post_patch_timeout() {
@@ -1253,14 +1283,14 @@ post_insert_patch() {
  input_max=$(patch_insert_input_max_for_level "$precomputed")
  duration_sec=$(milliseconds_to_seconds "$duration_ms")
  echo "[$(date '+%H:%M:%S.%3N')] pattern insertion: reason=$reason level=${level}% code=$code input_max=$input_max duration=${duration_sec}s" >> /tmp/meter_series_debug.log
- post_patch "$code" "$code" "$code" 100 "$SIGNAL_MODE" "$MAX_LUMA" "$PATTERN_SIGNAL_RANGE" "$TRANSPORT_SIGNAL_RANGE" "$input_max" 1
+ post_patch_timeout "$code" "$code" "$code" 100 "$SIGNAL_MODE" "$MAX_LUMA" "$PATTERN_SIGNAL_RANGE" "$TRANSPORT_SIGNAL_RANGE" "$input_max" 1
  sleep "$duration_sec"
  # Clear the insertion flash before restoring the measurement patch. Without
  # this transition, a near-black read starts while the panel and meter still
  # carry the bright insertion state, producing repeatable but false XYZ.
  local black_code=0
  if [[ "${SIGNAL_MODE,,}" == "dv" ]]; then black_code=256; fi
- post_patch "$black_code" "$black_code" "$black_code" 100 "$SIGNAL_MODE" "$MAX_LUMA" "$PATTERN_SIGNAL_RANGE" "$TRANSPORT_SIGNAL_RANGE" "$input_max" 1
+ post_patch_timeout "$black_code" "$black_code" "$black_code" 100 "$SIGNAL_MODE" "$MAX_LUMA" "$PATTERN_SIGNAL_RANGE" "$TRANSPORT_SIGNAL_RANGE" "$input_max" 1
  sleep 0.5
  PATCH_INSERT_FIRED=1
 }

@@ -651,6 +651,9 @@ sub save_user_state {
  foreach my $k (qw(color_format max_bpc rgb_quant_range colorimetry sdr_colorimetry dv_transport)) {
   $restore{$k}="$cfg->{$k}" if(defined($cfg->{$k}) && "$cfg->{$k}" ne "");
  }
+ # The test's HDR10 and HLG modes set the mastering primaries to P3-D65. (In
+ # SDR and Dolby Vision the daemon sets them, whatever is posted.)
+ $restore{primaries}="$cfg->{primaries}" if($mode=~/^(?:hdr10|hlg)\z/ && ($cfg->{primaries} // "")=~/^[0-5]\z/);
  # The result holds for this output mode: the WebUI names it and flags the
  # result once the output runs another mode.
  $state{mode_idx}="$cfg->{mode_idx}" if(defined($cfg->{mode_idx}));

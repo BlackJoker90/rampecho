@@ -86,8 +86,11 @@ sub create_pattern_file (@) {
  my $requested_by=(($requested_by=shift) eq "") ? $requested_by_default : $requested_by;
  my $source_range=shift;
  my $source_max=int(shift || 0);
- # Network Server geometry has already been converted to output pixels.
- my $scaling_disabled=($requested_by eq "RGB" || $requested_by eq "lightspace") ? 1 : 0;
+ # Geometry the daemon worked out itself is in output pixels already. Only a
+ # client's own coordinates (TESTPATTERN) are scaled from the resolution this
+ # thread last read: $max_x/$max_y are per thread, $w_s/$h_s are shared, so
+ # after a mode change in another thread they differ.
+ my $scaling_disabled=($requested_by=~/^(?:RGB|lightspace|resolve|calman|play_video)\z/) ? 1 : 0;
  my ($min_rgb,$max_rgb)=(0,255);
  my @el_rgb=split(",",$rgb);
  my $bits="";
@@ -144,10 +147,13 @@ sub create_pattern_file (@) {
                             pattern=>$pattern_string);
  my $locked=&output_pattern_begin($requested_by);
  if(!&pattern_file_write($pattern_string)) { &output_pattern_end($locked);return 0; }
+ my $written=$pattern_last_written;
  my $loaded=&load_new_pattern_file("$requested_by");
+ # A renderer started for it can have written its own start pattern since.
+ $pattern_last_written=$written;
  &output_pattern_end($locked);
  my $result=&stats("patterns",1);
- return $requested_by eq "lightspace" ? $loaded : $result;
+ return $requested_by=~/^(?:lightspace|resolve)\z/ ? $loaded : $result;
 }
 
 # A name from a port 85 client (GETCONF, SETCONF, TESTTEMPLATE, SAVEIMAGES)
@@ -268,7 +274,22 @@ sub pattern_file_write (@) {
   return 0;
  }
  $pattern_write_failed=0;
+ $pattern_last_written=$str;
  return 1;
+}
+
+# Whether the renderer's pattern file still holds this text (from
+# $pattern_last_written): any other writer (another client, the WebUI, a
+# renderer restart's start pattern, also from a forked apply worker)
+# replaces it.
+sub pattern_file_holds (@) {
+ my $text=shift // "";
+ return 0 if($text eq "");
+ open(my $fh,"<",$command_file) or return 0;
+ local $/;
+ my $now=<$fh>;
+ close($fh);
+ return (defined($now) && $now eq $text) ? 1 : 0;
 }
 
 ###############################################

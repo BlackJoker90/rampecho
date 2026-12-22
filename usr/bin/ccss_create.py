@@ -246,6 +246,19 @@ class Runner:
             else:
                 self.reference_done = True
         low = self.recent.lower()
+        # ccss_create_patch.sh: what ccxxmake measures next is not its patch.
+        if "PATCH NOT SHOWN:" in text:
+            self.write_state(
+                "error",
+                "A test patch could not be shown, so no profile was made: %s" % text.split("PATCH NOT SHOWN:", 1)[1].strip(),
+            )
+            self.cancel_requested = True
+            try:
+                if self.child and self.child.poll() is None:
+                    self.child.terminate()
+            except Exception:
+                pass
+            return
         # ccxxmake cannot open the instrument (held by another process or a USB
         # wedge). A single failure is usually transient -- ccxxmake retries and
         # recovers -- so only give up after several CONSECUTIVE failures. Match

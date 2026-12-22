@@ -39,7 +39,7 @@ for _candidate in (SCRIPT_DIR, "/usr/bin"):
 
 from pgen_colour_math import dv_tunnel_grid_code, pq_decode_nits, pq_encode_nits
 from pgen_meter_result import (ANSI_RE, RESULT_RE, average_record,
-                               parse_spotread_result)
+                               parse_spotread_result, show_patch)
 from pgen_series_steps import (READING_FIELDS, effective_low_light_mode,
                                finite, number, validate_step)
 from pgen_settle_math import compute_adaptive_settle_ms
@@ -1087,7 +1087,9 @@ class MeterSeriesRunner(object):
 
     def post_patch(self, r, g, b, size, signal_mode=None, max_luma=None,
                    signal_range=None, transport_signal_range=None, input_max=255,
-                   preserve_hdr_calibration=0, timeout=8.0):
+                   preserve_hdr_calibration=0, timeout=8.0, required=True):
+        """Show a patch. A required one is about to be measured: the series
+        ends when it is not drawn."""
         signal_mode = self.signal_mode if signal_mode is None else signal_mode
         max_luma = self.max_luma if max_luma is None else max_luma
         signal_range = self.pattern_signal_range if signal_range is None else signal_range
@@ -1103,8 +1105,15 @@ class MeterSeriesRunner(object):
             r, g, b, size, signal_mode, max_luma, signal_range,
             transport_signal_range, input_max,
         )
-        self.http_client.post_json("/pattern", body, timeout=timeout)
-        return True
+        failure = show_patch(
+            lambda: self.http_client.post_json("/pattern", body, timeout=timeout),
+            self.sleep_interruptible, attempts=3 if required else 1)
+        if not failure:
+            return True
+        if required:
+            raise SeriesFatalError("Patch not shown: " + failure, "patch_not_shown")
+        self.debug_log("patch %s/%s/%s not shown: %s" % (r, g, b, failure))
+        return False
 
     def post_companion_patch(self, r, g, b, size, signal_mode, max_luma, signal_range,
                              input_max=255, preserve_hdr_calibration=0):
@@ -1569,7 +1578,7 @@ class MeterSeriesRunner(object):
                     ready = True
                     break
                 if (not refresh_cal_done) and REFRESH_CAL_RE.search(new_out):
-                    self.post_patch(204, 204, 204, 100, timeout=5.0)
+                    self.post_patch(204, 204, 204, 100, timeout=5.0, required=False)
                     self.sleep_interruptible(2.0)
                     sess.send_key(" ")
                     refresh_cal_done = True
@@ -1619,7 +1628,7 @@ class MeterSeriesRunner(object):
 
             if ready:
                 if (not refresh_cal_done) and REFRESH_CAL_RE.search(sess.raw_buf):
-                    self.post_patch(204, 204, 204, 100, timeout=5.0)
+                    self.post_patch(204, 204, 204, 100, timeout=5.0, required=False)
                     self.sleep_interruptible(2.0)
                     sess.send_key(" ")
                     self.sleep_interruptible(2.0)
@@ -1667,6 +1676,15 @@ class MeterSeriesRunner(object):
 
         return False
 
+    @staticmethod
+    def _result_line_complete(buf):
+        # A line cut inside a number still parses, as another number: it
+        # counts once its line end is there. The last one, which
+        # parse_spotread_result takes, wherever it is cut.
+        last = buf.rfind("Result is XYZ:")
+        return (last >= 0 and "\n" in buf[last:]
+                and RESULT_RE.search(buf, last) is not None)
+
     def trigger_and_read_once(self, read_timeout, step_num, step_name):
         """Send one space trigger and wait event-driven via select() for Result is XYZ:."""
         sess = self.session
@@ -1684,8 +1702,7 @@ class MeterSeriesRunner(object):
             sess.read_chunk(0.05)
             buf = sess.raw_buf
             if "Result is XYZ:" in buf:
-                m = RESULT_RE.search(buf)
-                if m and "\n" in buf[m.start():]:
+                if self._result_line_complete(buf):
                     try:
                         parsed = parse_spotread_result(buf)
                     except Exception:
@@ -1724,8 +1741,12 @@ class MeterSeriesRunner(object):
             if not sess.is_alive():
                 break
 
-        # Final check in case output arrived right at deadline
-        if "Result is XYZ:" in sess.raw_buf:
+        # A result line that began before the deadline may still be arriving.
+        tail_end = time.monotonic() + 0.5
+        while ("Result is XYZ:" in sess.raw_buf and time.monotonic() < tail_end
+               and not self._result_line_complete(sess.raw_buf)):
+            sess.read_chunk(0.05)
+        if self._result_line_complete(sess.raw_buf):
             try:
                 parsed = parse_spotread_result(sess.raw_buf)
             except Exception:
@@ -1845,10 +1866,10 @@ class MeterSeriesRunner(object):
             "pattern insertion: reason=%s level=%.3f%% code=%d input_max=%d duration=%.3fs"
             % (reason, level, code, imax, dur_sec)
         )
-        self.post_patch(code, code, code, 100, input_max=imax, preserve_hdr_calibration=1)
+        self.post_patch(code, code, code, 100, input_max=imax, preserve_hdr_calibration=1, required=False)
         self.sleep_interruptible(dur_sec)
         black_code = 256 if self.signal_mode.lower() == "dv" else 0
-        self.post_patch(black_code, black_code, black_code, 100, input_max=imax, preserve_hdr_calibration=1)
+        self.post_patch(black_code, black_code, black_code, 100, input_max=imax, preserve_hdr_calibration=1, required=False)
         self.sleep_interruptible(0.5)
         self.patch_insert_fired = True
 

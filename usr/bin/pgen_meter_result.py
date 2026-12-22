@@ -54,6 +54,49 @@ def parse_spotread_result(text, timestamp=None):
     return result
 
 
+def patch_answer(http_status, body):
+    """Read the daemon's answer to a posted patch: (drawn, retry, message).
+
+    A patch that was not drawn is answered with HTTP 200 too, as "status":
+    "error" (settings refused, renderer not started), or with the name of the
+    pattern drawn instead of it once the output was stopped ("stop",
+    "stabilization").
+    """
+    try:
+        answer = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        answer = {}
+    if http_status == 200 and answer.get("status") == "ok":
+        if answer.get("pattern") == "patch":
+            return True, False, ""
+        return False, True, "the output was stopped"
+    message = str(answer.get("message") or "").strip()
+    if not message:
+        message = ("the generator answered with HTTP %d" % http_status
+                   if http_status else "the generator did not answer")
+    return False, answer.get("refused") is not True, message
+
+
+def show_patch(send, pause, attempts=3):
+    """Post a patch until it is drawn; return "" or why it was not.
+
+    send() returns (http_status, body); pause(seconds) waits between two
+    attempts and may return False to give up.
+    """
+    message = ""
+    for attempt in range(attempts):
+        if attempt and pause(1.0) is False:
+            break
+        drawn, retry, message = patch_answer(*send())
+        if drawn:
+            return ""
+        if not retry:
+            break
+    return message
+
+
 def average_record(readings, mode=None, requested_sample_count=None,
                    timestamp=None, ended_early=False):
     """Average readings in XYZ, then derive nonlinear fields once."""

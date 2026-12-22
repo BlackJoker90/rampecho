@@ -6420,7 +6420,7 @@ async function cecCmd(cmd){
  const expectedPower=cecExpectedPower(cmd);
  if(expectedPower) renderCecStatus(expectedPower,cecLastPhysAddr);
  cecCommandBusyUntil=Date.now()+25000;
- const r=await fetchJSON('/api/cec/'+cmd,{_quiet:true,_timeoutMs:20000});
+ const r=await fetchJSON('/api/cec/'+cmd,{method:'POST',_quiet:true,_timeoutMs:20000});
  if(r){
   if(r.status==='ok'){
    toast('CEC: '+cmd+' OK');
@@ -17435,7 +17435,9 @@ function deltaE76Lab(l1,l2){
  return Math.sqrt(dL*dL+da*da+db*db);
 }
 
-// CIE94 (graphics / kL=kC=kH=1 by default). Reference = lab2.
+// CIE94 (graphics / kL=kC=kH=1 by default). l2 is the target: CIE94 and CMC are
+// not symmetric, their weights come from the reference colour, as in HCFR
+// (libHCFR/Color.cpp, ColorXYZ::GetDeltaE).
 function deltaE94(l1,l2,kL,kC,kH){
  kL=kL||1; kC=kC||1; kH=kH||1;
  const dL=l1.L-l2.L;
@@ -17443,24 +17445,24 @@ function deltaE94(l1,l2,kL,kC,kH){
  const dC=C1-C2;
  const da=l1.a-l2.a, db=l1.b-l2.b;
  const dHsq=Math.max(0, da*da+db*db-dC*dC);
- const SL=1, SC=1+0.045*C1, SH=1+0.015*C1;
+ const SL=1, SC=1+0.045*C2, SH=1+0.015*C2;
  return Math.sqrt(Math.pow(dL/(kL*SL),2)+Math.pow(dC/(kC*SC),2)+dHsq/Math.pow(kH*SH,2));
 }
 
-// CMC(l:c) ΔE. l=c=1 is CMC(1:1) perceptibility; l=2,c=1 is CMC(2:1) acceptability.
+// CMC(l:c) ΔE, l2 the target. l=c=1 is CMC(1:1) perceptibility; l=2,c=1 is CMC(2:1) acceptability.
 function deltaECMC(l1,l2,lParam,cParam){
  const l=lParam||1, c=cParam||1;
  const C1=Math.hypot(l1.a,l1.b), C2=Math.hypot(l2.a,l2.b);
  const dC=C1-C2, dL=l1.L-l2.L;
  const da=l1.a-l2.a, db=l1.b-l2.b;
  const dHsq=Math.max(0, da*da+db*db-dC*dC);
- let H1=Math.atan2(l1.b,l1.a)*180/Math.PI; if(H1<0) H1+=360;
- const F=Math.sqrt(Math.pow(C1,4)/(Math.pow(C1,4)+1900));
- const T=(H1>=164&&H1<=345)
-  ? (0.56+Math.abs(0.2*Math.cos((H1+168)*Math.PI/180)))
-  : (0.36+Math.abs(0.4*Math.cos((H1+35)*Math.PI/180)));
- const SL=(l1.L<16)?0.511:(0.040975*l1.L/(1+0.01765*l1.L));
- const SC=0.0638*C1/(1+0.0131*C1)+0.638;
+ let H2=Math.atan2(l2.b,l2.a)*180/Math.PI; if(H2<0) H2+=360;
+ const F=Math.sqrt(Math.pow(C2,4)/(Math.pow(C2,4)+1900));
+ const T=(H2>=164&&H2<=345)
+  ? (0.56+Math.abs(0.2*Math.cos((H2+168)*Math.PI/180)))
+  : (0.36+Math.abs(0.4*Math.cos((H2+35)*Math.PI/180)));
+ const SL=(l2.L<16)?0.511:(0.040975*l2.L/(1+0.01765*l2.L));
+ const SC=0.0638*C2/(1+0.0131*C2)+0.638;
  const SH=SC*(F*T+1-F);
  return Math.sqrt(Math.pow(dL/(l*SL),2)+Math.pow(dC/(c*SC),2)+dHsq/(SH*SH));
 }
@@ -19947,7 +19949,8 @@ function meterUpdateLiveReadingDetails(src,isMeasured){
   set('meterLiveUvMeasured',denominator>0?((4*measured.X/denominator).toFixed(4)+' / '+(9*measured.Y/denominator).toFixed(4)):'--');
  }else set('meterLiveUvMeasured','--');
  let deltaE=null;
- if(measured){ try{ deltaE=meterSeriesDeltaEForDisplay(src,meterGreyRefMode()); }catch(e){} }
+ // The colour charts and tables grade with the Color tab's luminance setting.
+ if(measured){ try{ deltaE=meterSeriesDeltaEForDisplay(src,meterReadingUsesColorDeltaForm(src)?meterColorRefMode():meterGreyRefMode()); }catch(e){} }
  set('meterLiveDeltaE',Number.isFinite(deltaE)?deltaE.toFixed(2):'--');
 }
 
@@ -20372,7 +20375,7 @@ async function meterStartSingleReadWithTimeout(readPayload,timeoutMs,shouldCance
 	   body:JSON.stringify(readPayload),_quiet:true,_timeoutMs:90000});
 	  if(!initR) throw new Error('Meter read connection error');
 	  if(initR&&initR.status==='error') throw new Error(initR.message||'Read failed');
-	  const readResult=await meterPollRead(timeoutMs||180000,shouldCancel);
+	  const readResult=await meterPollRead(timeoutMs||180000,shouldCancel,initR.request_id);
 	  return readResult;
 	 } finally {
 	  meterPingBusy=false;
@@ -21559,7 +21562,7 @@ async function meterCalibrateSelectedMeter(){
    _timeoutMs:90000
   });
   if(!start||start.status==='error') throw new Error((start&&start.message)||'Could not start meter calibration');
-  const result=await meterPollRead(240000);
+  const result=await meterPollRead(240000,null,start.request_id);
   if(result&&result.status==='ok') toast(result.message||'Meter calibration complete');
   else throw new Error((result&&result.message)||'Meter calibration did not complete');
  }catch(e){
@@ -21694,8 +21697,12 @@ async function meterReadOnce(){
  }
 }
 
-async function meterPollRead(timeoutMs,shouldCancel){
- let start=Date.now();
+// requestId: from the reply to the read's POST. The meter session finishes a
+// read that was still running (Continuous stopped, another tab) first, and
+// its result comes through the same endpoint: that one is not this read's.
+async function meterPollRead(timeoutMs,shouldCancel,requestId){
+ const isOther=r=>!!(requestId&&r&&r.request_id&&r.request_id!==requestId);
+ let start=Date.now(),otherSince=0;
  // Tiny initial delay so the backend has time to write the 'measuring' marker
  // before we poll. Then poll quickly — finer than the wrapper's own poll
  // granularity gives diminishing returns, but 200ms keeps UI responsiveness.
@@ -21724,16 +21731,25 @@ async function meterPollRead(timeoutMs,shouldCancel){
     continue;
    }
    if(r&&r.status!=='measuring'){
-    meterClearManualPromptAwaiting(false);
-    return r;
-   }
+    if(!isOther(r)){
+     meterClearManualPromptAwaiting(false);
+     return r;
+    }
+    // The session starts the next read at once, so another read's result that
+    // stays came after this one's (a second page) and replaced it.
+    if(!otherSince) otherSince=Date.now();
+    if(Date.now()-otherSince>5000){
+     meterClearManualPromptAwaiting(false);
+     return {status:'error',message:'Another reading replaced this one. Read the patch again.'};
+    }
+   } else otherSince=0;
   }catch(e){}
 	  await new Promise(r=>setTimeout(r,200));
  }
  meterClearManualPromptAwaiting(false);
  try{
   const final=await fetchJSON('/api/meter/read/result',{_quiet:true,_timeoutMs:5000});
-  if(final&&final.status&&final.status!=='measuring') return final;
+  if(final&&final.status&&final.status!=='measuring'&&!isOther(final)) return final;
  }catch(e){}
  return {status:'error',message:'Timeout waiting for reading'};
 }
@@ -21856,7 +21872,7 @@ async function meterContinuousLoop(){
 	   toast(msg,true);
 	   return;
 	  }
-	  const r=await meterPollRead(180000,()=>!meterContinuousActive);
+	  const r=await meterPollRead(180000,()=>!meterContinuousActive,initR.request_id);
 	  meterContinuousReadInFlight=false;
   await meterRestoreStabilizationAfterMeasurement();
   if(r&&r.status==='cancelled'){

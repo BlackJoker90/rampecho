@@ -722,8 +722,13 @@ sub calman_black_bg (@) {
 }
 
 # Background Calman set with RGB_B, or black when it has not set one.
+# $calman_bg holds the codes as Calman sent them (10 bit), brought to the
+# output's depth at each use: the depth can change after RGB_B, and a code
+# kept in the old one is another grey (10-bit black 64 on an 8-bit output).
 sub calman_current_bg (@) {
- return ($calman_bg ne "") ? $calman_bg : &calman_black_bg();
+ return &calman_black_bg() if($calman_bg eq "");
+ local $calman_precision_lost=0;
+ return join(",",(&calman_codes_out(split(",",$calman_bg),1023,&calman_target_max()))[0..2]);
 }
 
 # Black of the start pattern (PatternStart, drawn on every renderer start:
@@ -800,8 +805,8 @@ sub calman_render_commandrgb_pattern (@) {
   &create_pattern_file("RECTANGLE","$w_s,$h_s",100,"$cr_rgb","$cr_bg","","","",1,"calman",$cr_source_range,$source_max);
  } else {
   my $sqrt_val=sqrt($cr_size_effective/100);
-  my $win_w=int($sqrt_val*$max_x);
-  my $win_h=int($sqrt_val*$max_y);
+  my $win_w=int($sqrt_val*$w_s);
+  my $win_h=int($sqrt_val*$h_s);
   &create_pattern_file("RECTANGLE","$win_w,$win_h",100,"$cr_rgb","$cr_bg","$position_default","","",1,"calman",$cr_source_range,$source_max);
  }
  return 1;
@@ -862,13 +867,13 @@ sub calman_render_rgb_pattern (@) {
  }
  if($type =~/RGB_B/) {
   # The background as the patch: a percent grey gets the same code in both.
-  my $bg_in=defined($el_cmd[3]) ? $el_cmd[3] : 0;
-  my ($bg_val)=&calman_codes_out($bg_in,$bg_in,$bg_in,$calman_max,$target_max);
+  my $bg_in=defined($el_cmd[3]) ? int($el_cmd[3]) : 0;
   $calman_apl_enabled=0;
-  $calman_bg="$bg_val,$bg_val,$bg_val";
-  $record_patch->($calman_win_size,$calman_bg);
+  $calman_bg="$bg_in,$bg_in,$bg_in";
+  my $new_bg=&calman_current_bg();
+  $record_patch->($calman_win_size,$new_bg);
   &clean_pattern_files();
-  &get_pattern($test_template_command,$pattern_dynamic,"$r,$g,$b;$calman_bg","calman",$source_range,$source_max);
+  &get_pattern($test_template_command,$pattern_dynamic,"$r,$g,$b;$new_bg","calman",$source_range,$source_max);
   return 1;
  }
  if($type =~/RGB_S/) {
@@ -886,8 +891,8 @@ sub calman_render_rgb_pattern (@) {
    return 1;
   }
   my $sqrt_val=sqrt($win_pct/100);
-  my $win_w=int($sqrt_val*$max_x);
-  my $win_h=int($sqrt_val*$max_y);
+  my $win_w=int($sqrt_val*$w_s);
+  my $win_h=int($sqrt_val*$h_s);
   &clean_pattern_files();
   &create_pattern_file("RECTANGLE","$win_w,$win_h",100,"$r,$g,$b","$effective_bg","$position_default","","",1,"calman",$source_range,$source_max);
   return 1;
@@ -914,8 +919,8 @@ sub calman_render_rgb_pattern (@) {
    return 1;
   }
   my $sqrt_val=sqrt($win_pct/100);
-  my $win_w=int($sqrt_val*$max_x);
-  my $win_h=int($sqrt_val*$max_y);
+  my $win_w=int($sqrt_val*$w_s);
+  my $win_h=int($sqrt_val*$h_s);
   &clean_pattern_files();
   &create_pattern_file("RECTANGLE","$win_w,$win_h",100,"$r,$g,$b","$effective_bg","$position_default","","",1,"calman",$source_range,$source_max);
   return 1;
@@ -3927,6 +3932,7 @@ sub pattern_daemon {
      } else {
       &legacy_external_set_status($connection,"DeviceControl");
      }
+      last if(&signal_refuse_patch($connection,"Pattern TESTTEMPLATE"));
       my $source_max=0;
       if($2 eq "HCFR") {
        ($payload,$source_max)=&legacy_external_prepare_hcfr_dv_template_payload($payload);
@@ -3954,6 +3960,7 @@ sub pattern_daemon {
       } else {
        &legacy_external_set_status($connection,"DeviceControl");
       }
+      last if(&signal_refuse_patch($connection,"Pattern TESTPATTERN"));
       my $source_max=0;
       my $unused_bg;
       ($draw,$rgb,$unused_bg,$source_max)=&legacy_external_prepare_dv_pattern($draw,$rgb,undef,undef);
