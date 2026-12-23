@@ -2334,6 +2334,47 @@ sub perlio_descriptor_limit (@) {
  return (defined($limit) && $limit=~/^\d+$/) ? int($limit) : -1;
 }
 
+# A child forked by one thread inherits the pipes the others have open at
+# that moment. One of them can be the pipe over which Perl learns whether a
+# command could be started: system(), backticks and open("-|") of that thread
+# wait until every copy of it is closed (perl 5.20, util.c my_popen and
+# pp_sys.c pp_system). A child that stays for long keeps the thread waiting
+# just as long: on a Pi 4 (2026-12-23) the daemon's main thread hung after a
+# boot for the 600 s of the HDMI link monitor, and only then were ports 85,
+# 2100 and 2101 opened. So a child that stays closes what it inherited before
+# it starts its program.
+sub pgen_close_inherited () {
+ require POSIX;
+ POSIX::close($_) for(3..1023);
+}
+# open(HANDLE,"-|",@cmd) for such a child. The handle, undef when no process
+# could be made (open() without a command dies then; the list form did not).
+sub pgen_open_command (@) {
+ my @cmd=@_;
+ my $fh;
+ my $pid=eval { open($fh,"-|") };
+ return undef if(!defined($pid));
+ if($pid == 0) {
+  &pgen_close_inherited();
+  exec { $cmd[0] } @cmd;
+  POSIX::_exit(127);
+ }
+ return $fh;
+}
+# system() for a shell command that leaves such a child behind ("... &").
+sub pgen_system_background (@) {
+ my $command=shift;
+ my $pid=fork();
+ return system($command) if(!defined($pid));
+ if($pid == 0) {
+  &pgen_close_inherited();
+  exec("/bin/sh","-c",$command);
+  POSIX::_exit(127);
+ }
+ waitpid($pid,0);
+ return $?;
+}
+
 # A forked child shares the open lock descriptions of every thread of its
 # parent; flock locks belong to those, so the child would hold a lock it
 # does not know about and block on its own next renderer_lock(). Call this
@@ -2496,9 +2537,9 @@ sub pattern_generator_start(@) {
   my $spawn_log=(-x "/usr/bin/pgen_log_cap") ? "/usr/bin/pgen_log_cap /tmp/renderer-spawn.log 524288"
                                               : "( head -c 524288 > /tmp/renderer-spawn.log; exec cat >/dev/null )";
   if($use_drm_override) {
-   system("MALLOC_CHECK_=0 LD_PRELOAD=/usr/lib/drm_override.so LD_LIBRARY_PATH=/usr/lib $binary $w_s $h_s 2>&1 | $spawn_log &");
+   &pgen_system_background("MALLOC_CHECK_=0 LD_PRELOAD=/usr/lib/drm_override.so LD_LIBRARY_PATH=/usr/lib $binary $w_s $h_s 2>&1 | $spawn_log &");
   } else {
-   system("MALLOC_CHECK_=0 LD_LIBRARY_PATH=/usr/lib $binary $w_s $h_s 2>&1 | $spawn_log &");
+   &pgen_system_background("MALLOC_CHECK_=0 LD_LIBRARY_PATH=/usr/lib $binary $w_s $h_s 2>&1 | $spawn_log &");
   }
  usleep(250000);
    # Some displays miss the first pre-launch RGB/colorspace programming and stay

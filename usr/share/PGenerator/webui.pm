@@ -2843,7 +2843,7 @@ sub webui_handle_request (@) {
     my $cmd_b64=encode_base64("REBOOT","");
     # The reply is out (closed above); the short wait only lets the
     # browser read it before the renderer and the network go down.
-    system("(sleep 0.5 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
+    &pgen_system_background("(sleep 0.5 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
    }
    elsif($path eq "/api/power") {
     # Power-off request. Reply before issuing HALT so the client sees a
@@ -2868,7 +2868,7 @@ sub webui_handle_request (@) {
     # The words as sudo() encodes them: an empty value (a key to delete)
     # keeps its place.
     my $words=&sudo_words(@halt);
-    system("(sleep 2 && $pg_cmd_env=\"$words\" sudo /usr/bin/PGenerator_cmd.pl) &");
+    &pgen_system_background("(sleep 2 && $pg_cmd_env=\"$words\" sudo /usr/bin/PGenerator_cmd.pl) &");
    }
    elsif($path eq "/api/modes") {
     my $json=&webui_modes_json();
@@ -3098,7 +3098,7 @@ sub webui_handle_request (@) {
     close($client);
     undef $client;
     my $cmd_b64=encode_base64("BASH_CMD","")." ".encode_base64("PGPLUS_APPLY","").($version ne "" ? " ".encode_base64($version,"") : "");
-    system("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
+    &pgen_system_background("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
    }
    elsif($path eq "/api/boot/memory") {
     # BiasiLinux (Pi 4): the firmware GPU split (gpu_mem) is the graphics
@@ -3136,7 +3136,7 @@ sub webui_handle_request (@) {
       close($client);
       undef $client;
       my $cmd_b64=encode_base64("SET_CMA_MEMORY","")." ".encode_base64("$cma_val","");
-      system("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
+      &pgen_system_background("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
      }
      elsif($memory_model eq "cma") {
       my $r='{"status":"error","message":"This Bookworm image sizes graphics memory by the CMA pool: send cma_mb (default, 64, 96, 128, 192, 256, 320, 384, 448 or 512)"}';
@@ -3150,7 +3150,7 @@ sub webui_handle_request (@) {
       close($client);
       undef $client;
       my $cmd_b64=encode_base64("SET_GPU_MEMORY","")." ".encode_base64("$gpu_val","");
-      system("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
+      &pgen_system_background("(sleep 2 && PG_CMD=\"$cmd_b64\" sudo /usr/bin/PGenerator_cmd.pl) &");
      } else {
       my $r='{"status":"error","message":"Invalid GPU memory value"}';
       my $len=length($r);
@@ -4540,7 +4540,7 @@ sub webui_meter_session_start (@) {
   # Launch detached as root. The daemon writes its own PID/config files once it
   # grabs the lock; wait for an actionable startup state before reporting success.
   my $started_at=time();
-  system("setsid sudo /bin/bash $_meter_session '$display_type' '$ccss_file' '$refresh_rate' '$aio_flag' '$signal_mode' '$max_luma' '$meter_port' '900' '$require_device_ready' '$averaging' '$meter_usb_id' '$observer' '$pattern_provider' </dev/null >/dev/null 2>&1 &");
+  &pgen_system_background("setsid sudo /bin/bash $_meter_session '$display_type' '$ccss_file' '$refresh_rate' '$aio_flag' '$signal_mode' '$max_luma' '$meter_port' '900' '$require_device_ready' '$averaging' '$meter_usb_id' '$observer' '$pattern_provider' </dev/null >/dev/null 2>&1 &");
   my $waited=0;
   # Some CCSS/meter combinations trigger spotread refresh calibration on first
   # start and can legitimately take 35-45 seconds before the helper reaches a
@@ -7406,7 +7406,7 @@ my $dv_tunnel_grid=($signal_mode eq "dv" && &pg_dv_tunnel_pg16_grid($dv_cable)) 
 	 }
 	 print $debug_log "[".scalar(localtime())."] Command: $cmd\n";
 	 close($debug_log);
- system($cmd);
+ &pgen_system_background($cmd);
 
 	 return "{\"status\":\"started\",\"series_id\":\"$series_id\",\"total_steps\":$total,$series_meta_json,\"steps\":[".join(",",@steps)."]}";
 }
@@ -8059,7 +8059,7 @@ my $_ac_target_gamma="bt1886";
 	 if(open(my $sf,">",$_meter_lg_autocal_file)) { print $sf $init; close($sf); chmod(0666,$_meter_lg_autocal_file); }
 	 my $log_file=&webui_prepare_tmp_worker_log($_meter_lg_autocal_log_file,"meter_lg_autocal");
 	 my $cmd="setsid /usr/bin/perl /usr/bin/meter_lg_autocal.pl '$_meter_lg_autocal_config_file' '$_meter_lg_autocal_file' '$_meter_lg_autocal_stop_file' </dev/null >'$log_file' 2>&1 &";
-	 system($cmd);
+	 &pgen_system_background($cmd);
 	 my $resp='{"status":"started","message":"LG Auto Cal started"}';
 	 if($_ac_max_bpc_promoted) {
 	  $resp='{"status":"started","message":"LG Auto Cal started (display link promoted to 10-bit)","max_bpc_promoted":true}';
@@ -8539,7 +8539,7 @@ sub webui_meter_lg_3d_autocal_start (@) {
 	 unlink("$_meter_lg_3d_autocal_file.readings.ndjson");
 	 my $log_file=&webui_prepare_tmp_worker_log($_meter_lg_3d_autocal_log_file,"meter_lg_3d_autocal");
 	 my $cmd="setsid /usr/bin/perl /usr/bin/meter_lg_3d_autocal.pl '$_meter_lg_3d_autocal_config_file' '$_meter_lg_3d_autocal_file' '$_meter_lg_3d_autocal_stop_file' </dev/null >'$log_file' 2>&1 &";
-	 system($cmd);
+	 &pgen_system_background($cmd);
 	 my $resp='{"status":"started","message":"LG 3D LUT AutoCal started"}';
 	 if($_ac3_max_bpc_promoted) {
 	  $resp='{"status":"started","message":"LG 3D LUT AutoCal started (display link promoted to 10-bit)","max_bpc_promoted":true}';
@@ -8686,7 +8686,7 @@ sub webui_meter_lg_3d_autocal_retry_upload (@) {
   close($lf);
  }
  my $cmd="setsid /usr/bin/perl /usr/bin/meter_lg_3d_autocal.pl '$_meter_lg_3d_autocal_config_file' '$_meter_lg_3d_autocal_file' '$_meter_lg_3d_autocal_stop_file' </dev/null >>'$_meter_lg_3d_autocal_log_file' 2>&1 &";
- system($cmd);
+ &pgen_system_background($cmd);
  return JSON::PP::encode_json({
   status => "started",
   message => $retry_message,
@@ -8916,7 +8916,7 @@ sub webui_meter_auto_delay_start (@) {
  $_meter_auto_delay_started_at=time();
  my $log_file=&webui_prepare_tmp_worker_log($_meter_auto_delay_log_file,"meter_auto_delay");
  my $cmd="setsid /usr/bin/python3 /usr/bin/pgen_settle_math.py auto-delay '$_meter_auto_delay_config_file' '$_meter_auto_delay_file' </dev/null >'$log_file' 2>&1 &";
- system($cmd);
+ &pgen_system_background($cmd);
  return '{"status":"started","message":"Auto-Delay calibration started"}';
 }
 
@@ -9303,7 +9303,7 @@ sub webui_3d_lut_solve (@) {
  unlink($_lut_solve_stop_file);
  my $log_file="/tmp/lut_solve.log";
  my $cmd="setsid /usr/bin/perl /usr/bin/meter_lg_3d_autocal.pl '$_lut_solve_config_file' '$_lut_solve_state_file' '$_lut_solve_stop_file' </dev/null >'$log_file' 2>&1 &";
- system($cmd);
+ &pgen_system_background($cmd);
  return '{"status":"started","message":"LUT solve started"}';
 }
 
@@ -11110,7 +11110,7 @@ sub webui_ccss_create_start (@) {
  }
  $cmd.=" --continue-file '$_ccss_create_continue_file'";
  $cmd.=" </dev/null >/dev/null 2>&1 &";
- system($cmd);
+ &pgen_system_background($cmd);
 
  my $waited=0;
  my $saw_helper=0;
@@ -14755,8 +14755,8 @@ sub webui_hdmi_link_watch (@) {
  my $prev=&webui_hdmi_link_status();
  while(1) {
   my $ran=time();
-  my $pid=open(my $mon,"-|",@hdmi_link_monitor);
-  if($pid) {
+  my $mon=&pgen_open_command(@hdmi_link_monitor);
+  if($mon) {
    my %ev;
    while(my $line=<$mon>) {
     my $hotplug=&webui_hdmi_link_uevent(\%ev,$line);
@@ -15249,7 +15249,7 @@ sub webui_cec_remote_start (@) {
  # one exits while the first still serves the playlist, and one started right
  # after a stop waits for the old listener to go. It stays while a playlist
  # runs, the TV menu is open, or the "listen at all times" setting is on.
- system("setsid /usr/bin/python3 /usr/bin/pgen_cec_remote.py $_playlist_state_file $_cec_remote_state_file $_tvmenu_state_file $_tvmenu_settings_file </dev/null >/tmp/pgen-cec-remote.log 2>&1 &");
+ &pgen_system_background("setsid /usr/bin/python3 /usr/bin/pgen_cec_remote.py $_playlist_state_file $_cec_remote_state_file $_tvmenu_state_file $_tvmenu_settings_file </dev/null >/tmp/pgen-cec-remote.log 2>&1 &");
 }
 
 sub webui_cec_remote_stop (@) {
@@ -15890,7 +15890,7 @@ sub webui_tvmenu_prerender (@) {
   push(@jobs,"[ -f "._webui_tvmenu_shq($file)." ] || { ".join(" ",map { _webui_tvmenu_shq($_) } @$cmd,"BMP3:$part")." && mv -f "._webui_tvmenu_shq($part)." "._webui_tvmenu_shq($file)."; }");
  }
  return if(!@jobs);
- system("setsid nice -n 10 sh -c "._webui_tvmenu_shq(join("; ",@jobs))." </dev/null >/dev/null 2>&1 &");
+ &pgen_system_background("setsid nice -n 10 sh -c "._webui_tvmenu_shq(join("; ",@jobs))." </dev/null >/dev/null 2>&1 &");
 }
 
 sub webui_tvmenu_show_menu (@) {
@@ -16285,7 +16285,7 @@ sub webui_selftest_start (@) {
   unlink($tmp);
   return &webui_selftest_file_refused($_selftest_state_file,"status file",$err);
  }
- system("setsid /usr/bin/perl /usr/bin/pgen_selftest.pl $_selftest_state_file $set </dev/null >$_selftest_log_file 2>&1 &");
+ &pgen_system_background("setsid /usr/bin/perl /usr/bin/pgen_selftest.pl $_selftest_state_file $set </dev/null >$_selftest_log_file 2>&1 &");
  &log("WebUI: signal self-test started ($set)");
  return '{"status":"started","set":"'.$set.'"}';
 }

@@ -1095,7 +1095,9 @@ sub lg_helper_start_async (@) {
  return 0 if(!-x $helper);
  my $payload=MIME::Base64::encode_base64(&lg_encode_json($request),"");
  my $cmd="nohup env PGEN_LG_REQUEST_B64=".&lg_shell_quote($payload)." ".&lg_shell_quote($helper)." >".&lg_shell_quote($log_file)." 2>&1 </dev/null & echo \$!";
- my $pid=`$cmd`;
+ my $out=&pgen_open_command("/bin/sh","-c",$cmd) or return 0;
+ my $pid=<$out> // "";
+ close($out);
  $pid=~s/\D+//g;
  return int($pid||0);
 }
@@ -2553,7 +2555,7 @@ sub webui_meter_lg_dv_profile_start (@) {
  if(open(my $sf,">",$_meter_lg_dv_profile_file)) { print $sf $init; close($sf); chmod(0666,$_meter_lg_dv_profile_file); }
  my $log_file=&webui_prepare_tmp_worker_log($_meter_lg_dv_profile_log_file,"meter_lg_dv_profile");
  my $cmd="setsid /usr/bin/perl /usr/bin/meter_lg_dv_profile.pl '$_meter_lg_dv_profile_config_file' '$_meter_lg_dv_profile_file' '$_meter_lg_dv_profile_stop_file' </dev/null >'$log_file' 2>&1 &";
- system($cmd);
+ &pgen_system_background($cmd);
  return '{"status":"started","message":"Dolby Vision profile measurement started"}';
 }
 
