@@ -856,6 +856,21 @@ sub calman_render_rgb_pattern (@) {
                     peer=>$connection ? $client_ip{$connection} : "",
                     extra=>$patch_extra);
  };
+ # Drawn without a template. PGenerator 1.6 drew RGB_B from PatternDynamic, a
+ # file of its image that this project does not ship: 640x360 in the middle on
+ # 16,16,16, whatever size and background the session had set. Here RGB_B has
+ # the session's window and the background it names, as RGB_S and RGB_A do.
+ my $draw_window=sub {
+  my ($win_pct,$bg)=@_;
+  &clean_pattern_files();
+  if($win_pct >= 100) {
+   $pname_file="FullField";
+   &create_pattern_file("RECTANGLE","$w_s,$h_s",100,"$r,$g,$b","$bg","","","",1,"calman",$source_range,$source_max);
+   return;
+  }
+  my $side=sqrt($win_pct/100);
+  &create_pattern_file("RECTANGLE",int($side*$w_s).",".int($side*$h_s),100,"$r,$g,$b","$bg","$position_default","","",1,"calman",$source_range,$source_max);
+ };
  if($full_key eq "") {
   $full_key=$start_cmd_string_calman.$type.":".$pattern_cmd;
  }
@@ -872,8 +887,7 @@ sub calman_render_rgb_pattern (@) {
   $calman_bg="$bg_in,$bg_in,$bg_in";
   my $new_bg=&calman_current_bg();
   $record_patch->($calman_win_size,$new_bg);
-  &clean_pattern_files();
-  &get_pattern($test_template_command,$pattern_dynamic,"$r,$g,$b;$new_bg","calman",$source_range,$source_max);
+  $draw_window->($calman_win_size,$new_bg);
   return 1;
  }
  if($type =~/RGB_S/) {
@@ -884,17 +898,7 @@ sub calman_render_rgb_pattern (@) {
   my $effective_bg=$current_bg;
   $record_patch->($win_pct,$effective_bg);
   &log("Calman: RGB_S direct window size=$win_pct% bg=$effective_bg");
-  if($win_pct >= 100) {
-   $pname_file="FullField";
-   &clean_pattern_files();
-   &create_pattern_file("RECTANGLE","$w_s,$h_s",100,"$r,$g,$b","$effective_bg","","","",1,"calman",$source_range,$source_max);
-   return 1;
-  }
-  my $sqrt_val=sqrt($win_pct/100);
-  my $win_w=int($sqrt_val*$w_s);
-  my $win_h=int($sqrt_val*$h_s);
-  &clean_pattern_files();
-  &create_pattern_file("RECTANGLE","$win_w,$win_h",100,"$r,$g,$b","$effective_bg","$position_default","","",1,"calman",$source_range,$source_max);
+  $draw_window->($win_pct,$effective_bg);
   return 1;
  }
  if($type =~/RGB_A/) {
@@ -912,23 +916,12 @@ sub calman_render_rgb_pattern (@) {
   $calman_win_size=$win_pct if($win_pct > 0);
   $record_patch->($win_pct,$effective_bg);
   &log("Calman: RGB_A explicit bg=$effective_bg size=$win_pct%");
-  if($win_pct >= 100) {
-   $pname_file="FullField";
-   &clean_pattern_files();
-   &create_pattern_file("RECTANGLE","$w_s,$h_s",100,"$r,$g,$b","$effective_bg","","","",1,"calman",$source_range,$source_max);
-   return 1;
-  }
-  my $sqrt_val=sqrt($win_pct/100);
-  my $win_w=int($sqrt_val*$w_s);
-  my $win_h=int($sqrt_val*$h_s);
-  &clean_pattern_files();
-  &create_pattern_file("RECTANGLE","$win_w,$win_h",100,"$r,$g,$b","$effective_bg","$position_default","","",1,"calman",$source_range,$source_max);
+  $draw_window->($win_pct,$effective_bg);
   return 1;
  }
  my $effective_bg=&calman_apl_bg("$r,$g,$b",$calman_win_size,$type);
  $record_patch->($calman_win_size,$effective_bg);
- &clean_pattern_files();
- &get_pattern($test_template_command,$pattern_dynamic,"$r,$g,$b;$effective_bg","calman",$source_range,$source_max);
+ $draw_window->($calman_win_size,$effective_bg);
  return 1;
 }
 
