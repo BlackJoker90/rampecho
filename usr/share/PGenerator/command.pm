@@ -3173,12 +3173,6 @@ sub pgenerator_cmd (@) {
     }
    }
    $pgenerator_conf{"mode_idx"}=$mode_idx;
-   unlink("$info_dir/GET_MODES_AVAILABLE.info");
-   unlink("$info_dir/GET_MODE.info");
-   unlink("$info_dir/GET_HDMI_INFO.info");
-   unlink("$info_dir/GET_REFRESH.info");
-   unlink("$info_dir/GET_OUTPUT_RANGE.info");
-   unlink("$info_dir/GET_RESOLUTION.info");
    &invalidate_hdmi_info_cache();
   }
   # End for RPI p4
@@ -3688,9 +3682,15 @@ sub sync(@) {
 #         Get Hdmi Info function              #
 ###############################################
 my $_hdmi_info_cache_time = 0;
+# Called when the mode changes: the size and rate read for the old mode, and the
+# answers the info loop has filed for network clients (pgenerator_cmd). A file
+# left behind told a port 85 client the old resolution for some seconds. The
+# mode list stays: it does not depend on the mode chosen, and without its file
+# a thread answers from the list it read last itself.
 sub invalidate_hdmi_info_cache() {
  $_hdmi_info_cache_time=0;
  $hdmi_info="";
+ unlink("$info_dir/$_.info") for(qw(GET_MODE GET_HDMI_INFO GET_REFRESH GET_OUTPUT_RANGE GET_RESOLUTION));
 }
 
 sub get_hdmi_info() {

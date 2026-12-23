@@ -13080,6 +13080,16 @@ sub webui_apply_config (@) {
   &signal_applied_snapshot_write(\%pgenerator_conf);
   &signal_refused_clear("settings applied in the WebUI");
  }
+ # The size of the new mode ($w_s, $h_s), for every patch from here on, and no
+ # more answers about the old one for network clients. The renderer restarts in
+ # a forked worker, where the size read at its start stays, and the info loop
+ # (device_info) reads it in the daemon only some seconds later: a Resolve
+ # patch sent right after the restart was drawn as 960x540 at 480,270 on a
+ # 1280x720 output (Pi 4, 2026-12-23).
+ if($changed_restart_keys{"mode_idx"}) {
+  &invalidate_hdmi_info_cache();
+  &get_hdmi_info();
+ }
  # Resolve card knobs: redraw the live Resolve patch immediately so the
  # operator sees the change without waiting for the calibration software's
  # next pattern message.
