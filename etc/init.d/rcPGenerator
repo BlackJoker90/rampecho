@@ -47,6 +47,16 @@ pgen_mark () {
  echo "$(cut -d' ' -f1 /proc/uptime) rc: $*" >> "$BOOT_TIMES" 2>/dev/null
 }
 
+# /var/run is on the card, and the base system's clean-up of it at boot
+# (rcS.d bootmisc.sh) fails on a broken find: a PID file lives on into the
+# next boot. The init scripts of hostapd, wpa_supplicant and dbus kill the
+# number in theirs unchecked when they restart; by then it can be a thread of
+# PGenerator, and all of PGenerator ends with it. Drop a PID file whose number
+# is not that program.
+drop_stale_pid_file () {
+ [ "$(cat "/proc/$(cat "$1" 2>/dev/null)/comm" 2>/dev/null)" = "$2" ] || rm -f "$1"
+}
+
 # dhcpd binds usb0 when it starts, so after the RNDIS rebuild it must have
 # started after it. Not started yet by this script ($DHCP_STARTING): it
 # will bind the new usb0, nothing to do. Started: wait until that start has
@@ -244,6 +254,13 @@ rc_PGenerator_start () {
   # scaling governor mode (before PGenerator: its start is the CPU-bound
   # part of the boot)
   /bin/echo $SCALING_GOVERNOR > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+
+  # Before anything below restarts them (dbus: PGenerator_bluez.sh, run by
+  # udev when the Bluetooth adapter comes up).
+  drop_stale_pid_file /var/run/hostapd/hostapd.pid hostapd
+  drop_stale_pid_file /var/run/wpa_supplicant/wpa_supplicant.pid wpa_supplicant
+  drop_stale_pid_file /var/run/wpa_supplicant/wpa_cli.pid wpa_cli
+  drop_stale_pid_file /var/run/dbus/pid dbus-daemon
 
   # PGenerator (HDMI picture, WebUI, pattern ports) needs none of what
   # follows: Bluetooth, the USB gadget, WiFi and dhcpd. It starts here, in
