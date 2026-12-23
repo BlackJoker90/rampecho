@@ -13221,7 +13221,7 @@ sub webui_info_json (@) {
  my $cal_owns=(&webui_signal_owner() ne "")?"true":"false";
  my $cal_sessions=join(",",map { my $x=$_; '{'.join(",",map { '"'.$_.'":'.(/^(?:port|since|last_rx)$/ && $x->{$_}=~/^\d+$/ ? $x->{$_} : '"'.&_webui_json_escape($x->{$_}).'"') } qw(software protocol port ip since last_rx)).'}' } &webui_calibration_sessions());
  my ($dialed_sw,$dialed_ip)=split(/\|/,$calibration_dialed);
- $_=&_webui_json_escape($_ // "") foreach($dialed_sw,$dialed_ip);
+ my $dialed=(($dialed_sw // "") eq "") ? "{}" : '{"software":"'.&_webui_json_escape($dialed_sw).'","ip":"'.&_webui_json_escape($dialed_ip).'"}';
  my $meminfo=&read_from_file("/proc/meminfo");
  my $total_ram="";
  if($meminfo=~/MemTotal:\s*(\d+)/) { $total_ram=int($1/1024); }
@@ -13241,7 +13241,7 @@ sub webui_info_json (@) {
  my $model=&read_from_file($proc_device_model);
  $model="" if(!defined $model);
  $model=~s/[\x00\r\n]+//g; $model=~s/["\\]//g;
- return "{\"hostname\":\"$hostname\",\"model\":\"$model\",\"version\":\"$ver\",\"temperature\":\"$temp\",\"uptime\":\"$uptime\",\"resolution\":\"$resolution\",\"interfaces\":$ip_json,\"wifi\":{\"ssid\":\"$wifi_ssid\",\"freq\":\"$wifi_freq\",\"band\":\"$wifi_band\",\"signal\":\"$wifi_signal\",\"state\":\"$wifi_state\"},\"calibration\":{\"connected\":$cal_conn,\"ip\":\"$cal_ip\",\"software\":\"$cal_sw\",\"owns_signal\":$cal_owns,\"sessions\":[$cal_sessions],\"dialed\":{\"software\":\"$dialed_sw\",\"ip\":\"$dialed_ip\"},\"now\":".time()."},\"total_ram\":\"$total_ram\",\"gpu_mem\":\"$gpu_mem\",\"cma_mb\":$cma_json,\"hdmi_port\":$hdmi_port_json}";
+ return "{\"hostname\":\"$hostname\",\"model\":\"$model\",\"version\":\"$ver\",\"temperature\":\"$temp\",\"uptime\":\"$uptime\",\"resolution\":\"$resolution\",\"interfaces\":$ip_json,\"wifi\":{\"ssid\":\"$wifi_ssid\",\"freq\":\"$wifi_freq\",\"band\":\"$wifi_band\",\"signal\":\"$wifi_signal\",\"state\":\"$wifi_state\"},\"calibration\":{\"connected\":$cal_conn,\"ip\":\"$cal_ip\",\"software\":\"$cal_sw\",\"owns_signal\":$cal_owns,\"sessions\":[$cal_sessions],\"dialed\":$dialed,\"now\":".time()."},\"total_ram\":\"$total_ram\",\"gpu_mem\":\"$gpu_mem\",\"cma_mb\":$cma_json,\"hdmi_port\":$hdmi_port_json}";
 }
 
 sub _webui_log_ipv4_class (@) {
