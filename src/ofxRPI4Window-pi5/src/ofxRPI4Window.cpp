@@ -2010,69 +2010,65 @@ void ofxRPI4Window::rgb2ycbcr_shader()
 	settings.shaderSources[GL_FRAGMENT_SHADER] = R"(
 		#version 310 es
 		precision highp float;
+		precision highp int;
 		uniform vec4 globalColor;
 
-		uniform int color_format;
-
 		uniform int is_image;
-		uniform int scalar1;
-		uniform int scalar2;
+		uniform int color_format;
+		uniform int normalizer;	// the framebuffer's highest code
+		uniform ivec3 patch_ycc;	// a patch's codes (ofApp::setColor)
+		uniform vec3 ycc_k;	// Kr, Kg, Kb per 10000
+		uniform vec2 ycc_h;	// 1 - Kb, 1 - Kr per 10000
+		uniform int ycc_num;
+		uniform ivec2 ycc_den;
 		uniform int offset;
-		uniform int scale;
-		uniform int normalizer;
-		uniform int rgb_quant_range;
-		uniform int bits;
-		uniform int passthrough_422;
-		uniform vec3 coeffs_num;
-		uniform vec3 coeffs_div;
 		uniform sampler2D tex0;
-		uniform vec2 resolution;
 		in vec2 texCoordVarying;
 		out vec4 outputColor;
-		
-		vec4 RGBtoYCbCr(vec4 rgb)
+
+		/* round(a * num / den), an exact half up, for a whole number a and
+		 * an even den. The float quotient is at most one off; the remainder
+		 * says so exactly: it fits an int whatever the products wrap to. */
+		int exact_ratio(float a, int num, int den)
 		{
-			if (color_format == 2 && passthrough_422 == 1) {
-				return rgb;
-			}
-			float Y, Cb, Cr, a;
-			Y = round(coeffs_num.x * rgb.r*float(scale) + coeffs_num.y* rgb.g*float(scale) + coeffs_num.z * rgb.b*float(scale));
-			Cb = round(((-coeffs_num.x/coeffs_div.x) * rgb.r*float(scale) - (coeffs_num.y/coeffs_div.x) * rgb.g*float(scale) + coeffs_div.z * rgb.b*float(scale))*float(scalar1)/float(scalar2) + float(offset)); // Chrominance Blue
-			Cr = round((coeffs_div.z * rgb.r*float(scale) - (coeffs_num.y/coeffs_div.y) * rgb.g*float(scale) - (coeffs_num.z/coeffs_div.y) * rgb.b*float(scale))*float(scalar1)/float(scalar2) + float(offset)); // Chrominance Red
-			a = 1.0;
+			int q = int(floor(a * float(num) / float(den) + 0.5));
+			int r = int(uint(int(a)) * uint(num) - uint(q) * uint(den)) + den / 2;
+			return r < 0 ? q - 1 : (r >= den ? q + 1 : q);
+		}
 
-
-		//	     Y = dot(rgb.rgb, coeffs_num*64.0625);
-		//	    Cb = dot(rgb.rgb, vec3(-coeffs_num.x/coeffs_div.x,-coeffs_num.y/coeffs_div.x, coeffs_div.z)) + 0.5;
-		//	    Cr = dot(rgb.rgb, vec3(coeffs_div.z, -coeffs_num.y/coeffs_div.y, -coeffs_num.z/coeffs_div.y)) + 0.5;
-
-			/* Channel packing must match the kernel CSC mode set by the
-			 * PGenerator vc4 patch (identity matrix, no row swap):
-			 * - YCbCr444: upstream uses set_csc_coeffs_swap, so the hw
-			 *   expects (ch1,ch2,ch3) = (Cb,Cr,Y) -> pack Cb,Cr,Y.
-			 * - YCbCr422: upstream uses the natural row order, so the hw
-			 *   expects (Y,Cb,Cr) before the 444->422 packer.
-			 * Packing both as Y,Cb,Cr makes black render green in 444. */
-			if (color_format == 1) {
-				return vec4(Cb/float(normalizer),Cr/float(normalizer),Y/float(normalizer), a);
-			}
-			if (color_format == 2) {
-				return vec4(Y/float(normalizer),Cb/float(normalizer),Cr/float(normalizer), a);
-			}
-			return rgb;
+		/* A texel's Y, Cb, Cr codes as RGB2YCbCr (rgb2ycbcr.h) has them. */
+		ivec3 picture_ycc()
+		{
+			/* The GPU reads 8-bit texels as half floats, up to a quarter of
+			 * a 10-bit code off: back to the code first. The tint is white
+			 * except for 8-bit texels in a 10-bit framebuffer, where it
+			 * scales them to texel * 4. */
+			vec3 c = round(texture(tex0, texCoordVarying).rgb * globalColor.rgb * float(normalizer));
+			/* Whole numbers below 2^24: exact in float32. */
+			float y = dot(ycc_k, c);
+			float b = dot(vec3(-ycc_k.x, -ycc_k.y, ycc_h.x), c);
+			float r = dot(vec3(ycc_h.y, -ycc_k.y, -ycc_k.z), c);
+			return ivec3(exact_ratio(y, 1, 10000),
+			             exact_ratio(b, ycc_num, ycc_den.x) + offset,
+			             exact_ratio(r, ycc_num, ycc_den.y) + offset);
 		}
 
 		void main() {
+			ivec3 ycc;
 			if (is_image == 1) {
-				vec4 color = texture(tex0, texCoordVarying);
-				outputColor = RGBtoYCbCr(color.rgba);
+				ycc = picture_ycc();
 			} else {
-				outputColor = RGBtoYCbCr(globalColor.rgba);
+				ycc = patch_ycc;
 			}
+			vec3 v = vec3(ycc) / float(normalizer);
+			/* The kernel's CSC takes 4:4:4 as Cb, Cr, Y and 4:2:2 as
+			 * Y, Cb, Cr (vc4 set_csc_coeffs_swap; Y first in 4:4:4 makes
+			 * black green). */
+			outputColor = vec4(color_format == 1 ? v.yzx : v, 1.0);
 		}
-		
+
 	)";
-	shader.setup(settings);	
+	shader.setup(settings);
 }
 #endif
 #if 0

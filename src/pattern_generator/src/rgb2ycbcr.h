@@ -163,7 +163,9 @@ static inline int YCbCrClampCode(long long v, int max_code) {
  * scalar1 / scalar2, plus the offset. The codes that lie close to a half
  * came out one off in float32 (as PGenerator 1.6 computes them): BT.2020
  * 10-bit 64,156,319 has Cb 608.499983 and was drawn with 609. An exact
- * half (Y of some BT.601 and BT.709 colours) goes up, as before.
+ * half (Y of some BT.601 and BT.709 colours) goes up, as before. Codes the
+ * depth does not have are clamped first, for the background as for a patch
+ * (ofSet10bitColor).
  */
 static YCbCr RGB2YCbCr(RGB rgb, int bits, int colorimetry, int rgb_quant_range) {
 	YCbCrRatios k = YCbCrRatiosForColorimetry(colorimetry);
@@ -173,7 +175,7 @@ static YCbCr RGB2YCbCr(RGB rgb, int bits, int colorimetry, int rgb_quant_range) 
 	YCbCrRangeScalars(bits, rgb_quant_range, scalar1, scalar2);
 	int offset = 128 << (bits - 8);
 	int max_code = (1 << bits) - 1;
-	long long R = rgb.R, G = rgb.G, B = rgb.B;
+	long long R = YCbCrClampCode(rgb.R, max_code), G = YCbCrClampCode(rgb.G, max_code), B = YCbCrClampCode(rgb.B, max_code);
 
 	long long Y = YCbCrRound(k.kr * R + k.kg * G + k.kb * B, 10000);
 	/* 1 - Kb is d / 2, 1 - Kr is e / 2 */

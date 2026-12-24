@@ -57,6 +57,7 @@ class ofApp : public ofBaseApp{
   int bits=8;
   int source_max=255;
   int source_range=0;
+  int patch_ycc[3]={0,0,0}; // Y, Cb, Cr of the draw colour on a Y'CbCr link (setColor)
   int dv_source_red=0;
   int dv_source_green=0;
   int dv_source_blue=0;
@@ -153,6 +154,7 @@ class ofApp : public ofBaseApp{
   void setDoViBackground(int redbg, int greenbg, int bluebg);
   void doviPictureBackground(int redbg, int greenbg, int bluebg);
   void dovi_solid_create();
+  bool pictureFull10Shader();
   void shader_begin(int is_image);
   void shader_end(int is_image);
   void YCbCr2RGB();
@@ -185,6 +187,8 @@ class ofApp : public ofBaseApp{
   void doviSetPg16Color(int red, int green, int blue);
   ofShader dovi_embed;
   ofShader dovi_solid; // one tunnel colour, for the background around a picture
+  ofShader picture_full10; // 8-bit pictures on 10-bit RGB (drawsPictureAsFull10)
+  unsigned long picture_full10_window=~0ul; // the window it was made in
   int dv_packet_words[32] = {0};
   /* Start sequence of PiTPG's form after a mode set (pitpgd
      dv_show@0x40d2c0; dovi::startSequence): the packet

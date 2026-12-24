@@ -132,8 +132,17 @@ const uint64_t save_check_interval_ms = 100;
 
 // YCbCr output needs the RGB->YCbCr conversion shader. Low-latency Dolby
 // Vision in RGB is plain RGB (PiTPG 2.0.3): its codes are drawn as they are.
+// 4:2:0 (3) neither: the link stays RGB (daemon.pm calman_apply_source_payload).
 inline bool usesYCbCrConversionShader() {
- return ofxRPI4Window::avi_info.output_format != 0;
+ return ofxRPI4Window::avi_info.output_format == 1 || ofxRPI4Window::avi_info.output_format == 2;
+}
+
+// An 8-bit picture on 10-bit RGB whose framebuffer takes full-range codes
+// (ofApp::pictureFull10Shader): RGB Full, and RGB Limited where the kernel
+// compresses. The passthrough draws texel * 4 instead (ofApp::image).
+inline bool drawsPictureAsFull10(int arr_bits) {
+ return promotedEightBitPattern(arr_bits) && ofxRPI4Window::avi_info.output_format == 0 &&
+        !ofxRPI4Window::rgbLimitedPassthrough();
 }
 
 // Any draw that has to go through ofxRPI4Window::shader (YCbCr conversion
@@ -728,13 +737,64 @@ void ofApp::image() {
    ofSetColor(255,255,255,255);
   /* Start Patch RPI P4 */
   ofApp::shader_begin(1); //set for image = 1
+  const bool full10=drawsPictureAsFull10(cur_op().bits) && pictureFull10Shader();
+  if (full10) picture_full10.begin();
   /* End Patch RPI P4 */
   img.draw(cur_op().posx,cur_op().posy,cur_op().dim1,cur_op().dim2); 
   /* Start Patch RPI P4 */
+  if (full10) picture_full10.end();
   ofApp::shader_end(1); //set for image = 1
   /* End Patch RPI P4 */
  
  }
+}
+
+/*
+ * The shader of drawsPictureAsFull10: v goes out as round(v * 1023 / 255),
+ * a patch's code (scaleSourceToBitDepth). Texels and colours pass the Pi 4's
+ * GPU as half floats, and drawn as v / 255 the values close to a half came
+ * out one code off, 30 of the 256 (43, 120..143, 208..212, read back; a
+ * float texture gave the same). Made once per window: a window setup makes
+ * a new GL context.
+ */
+bool ofApp::pictureFull10Shader() {
+	if (picture_full10_window == ofxRPI4Window::window_generation)
+		return picture_full10.isLoaded();
+	picture_full10_window = ofxRPI4Window::window_generation;
+	ofShaderSettings settings;
+	settings.shaderSources[GL_VERTEX_SHADER] = R"(
+		#version 310 es
+		uniform mat4 modelViewProjectionMatrix;
+		in vec4 position;
+		in vec2 texcoord;
+		out vec2 texCoordVarying;
+		void main(){
+			texCoordVarying = texcoord;
+			gl_Position = modelViewProjectionMatrix * position;
+		}
+	)";
+	settings.shaderSources[GL_FRAGMENT_SHADER] = R"(
+		#version 310 es
+		precision highp float;
+		precision highp int;
+		uniform sampler2D tex0;
+		in vec2 texCoordVarying;
+		out vec4 outputColor;
+		void main()
+		{
+			vec4 c = texture(tex0, texCoordVarying);
+			/* (v * 1023 + 127) / 255 in whole numbers: the half added
+			   keeps the quotient 1/510 off every step, far more than
+			   float32 moves it. */
+			vec3 v = round(c.rgb * 255.0);
+			outputColor = vec4(floor((v * 1023.0 + 127.5) / 255.0) / 1023.0, c.a);
+		}
+	)";
+	settings.bindDefaults = true;
+	picture_full10.unload();
+	if (!picture_full10.setup(settings))
+		ofLogError() << "10-bit picture shader failed to build";
+	return picture_full10.isLoaded();
 }
 
 /*
@@ -857,6 +917,16 @@ void ofApp::setColor(int red, int green, int blue) {
   // consumes the unquantized source integers above and emits packed bytes.
   ofSetColor(255,255,255,255);
   return;
+ }
+ /* A Y'CbCr link: the codes setBackground gives the same colour. The shader
+    computed them from globalColor in float32, as PGenerator 1.6 does: rare
+    colours came out one code off (BT.709 10-bit 64,91,319: Cr 488 for 487,
+    read back on the Pi 4). */
+ if(usesYCbCrConversionShader()) {
+  YCbCr ycc=RGB2YCbCr(RGB(red,green,blue),ofxRPI4Window::bit_depth == 10 ? 10 : 8,encodeColorimetry(),ofxRPI4Window::avi_info.rgb_quant_range);
+  patch_ycc[0]=(int)ycc.Y;
+  patch_ycc[1]=(int)ycc.Cb;
+  patch_ycc[2]=(int)ycc.Cr;
  }
  if (ofxRPI4Window::isHDR && !ofxRPI4Window::isDoVi && !ofxRPI4Window::is_std_DoVi) { 
   if (ofxRPI4Window::bit_depth == 10) ofSet10bitColor(red,green,blue);
@@ -1206,26 +1276,23 @@ void ofApp::shader_begin(int is_image) {
 	int scalar1;
 	int scalar2;
 
-	// Same colorimetry -> coefficient and range mapping as RGB2YCbCr():
-	// No Data takes the CTA-861 default (BT.601 on SD, BT.709 from 720
-	// lines; encodeColorimetry), Default range to Limited.
-	setShaderYCbCrCoeffs(encodeColorimetry());
+	/* A patch has its codes from setColor. For a picture the shader does what
+	   RGB2YCbCr() does, per texel: the same matrix (No Data takes the CTA-861
+	   default, BT.601 on SD, BT.709 from 720 lines; encodeColorimetry) and
+	   range (Default is Limited), as whole numbers. */
+	YCbCrRatios k = YCbCrRatiosForColorimetry(encodeColorimetry());
 	int shift = ofxRPI4Window::bit_depth - 8;
 	YCbCrRangeScalars(ofxRPI4Window::bit_depth, ofxRPI4Window::avi_info.rgb_quant_range, scalar1, scalar2);
-	int offset = 128 << shift;
-	int normalizer = (256 << shift) - 1;
-	int scale = normalizer;
 
-	ofxRPI4Window::shader.setUniform1i("scalar1", scalar1);
-    ofxRPI4Window::shader.setUniform1i("scalar2", scalar2);
-    ofxRPI4Window::shader.setUniform1i("offset", offset);
-    ofxRPI4Window::shader.setUniform1i("scale", scale);
-    ofxRPI4Window::shader.setUniform1i("normalizer", normalizer);
-    ofxRPI4Window::shader.setUniform1i("color_format", ofxRPI4Window::avi_info.output_format);
-    ofxRPI4Window::shader.setUniform1i("passthrough_422", usesLowLatencyDoVi422Transport() ? 1 : 0);
-    ofxRPI4Window::shader.setUniform1i("rgb_quant_range", ofxRPI4Window::avi_info.rgb_quant_range);
-    ofxRPI4Window::shader.setUniform1i("bits", ofxRPI4Window::bit_depth);
-    ofxRPI4Window::shader.setUniform1i("is_image", is_image);
+	ofxRPI4Window::shader.setUniform1i("is_image", is_image);
+	ofxRPI4Window::shader.setUniform1i("color_format", ofxRPI4Window::avi_info.output_format);
+	ofxRPI4Window::shader.setUniform1i("normalizer", (256 << shift) - 1);
+	ofxRPI4Window::shader.setUniform3i("patch_ycc", patch_ycc[0], patch_ycc[1], patch_ycc[2]);
+	ofxRPI4Window::shader.setUniform3f("ycc_k", k.kr, k.kg, k.kb);
+	ofxRPI4Window::shader.setUniform2f("ycc_h", k.d / 2, k.e / 2);
+	ofxRPI4Window::shader.setUniform1i("ycc_num", scalar1);
+	ofxRPI4Window::shader.setUniform2i("ycc_den", k.d * scalar2, k.e * scalar2);
+	ofxRPI4Window::shader.setUniform1i("offset", 128 << shift);
 
   }
  }

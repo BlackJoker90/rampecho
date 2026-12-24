@@ -78,6 +78,8 @@ Everything the original does is still here: patterns over TCP for Calman, Colour
 - The set RGB range also reaches the cable when the Pi starts in the very mode the generator uses: the HDMI driver programs the range only on a mode switch, so the renderer switches the output off once before such a picture (one extra short blank at start).
 - HDR10/HLG at 12-bit goes out as bit-exact 10-bit instead of crashing the renderer.
 - **8-bit patterns on a 10-bit link** go out as exactly code × 4 (126 → 504), in SDR, HDR10 and LLDV.
+- **YCbCr is exactly rounded** (BT.709, BT.2020, BT.601; Low Latency Dolby Vision too): windows, backgrounds and pictures get the code the standard's formula gives, computed in whole numbers. With the 32-bit float arithmetic of PGenerator 1.6's shader, used here up to 3.0.32, rare window colours and about one picture colour in six (10-bit link) came out one code off, read back on the Pi 4.
+- **8-bit pictures on a 10-bit RGB Full link** get the same codes as windows (code × 1023 / 255, rounded). Up to 3.0.32 30 of the 256 values were one code off.
 - The G1 Brightness and Contrast plates switch to **10-bit steps** (0–95, 928–1023) on a 10-bit link.
 - Scanout readback on the Pi checks the codes; nobody has to eyeball them.
 - At 4K: 60 Hz in 8-bit RGB or YCbCr 4:2:2, 24 / 30 Hz up to 10-bit RGB ([which signals](#bit-exact-4k)).

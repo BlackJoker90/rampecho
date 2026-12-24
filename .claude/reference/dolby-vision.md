@@ -32,6 +32,9 @@ always the Dolby form, no HDMI_VIC at 4K24/25/30 and 4096x2160p24).
   1080p60 is not read back.
 - LLDV: the Dolby VSIF, `81 01 1B | 46 D0 00 | 03 | 00 | 0...`, and AVI
   BT.2020 (C=3, EC=6).
+- LLDV codes: windows, backgrounds and pictures in YCbCr are the exactly
+  rounded BT.2020 codes, not 1.6's float32 shader (maintainer, 2026-12-24;
+  read back on the Pi 4 in 4:2:2: 6000 windows, 2 million picture pixels).
 - No VSIF form override: `PGEdidDolby::dolby_vsif_form` returns empty,
   and the next DV start deletes a `dv_vsif_form` or `dv_ll_bt2020` that an
   older conf still holds.
