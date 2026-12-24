@@ -86,6 +86,17 @@ struct YCbCrCoeffs
 	float e;
 };
 
+/* The same, exactly: the standards give them with four decimals, here per
+   10000. */
+struct YCbCrRatios
+{
+	int kr;
+	int kg;
+	int kb;
+	int d;
+	int e;
+};
+
 /*
  * The colorimetry whose matrix a Y'CbCr picture must be encoded with, given
  * the one sent in the AVI InfoFrame and the active line count. The kernel
@@ -102,17 +113,23 @@ static inline int YCbCrMatrixColorimetry(int colorimetry, int vactive) {
 	return colorimetry;
 }
 
-static inline YCbCrCoeffs YCbCrCoeffsForColorimetry(int colorimetry) {
+static inline YCbCrRatios YCbCrRatiosForColorimetry(int colorimetry) {
 	if (colorimetry == 9 || colorimetry == 10) {
-		YCbCrCoeffs bt2020 = { 0.2627f, 0.6780f, 0.0593f, 1.8814f, 1.4746f };
+		YCbCrRatios bt2020 = { 2627, 6780, 593, 18814, 14746 };
 		return bt2020;
 	}
 	if (colorimetry == 1 || colorimetry == 3 || colorimetry == 5 || colorimetry == 6) {
-		YCbCrCoeffs bt601 = { 0.299f, 0.587f, 0.114f, 1.772f, 1.402f };
+		YCbCrRatios bt601 = { 2990, 5870, 1140, 17720, 14020 };
 		return bt601;
 	}
-	YCbCrCoeffs bt709 = { 0.2126f, 0.7152f, 0.0722f, 1.8556f, 1.5748f };
+	YCbCrRatios bt709 = { 2126, 7152, 722, 18556, 15748 };
 	return bt709;
+}
+
+static inline YCbCrCoeffs YCbCrCoeffsForColorimetry(int colorimetry) {
+	YCbCrRatios r = YCbCrRatiosForColorimetry(colorimetry);
+	YCbCrCoeffs k = { r.kr / 10000.0f, r.kg / 10000.0f, r.kb / 10000.0f, r.d / 10000.0f, r.e / 10000.0f };
+	return k;
 }
 
 /*
@@ -129,43 +146,44 @@ static inline void YCbCrRangeScalars(int bits, int rgb_quant_range, int &scalar1
 	}
 }
 
+/* n / d (d > 0) rounded to the nearest integer, an exact half up. */
+static inline long long YCbCrRound(long long n, long long d) {
+	long long v = 2 * n + d;
+	long long q = v / (2 * d);
+	return (v % (2 * d) < 0) ? q - 1 : q;
+}
+
+static inline int YCbCrClampCode(long long v, int max_code) {
+	return v < 0 ? 0 : (v > max_code ? max_code : (int)v);
+}
+
+/*
+ * A colour in the draw depth (BITS) as its Y'CbCr codes, in integers: Y =
+ * Kr R + Kg G + Kb B, Cb = (B - Y) / d and Cr = (R - Y) / e times
+ * scalar1 / scalar2, plus the offset. The codes that lie close to a half
+ * came out one off in float32 (as PGenerator 1.6 computes them): BT.2020
+ * 10-bit 64,156,319 has Cb 608.499983 and was drawn with 609. An exact
+ * half (Y of some BT.601 and BT.709 colours) goes up, as before.
+ */
 static YCbCr RGB2YCbCr(RGB rgb, int bits, int colorimetry, int rgb_quant_range) {
-	YCbCrCoeffs k = YCbCrCoeffsForColorimetry(colorimetry);
-	/* Full range 0-255: 256/255, Studio range: 256/219, Limited range: 224/219 */
+	YCbCrRatios k = YCbCrRatiosForColorimetry(colorimetry);
+	/* Full range 0-255: 256/255, Limited range: 224/219 */
 	int scalar1;
 	int scalar2;
 	YCbCrRangeScalars(bits, rgb_quant_range, scalar1, scalar2);
 	int offset = 128 << (bits - 8);
 	int max_code = (1 << bits) - 1;
-	int R, G, B;
-	float d = k.d, e = k.e;
-	
-	// Pattern values already arrive in the active draw depth selected by BITS.
-	R = rgb.R;
-	G = rgb.G;
-	B = rgb.B;	
-//	if (bits == 8) {
-//		R = R * 0.85588235 + 16;
-//		G = G * 0.85588235 + 16;
-//		B = B * 0.85588235 + 16;
-//	} 
-//	if (bits == 10) {
-//		R = R * 0.856305 + 64;
-//		G = G * 0.856305 + 64;
-//		B = B * 0.856305 + 64;
-//	}	
-	int Y = std::round((k.Kr * R + k.Kg* G + k.Kb * B));
-	int Cb = std::round(((-k.Kr/d) * R - (k.Kg/d) * G + ((d/2)/d) * B)*scalar1/scalar2 + offset); // Chrominance Blue
-	int Cr = std::round((((e/2)/e) * R - (k.Kg/e) * G - (k.Kb/e) * B)*scalar1/scalar2 + offset); // Chrominance Red
+	long long R = rgb.R, G = rgb.G, B = rgb.B;
+
+	long long Y = YCbCrRound(k.kr * R + k.kg * G + k.kb * B, 10000);
+	/* 1 - Kb is d / 2, 1 - Kr is e / 2 */
+	long long Cb = offset + YCbCrRound((-k.kr * R - k.kg * G + (k.d / 2) * B) * scalar1, (long long)k.d * scalar2);
+	long long Cr = offset + YCbCrRound(((k.e / 2) * R - k.kg * G - k.kb * B) * scalar1, (long long)k.e * scalar2);
 
 	// Clamp to the framebuffer's code range [0, 2^bits - 1] so out-of-range
 	// chroma (e.g. full-range RGB on a limited YCbCr link) matches the GPU
 	// fragment shader instead of wrapping modulo 256 in 8-bit ofBackground().
-	if (Y < 0) Y = 0; else if (Y > max_code) Y = max_code;
-	if (Cb < 0) Cb = 0; else if (Cb > max_code) Cb = max_code;
-	if (Cr < 0) Cr = 0; else if (Cr > max_code) Cr = max_code;
-
-	return YCbCr(Y, Cb, Cr); 
+	return YCbCr(YCbCrClampCode(Y, max_code), YCbCrClampCode(Cb, max_code), YCbCrClampCode(Cr, max_code));
 }
 
 static RGB YCbCrToRGB(YCbCr ycbcr, int bits, int colorimetry, int rgb_quant_range) {

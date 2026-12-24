@@ -876,7 +876,9 @@ sub calman_render_rgb_pattern (@) {
  }
  if($calman_special_pattern{$full_key} ne "" && -f "$pattern_templates/$calman_special_pattern{$full_key}") {
   $record_patch->($calman_win_size,$current_bg);
-  &get_pattern("TESTTEMPLATE","$calman_special_pattern{$full_key}","","TESTTEMPLATE:$calman_special_pattern{$full_key}");
+  # A template that is refused leaves the previous patch: NAK, as for a
+  # pattern that could not be written (send_key_to_client).
+  $pattern_write_failed=1 if(&get_pattern("TESTTEMPLATE","$calman_special_pattern{$full_key}","","TESTTEMPLATE:$calman_special_pattern{$full_key}") ne $ok_response);
   &clean_pattern_files();
   return 1;
  }

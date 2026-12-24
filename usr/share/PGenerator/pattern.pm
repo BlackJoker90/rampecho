@@ -247,15 +247,42 @@ sub pattern_pictures_respell (@) {
  return 0;
 }
 
+# Whether the renderer draws anything of this pattern text (ofApp.cpp,
+# update and draw): an END= line adds a draw to the open frame, a FRAME= line
+# closes it, and only closed frames are drawn, or all of a text without a
+# FRAME= line. An empty frame before the first draw is passed over after its
+# time (SETCONF:<template>:FRAME:<ms> puts one on line 1); without a time
+# above 0 it never ends (the renderer's int, in microseconds).
+sub pattern_text_draws (@) {
+ my $str=shift // "";
+ my ($draw,$closed)=(0,0);
+ while($str=~/^(END|FRAME)=(.*)$/mg) {
+  if($1 eq "END") { $draw=1; next; }
+  return 1 if($draw);
+  $closed=1;
+  return 0 if($2!~/^\+?0*(\d{1,10})(?:=|\z)/ || $1 < 1 || $1 > 2147483);
+ }
+ return ($draw && !$closed) ? 1 : 0;
+}
+
+# Why a template that draws nothing is not taken, for the client.
+sub pattern_draws_nothing_why (@) { return "Refused: this template draws nothing (it needs an END= line before its first FRAME=)"; }
+
 # Writes the renderer's pattern file ($command_file) through a temp file of
 # this process and thread (the daemon thread and the WebUI workers write it
 # at once), checking every step: a failed write (running/ is a 20 MB tmpfs)
 # leaves the previous pattern, is logged and returns 0, and the caller must
-# not reload the old file as if it were the new one. The result of the last
+# not reload the old file as if it were the new one. A text the renderer
+# would draw nothing of is such a failure too. The result of the last
 # write of this thread is kept in $pattern_write_failed (per thread, not
 # shared): send_key_to_client answers Calman with NAK after a failed write.
 sub pattern_file_write (@) {
  my ($str)=@_;
+ if(!&pattern_text_draws($str)) {
+  &log("Pattern: $command_file not written (nothing in it is drawn: no END= line before the first FRAME=); the previous pattern stays");
+  $pattern_write_failed=1;
+  return 0;
+ }
  $str=&pattern_pictures_spelled($str,&pattern_pictures_spelling());
  my $tid=eval { threads->tid() } // 0;
  my $tmp="$command_file.$$.$tid.tmp";
@@ -736,6 +763,7 @@ sub get_pattern (@) {
  my $source_max = int(shift || 0);
  $source_max=0 if($source_max != 255 && $source_max != 1023 && $source_max != 4095);
  my ($str,$bg,$dim,$draw_type,$pos,$res,$frame,$str_other,$image,$bits,$rules) = "";
+ my $macro;
  my %var=();
  my $pattern_dir = $pattern_templates;
  my $scaling_disabled=0;
@@ -890,7 +918,7 @@ sub get_pattern (@) {
   # MACRO
   #
     if($_=~/^MACRO=(.*)/) {
-     &get_pattern($type,$1,$rgb,"MACRO",$source_range,$source_max);
+     $macro=&get_pattern($type,$1,$rgb,"MACRO",$source_range,$source_max);
    next;
   }
   #
@@ -981,6 +1009,14 @@ sub get_pattern (@) {
  my $head="";
  $head.="PATTERN_NAME=$pattern\n" if($str !~/^PATTERN_NAME=/m);
  $head.="BITS=$bits\n"   if($str !~/\n^BITS=/m);
+ # A template with only MACRO= lines draws nothing of its own: the last one
+ # named is on screen. PGenerator 1.6 writes and acknowledges any other text
+ # without a draw, and its renderer then draws no later pattern either.
+ if(!&pattern_text_draws($head.$str)) {
+  return $macro if(defined($macro));
+  &log("Pattern: template $pattern refused (nothing in it is drawn)");
+  return &error("$error_response:".&pattern_draws_nothing_why());
+ }
  my $locked=&output_pattern_begin($requested_by);
  if(!&pattern_file_write($head.$str)) { &output_pattern_end($locked);return &error("pattern not written"); }
  &load_new_pattern_file("$requested_by");

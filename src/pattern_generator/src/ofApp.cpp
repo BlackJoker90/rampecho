@@ -325,6 +325,10 @@ void ofApp::update(){
  // else							     ofxRPI4Window::dovi_image_shader();
    ofApp::fbo_allocate(); //allocate framebuffer for DoVi background and patch
    ofApp::dovi_metadata_create(); // create dovi metadata fbo 
+   /* The background around a picture. In a window setup for drawn patterns
+      too: the frame that first shows a picture is drawn before the setup its
+      shader needs, still in that window's GL context. */
+   ofApp::dovi_solid_create();
    ofxRPI4Window::shader_init=0; 
   }
 #endif  
@@ -382,19 +386,20 @@ void ofApp::draw(){
  }
  if(i < 0 || i >= (int)frames.size())
   i=0;
- if(frame_draws(i) > 0) {
-  string return_file=tmp_dir+ofToString("/running/return");
-  const char * return_file_char = return_file.c_str();
-  /* A new pattern is parsed by the next update(). This frame still draws
-     the current one: returning without drawing put a cleared (black)
-     frame on screen for as long as the next pattern took to load (about
-     0.3 s for a full-screen image). */
-  if (access(return_file_char, F_OK) == 0) {
-   i=0;
-   open_file=1;
-   save_images=0;
-   unlink(return_file_char);
-  }
+ /* A new pattern is parsed by the next update(). This frame still draws
+    the current one: returning without drawing put a cleared (black)
+    frame on screen for as long as the next pattern took to load (about
+    0.3 s for a full-screen image).
+    Looked for in every frame, also in one that draws nothing. Up to 3.0.32,
+    as in PGenerator 1.6, only a frame with draws did: after a pattern file
+    whose draw had no END, every later pattern was accepted and none was
+    drawn until the renderer started again. */
+ string return_file=tmp_dir+ofToString("/running/return");
+ if (access(return_file.c_str(), F_OK) == 0) {
+  i=0;
+  open_file=1;
+  save_images=0;
+  unlink(return_file.c_str());
  }
  for(to_draw=0;to_draw<frame_draws(i);to_draw++) {
   if(log_enabled) {
@@ -805,7 +810,7 @@ void ofApp::setBackground(int redbg, int greenbg, int bluebg) {
 	     YCbCr bg = RGB2YCbCr(data,10, encodeColorimetry(), ofxRPI4Window::avi_info.rgb_quant_range);
 	     if (ofxRPI4Window::avi_info.output_format == 1) 					of10bitBackground(bg.Cb,bg.Cr,bg.Y);  //in YCbCr444, luminance is last channel
 	     if (ofxRPI4Window::avi_info.output_format == 2) 					of10bitBackground(bg.Y,bg.Cb,bg.Cr);  //in YCbCr422
-		 if (ofxRPI4Window::is_std_DoVi && ofxRPI4Window::colorspace_on)	ofApp::setDoViBackground(redbg,greenbg,bluebg); //set dovi background only if standard dovi mode and drawing patterns
+		 if (ofxRPI4Window::is_std_DoVi)									ofApp::setDoViBackground(redbg,greenbg,bluebg); //set dovi background only if standard dovi mode
 	 }
 	    } else                                           					of10bitBackground(redbg,greenbg,bluebg);
    }
@@ -819,7 +824,7 @@ void ofApp::setBackground(int redbg, int greenbg, int bluebg) {
 	     YCbCr bg = RGB2YCbCr(data,8,encodeColorimetry(), ofxRPI4Window::avi_info.rgb_quant_range);
 	     if (ofxRPI4Window::avi_info.output_format == 1)					ofBackground(bg.Cb,bg.Cr,bg.Y);  //in YCbCr444, luminance is last channel
 	     if (ofxRPI4Window::avi_info.output_format == 2) 					ofBackground(bg.Y,bg.Cb,bg.Cr);  //in YCbCr422
-		 if (ofxRPI4Window::is_std_DoVi && ofxRPI4Window::colorspace_on) 	ofApp::setDoViBackground(redbg,greenbg,bluebg);  //set dovi background only if standard dovi mode and drawing patterns
+		 if (ofxRPI4Window::is_std_DoVi) 									ofApp::setDoViBackground(redbg,greenbg,bluebg);  //set dovi background only if standard dovi mode
 		 }
 	    } else                                          					ofBackground(redbg,greenbg,bluebg);
    }
@@ -932,18 +937,20 @@ int ofApp::sourceToOutputCode(int value) {
  * switches to SDR/HDR10) are scaled down instead of being clipped: clipping
  * turned patch and background into the same white and showed a full field.
  * Shallower codes are left alone, as before (patterns without SOURCE_MAX
- * default to 255). Dolby Vision keeps its source codes for the tunnel
- * shader.
+ * default to 255). Standard Dolby Vision keeps its source codes for the
+ * tunnel shader.
  */
 int ofApp::scaleSourceToBitDepth(int value) {
  if(ofxRPI4Window::is_std_DoVi)
   return value;
- /* Low Latency DV keeps its source codes, except for an 8-bit pattern
-    promoted to the 10-bit framebuffer (handled below). */
- if(ofxRPI4Window::isDoVi && !promotedEightBitPattern(cur_op().bits))
-  return value;
  int source_max=cur_op().source_max;
  int target_max=(ofxRPI4Window::bit_depth == 10) ? 1023 : 255;
+ /* Low Latency DV draws its codes as they are, except for those of another
+    depth than its 10-bit framebuffer: an 8-bit pattern promoted to it, and
+    deeper codes, i.e. a 12-bit patch from Resolve (SOURCE_MAX=4095, BITS=10).
+    Those were clipped up to 3.0.32: 2008 went out as 1023 instead of 502. */
+ if(ofxRPI4Window::isDoVi && source_max <= target_max && !promotedEightBitPattern(cur_op().bits))
+  return value;
  /* YCbCr is always Limited: a client that asked for Full sends full-range
     codes (SOURCE_RANGE=FULL). The YCbCr shader reads studio-range codes,
     so compress them in the source depth, where 0/max land exactly on
@@ -1515,12 +1522,86 @@ void ofApp::dovi_metadata_mux() {
  ##########################################################
 */
 void ofApp::setDoViBackground(int redbg, int greenbg, int bluebg) {
+	if (!ofxRPI4Window::colorspace_on) {
+		doviPictureBackground(redbg,greenbg,bluebg);
+		return;
+	}
 	ofApp::setColor(redbg,greenbg,bluebg);
 	ofApp::shader_begin(0);
 
 	ofDrawRectangle(0,0,ofGetWindowWidth(),ofGetWindowHeight());
 
 	ofApp::shader_end(0);
+}
+
+/*
+ * The background around a picture: the codes setDoViBackground gives it
+ * around a drawn window. The window has the image shader loaded then, which
+ * takes its colour from the picture, so the app draws it with a shader of
+ * its own. Up to 3.0.32 nothing was drawn there, as in PGenerator 1.6
+ * (setBackground@0x71c24): the buffer went out as it was, read back as the
+ * tunnel bytes 0,0,0 or 60,60,60 (neither is black), or with what the
+ * picture before had left.
+ */
+void ofApp::doviPictureBackground(int redbg, int greenbg, int bluebg) {
+	if (ofxRPI4Window::shader_init || !dovi_solid.isLoaded()) return;
+	int source_max = cur_op().source_max;
+	if (source_max != 1023 && source_max != 4095) source_max = 255;
+	const int src_full = doviSourceFull(cur_op().source_range);
+	int ycc[3];
+	if (ofxRPI4Window::dv_tunnel_pg16) {
+		const int step[3] = { dovi::pg16Step(redbg, source_max, src_full),
+		                      dovi::pg16Step(greenbg, source_max, src_full),
+		                      dovi::pg16Step(bluebg, source_max, src_full) };
+		int out[4];
+		dovi::pg16Codes(ofxRPI4Window::dv_profile == 1 ? 1 : 2, step, step, out);
+		ycc[0] = out[0];
+		ycc[1] = out[2];
+		ycc[2] = out[3];
+	} else {
+		const int bits = source_max == 4095 ? 12 : (source_max == 1023 ? 10 : 8);
+		dovi::tunnelCodes(ofxRPI4Window::dv_profile == 1, bits, src_full, dv_full, redbg, greenbg, bluebg, ycc);
+	}
+	ofFbo &fbo = ofxRPI4Window::bit_depth == 10 ? fbo10 : fbo8;
+	fbo.begin();
+	dovi_solid.begin();
+	dovi_solid.setUniform3i("tunnel_ycc", ycc[0], ycc[1], ycc[2]);
+	ofDrawRectangle(0,0,ofGetWindowWidth(),ofGetWindowHeight());
+	dovi_solid.end();
+	fbo.end();
+}
+
+/* One colour as packed tunnel bytes: the window's dovi_pattern_shader
+   (ofxRPI4Window.cpp), which is not loaded while a picture is drawn. */
+void ofApp::dovi_solid_create() {
+	ofShaderSettings settings;
+	settings.shaderSources[GL_VERTEX_SHADER] = R"(
+		#version 310 es
+		uniform mat4 modelViewProjectionMatrix;
+		in vec4 position;
+		void main(){
+			gl_Position = modelViewProjectionMatrix * position;
+		}
+	)";
+	settings.shaderSources[GL_FRAGMENT_SHADER] = R"(
+		#version 310 es
+		precision highp float;
+		precision highp int;
+		uniform ivec3 tunnel_ycc;
+		out vec4 outputColor;
+
+		/* Even x carries Cb, odd x Cr; packed R = C[11:4], G = Y[11:4],
+		 * B = C[3:0] Y[3:0]. */
+		void main()
+		{
+			int Y = tunnel_ycc.x;
+			int C = mod(gl_FragCoord.x, 2.0) < 1.0 ? tunnel_ycc.y : tunnel_ycc.z;
+			outputColor = vec4(float(C >> 4) / 255.0, float(Y >> 4) / 255.0, float((Y & 15) | ((C & 15) << 4)) / 255.0, 1.0);
+		}
+	)";
+	dovi_solid.unload();
+	if (!dovi_solid.setup(settings))
+		ofLogError() << "DoVi: background shader failed to build";
 }
 
 /*

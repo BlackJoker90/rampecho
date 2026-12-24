@@ -76,7 +76,15 @@ now sends 1.6's packet, checked against 1.6's templates by
     the colours; 1.6 on the GPU is not read back),
   - without 1.6's picture-path faults (fp16 texels 240..254, odd pixels
     paired with the next pair),
-  - with exactly 3072 metadata pixels (1.6's stray white one left out).
+  - with exactly 3072 metadata pixels (1.6's stray white one left out),
+  - with the pattern's background around a picture (DRAW=IMAGE) smaller than
+    the screen, the codes it has around a drawn window, in both tunnels
+    (maintainer, 2026-12-24). 1.6 draws none (`setBackground@0x71c24`, read
+    in the binary, not on the cable) and neither did rampecho up to 3.0.32:
+    the buffer went out as it was, read back as tunnel bytes 0/0/0 and
+    60/60/60. Now equal to the window's on the Pi 4, both tunnels, three
+    backgrounds each (scanout, 2026-12-24); not read back on a Pi 5.
+    `t/renderer_app_frames.t`.
 - PiTPG sessions keep PiTPG's arithmetic and parity embedding, also for a
   first draw without an apply.
 - The Pi 5 renderer flavour has the same pg16 shaders, byte for byte
