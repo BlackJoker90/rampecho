@@ -18,6 +18,29 @@
 #
 
 ###############################################
+#       Depth Of Codes Without One            #
+###############################################
+# BITS= of a pattern text in which nobody named a depth: this thread's default.
+# A picture has one of its own: a 16-bit file holds 10-bit codes, and with
+# BITS=8 the renderer loads it into its 8-bit texture (513 went out as 514).
+# PGenerator 1.6 writes BITS=8 for it all the same. BITS= counts for every
+# code of the pattern, so only for a picture that is alone on black: another
+# background or window is 8-bit codes.
+sub pattern_bits_unnamed (@) {
+ my $text=shift // "";
+ my @draw=$text=~/^DRAW=(.*)$/mg;
+ my @bg=$text=~/^BG=(.*)$/mg;
+ my @picture=$text=~/^IMAGE=(.*)$/mg;
+ # A text without BG= keeps the background of the pattern before it.
+ if("@draw" eq "IMAGE" && "@bg" eq "0,0,0" && @picture == 1) {
+  local $bits_default=$bits_default;
+  &sync_pattern_bits_default();
+  return 10 if($bits_default == 10 && ((PGPiTPGImages::probe_image_file($picture[0]) || {})->{bits} // 0) == 10);
+ }
+ return $bits_default;
+}
+
+###############################################
 #       Create Pattern File Function          #
 ###############################################
 sub pattern_patch_request_log_path (@) {
@@ -104,7 +127,7 @@ sub create_pattern_file (@) {
   $draw=$draw_type             if($draw_type ne "");
   ($min_rgb,$max_rgb)=(0,1023) if($bits == 10);
  }
- $bits=$bits_default if($bits eq "");
+ $bits=&pattern_bits_unnamed($draw eq "IMAGE" ? "DRAW=$draw\nBG=".($bg eq "" ? $bg_default : $bg)."\nIMAGE=$text\n" : "") if($bits eq "");
  $max_rgb=(1 << $bits) - 1 if($bits > 8);
  $source_max=0 if($source_max != 255 && $source_max != 1023 && $source_max != 4095);
  $max_rgb=$source_max if($source_max > 0);
@@ -764,6 +787,7 @@ sub get_pattern (@) {
  $source_max=0 if($source_max != 255 && $source_max != 1023 && $source_max != 4095);
  my ($str,$bg,$dim,$draw_type,$pos,$res,$frame,$str_other,$image,$bits,$rules) = "";
  my $macro;
+ my $bits_open=0;
  my %var=();
  my $pattern_dir = $pattern_templates;
  my $scaling_disabled=0;
@@ -965,9 +989,11 @@ sub get_pattern (@) {
   # BITS
   #
   if($_=~/^BITS=DYNAMIC/) {
-   $bits=$1             if($bits eq "" && /^BITS=DYNAMIC\|\|(.*)/);
-   $bits=$bits_default  if($bits eq "");
-   $_="BITS=$bits\n";
+   $bits=$1             if($bits eq "" && !$bits_open && /^BITS=DYNAMIC\|\|(.*)/);
+   # Without a depth the line waits for the whole pattern, below; a default
+   # in a later one does not count, as in PGenerator 1.6.
+   $bits_open=1         if($bits eq "");
+   $_="BITS=".($bits eq "" ? "DYNAMIC" : $bits)."\n";
   }
   #
   # RGB
@@ -995,7 +1021,8 @@ sub get_pattern (@) {
  #
  # Write definitive pattern
  #
- $bits=$bits_default if($bits eq "");
+ $bits=&pattern_bits_unnamed($str) if($bits eq "");
+ $str=~s/^BITS=DYNAMIC$/BITS=$bits/mg;
  $str=~s/^END=(.*)$/SOURCE_MAX=$source_max\nEND=$1/mg if($source_max > 0 && $str !~/^SOURCE_MAX=/m);
  $source_range=&pattern_default_source_range($source_range) if($str !~/^SOURCE_RANGE=/m);
  $str=~s/^END=(.*)$/SOURCE_RANGE=$source_range\nEND=$1/mg if($source_range ne "");

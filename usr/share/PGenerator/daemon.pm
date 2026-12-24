@@ -3941,6 +3941,13 @@ sub pattern_daemon {
       } else {
        ($payload,$source_max)=&legacy_external_prepare_dv_template_payload($payload);
       }
+      # Codes whose depth neither the client nor the template names are 8 bit
+      # whatever the output has, as in PGenerator 1.6 ($bits_default=8, never
+      # changed there) and as the clients mean it: RECTANGLE for 8-bit codes,
+      # RECTANGLE10bit for 10-bit ones. This thread's own default follows the
+      # output for the daemon's patterns and is back after the command. The
+      # same in the three commands below.
+      local $bits_default=8;
       $response=&get_pattern($1,$2,$payload,"TESTTEMPLATE:$2",$source_range,$source_max);
      &send_key_to_client($connection,$response);
      &clean_pattern_files();
@@ -3968,6 +3975,7 @@ sub pattern_daemon {
       ($draw,$rgb,$unused_bg,$source_max)=&legacy_external_prepare_dv_pattern($draw,$rgb,undef,undef);
      $pname_file=$1;
      &clean_pattern_files();
+      local $bits_default=8;
       $response="$ok_response:".&create_pattern_file($draw,$3,$4,$rgb,"","","","",1,"TESTPATTERN",$source_range,$source_max);
      &send_key_to_client($connection,$response);
      last;
@@ -4010,6 +4018,7 @@ sub pattern_daemon {
      $log_string="Received rgb triplet request command";
      $log_string.=" ($key)" if($key ne "");
      &log($log_string);
+     local $bits_default=8;
      my $fn_why=&execute_functions($draw,$dim,$res,$functions.'.'.server) // "";
      &send_key_to_client($connection,$fn_why eq "" ? $ok_response : "$error_response:Refused: $fn_why");
      last;
@@ -4047,6 +4056,7 @@ sub pattern_daemon {
      $log_string="Received rgb triplet request command";
      $log_string.=" ($key)" if($key ne "");
      &log($log_string);
+    local $bits_default=8;
     &create_pattern_file($draw,"$dim",$res,"$rgb","$bg","$position","$text","",1,"RGB",$source_range,$source_max);
      &send_key_to_client($connection,$ok_response);
      last;

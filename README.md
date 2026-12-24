@@ -622,6 +622,7 @@ In **Hardware Options**, select **PiTPG**, enter the Pi's numeric IP address in 
 ### DeviceControl
 
 - UDP discovery on port `1977` (`"Who is a PGenerator"` → `"I am a PGenerator <name>"`) plus TCP pattern control. With the stock hostname, the device advertises itself as `PGenerator+`.
+- **Bit depth of the codes** (every classic port `85` client): the shape names it (`RECTANGLE10bit`, `CIRCLE8bit`), for a template its `BITS=` line or the ninth field of the request. Codes without one are 8-bit whatever depth the output has, as in PGenerator 1.6. The one exception, which 1.6 does not make, is a 16-bit picture alone on black (`0,0,0`): it keeps its 10-bit codes on a 10-bit output. With another background or a second draw, name its depth (`IMAGE10bit`).
 
 ---
 

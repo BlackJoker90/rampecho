@@ -19,7 +19,7 @@ package PGSelfTestClients;
 # Not walked: Calman's INIT and CONF_FORMAT (they switch the resolution and
 # store Calman's own mode), port 2101, HCFR, LightSpace, HDR, Dolby Vision or
 # Y'CbCr over a client's connection, and on port 85 RGB Limited ("RGB=" names
-# no range) and a RECTANGLE that does not name its depth.
+# no range).
 #
 use strict;
 use warnings;
@@ -130,6 +130,8 @@ our @WALKS=(
     { name=>"Restart", say=>"RESTARTPGENERATOR:", sets=>{depth=>10}, deep=>1 },
     { name=>"RGB in 10 bit", say=>sub { return &_port85_rgb("RECTANGLE10bit","302,605,903","205,206,207",@_); }, bits=>10, rgb=>[302,605,903], bg=>[205,206,207], half=>1, deep=>1 },
     { name=>"RGB in 8 bit on 10", say=>sub { return &_port85_rgb("RECTANGLE8bit","90,40,200","62,60,61",@_); }, bits=>8, rgb=>[90,40,200], bg=>[62,60,61], half=>1, deep=>1 },
+    # A client that names no depth means 8 bit (PGenerator 1.6).
+    { name=>"RGB without a depth", say=>sub { return &_port85_rgb("RECTANGLE","180,63,126","59,64,58",@_); }, bits=>8, rgb=>[180,63,126], bg=>[59,64,58], half=>1, deep=>1 },
     { name=>"Disconnect", leave=>1 },
    ] },
  { id=>"client_pitpg", label=>"PiTPG", door=>"pitpg", way=>"Port 85, ColourSpace's PiTPG protocol",
