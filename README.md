@@ -11,7 +11,7 @@
   <a href="https://github.com/BlackJoker90/rampecho/releases/latest"><img src="https://img.shields.io/github/v/release/BlackJoker90/rampecho?style=for-the-badge&color=5b7fff&label=release" alt="Latest release"/></a>
   <img src="https://img.shields.io/badge/Raspberry%20Pi-4%20%26%205-c51a4a?style=for-the-badge&logo=raspberrypi&logoColor=white" alt="Raspberry Pi 4 &amp; 5"/>
   <img src="https://img.shields.io/badge/SDR%20%C2%B7%20HDR10%20%C2%B7%20HLG%20%C2%B7%20Dolby%20Vision-1f2433?style=for-the-badge" alt="SDR, HDR10, HLG, Dolby Vision"/>
-  <a href="COPYING"><img src="https://img.shields.io/badge/license-GPLv3-3b4252?style=for-the-badge" alt="GPLv3"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-3b4252?style=for-the-badge" alt="GPLv3"/></a>
 </p>
 
 <p align="center">
@@ -64,7 +64,7 @@ A signal mode change takes **~3.5–4.5 s instead of ~10 s**. Rapid setting chan
 
 ## ✨ Why this fork
 
-**rampecho** (formerly PGenerator+) is **BlackJoker90's fork** of [BigShoots/PGenerator-Plus](https://github.com/BigShoots/PGenerator-Plus). It branched from upstream 2.12.1 in September 2026 and has had **145+ commits and 30+ releases** since then (2.12.2 → 2.13.x). Upstream has nothing newer that the fork lacks.
+**rampecho** (formerly PGenerator+) is **BlackJoker90's fork** of [BigShoots/PGenerator-Plus](https://github.com/BigShoots/PGenerator-Plus). It branched from upstream 2.12.1 in September 2026 and has had **145+ commits and 100+ releases** since then (2.12.2 → 3.0.x). Upstream has nothing newer that the fork lacks.
 
 Everything the original does is still here: patterns over TCP for Calman, ColourSpace, HCFR and Resolve; on-Pi meter workflows; LG AutoCal; profile building. The fork's focus is the **signal on the HDMI cable** and the **day-to-day experience**:
 
@@ -874,7 +874,7 @@ The Dolby Vision card shows what the display declares in its EDID Dolby block: p
 ```
 Boot: /etc/init.d/rcPGenerator → /etc/init.d/PGenerator
   ↓
-Splash: RGB565 framebuffer image → /dev/fb0 (shown once, early)
+Start screen: pgen_bootscreen, animated on /dev/fb0 until the renderer runs (static splash.fb if it cannot run)
   ↓
 Hardware init: USB gadget, WiFi AP, Bluetooth, DHCP
   ↓
@@ -889,7 +889,8 @@ Daemon: PGeneratord.pl (Perl TCP server)
   ├─ UDP port 3529 — RPC discovery
   ├─ Spawns PGeneratord (C/C++ renderer, reads operations.txt) once a display is connected
   │    └─ PGeneratord.dv variant for Dolby Vision
-  └─ Threads: main loop, device info, UDP discovery (x3), Resolve client, HTTP, mDNS
+  └─ Threads: main loop, device info, UDP discovery (x3), Resolve client, HTTP, mDNS,
+              LG startup scan, HDMI link watch
 ```
 
 **IPC:** the Perl daemon writes pattern descriptions to `/var/lib/PGenerator/operations.txt`:
@@ -926,20 +927,21 @@ PGenerator 1.6 treats this as a normal `GETSTATUS`. rampecho also shows the sani
 
 - `port_pattern` (`85`): TCP port for the pattern protocol (read-only)
 - `color_format` (`0`=RGB, `1`=YCbCr444, `2`=YCbCr422): HDMI output colour format
-- `colorimetry` (`0`=BT.709, `1`=BT.2020): AVI InfoFrame colorimetry
+- `colorimetry` (`2`=BT.709, `9`=BT.2020, `0`=Default): AVI InfoFrame colorimetry, in the numbering of the DRM `Colorimetry` property. HDR10, HLG and Low Latency Dolby Vision always use `9`, Standard Dolby Vision `0`
 - `rgb_quant_range` (`0`=Auto, `1`=Limited, `2`=Full): RGB quantisation range (YCbCr always goes out Limited)
 - `calman_range` (empty or `0`=follow Calman, `1`=Limited, `2`=Full): Range with Calman: replaces the range Calman asks for while it is connected, its Default included (not in Dolby Vision; on YCbCr the cable stays Limited and `2` reads Calman's codes as Full)
 - `calman_dv_container` (empty or `2`=P3-D65, `1`=BT.2020): Dolby Vision with Calman: the container Standard Dolby Vision signals in a Calman session, from the first picture Calman shows (`dv_profile` follows it, and `dv_packet` is `calman` for Calman's metadata packet; BT.2020 and PGenerator 1.6's packet for every other session without a PiTPG client, a PiTPG client keeps its own container and gets PiTPG's packet)
 - `max_bpc` (`8`, `10`, `12`): Bits per channel. In Dolby Vision Standard the link is 8-bit whatever is set here (a POST naming 10 or 12 is told so in `adjusted`); Low Latency YCbCr 4:2:2 is always 12
 - `eotf` (`0`=SDR, `2`=PQ, `3`=HLG): Transfer function
 - `primaries` (`0`=Rec.709, `1`=Rec.2020, `2`=P3/D65, `3`=P3/DCI, `4`=P3/D60, `5`=red 0.6703,0.3297, green 0.2606,0.6732, blue 0.1442,0.0512 with D65 white): Mastering display primaries
-- `max_luma` / `min_luma` (nits (min ×0.0001)): Mastering display luminance
+- `max_luma` / `min_luma` (nits, e.g. `1000` / `0.005`): Mastering display luminance. The port 85 command `SET_PGENERATOR_CONF_MIN_LUMA` counts in steps of 0.0001 nits, as in PGenerator 1.6
 - `max_cll` / `max_fall` (nits): Content light level metadata
 - `dv_status` (`0`=off, `1`=on): Use the Dolby Vision renderer
 - `is_hdr` / `is_sdr` (`0` / `1`): Signal mode flags
 - `is_ll_dovi` / `is_std_dovi` (`0` / `1`): Dolby Vision mode flags
+- `dv_transport` (`standard`, `lldv`=Low Latency): Dolby Vision transport; `is_ll_dovi`, `is_std_dovi` and `dv_interface` follow it
 - `dv_interface` (`0`=Standard, `1`=Low Latency): DV interface type
-- `dv_map_mode` (`1`=Absolute, `2`=Relative): DV source-mapping mode of the `.dv` renderer
+- `dv_map_mode` (`0`=Perceptual, `1`=Absolute, `2`=Relative): DV source-mapping mode of the `.dv` renderer
 - `dv_metadata` (`2`=Perceptual, `3`=Absolute, `4`=Relative): Calman metadata-mode bookkeeping
 - `dv_color_space` (`0`): Kept for clients that send it; no effect on the signal: the Standard DV packet signals YCbCr (`signal_color_space` 0, ETSI GS CCM 001 table 6) in every mode, also where Calman's own Relative packet carries the reserved 1
 - `dv_packet` (empty, `calman` or `pitpg`): the form of the Standard Dolby Vision metadata packet, set by the daemon: `calman` while a Calman session holds the Dolby Vision container (Calman's own packet), `pitpg` in Standard Dolby Vision while a PiTPG client is connected (PiTPG 2.0.3's), empty for PGenerator 1.6's (a posted value is ignored)
@@ -1048,7 +1050,7 @@ usr/
     update-channel               # OTA source repository
     version.pm                   # Version info
     ccss/                        # Bundled CCSS profiles
-tools/
+tools/                           # Local to the maintainer, not in the public repository
   build_pgenerator_plus_ota.sh   # OTA package builder
   build_pgenerator_plus_image.sh # Overlay image builder
   renderer-build/                # Cross-build of the renderer in a VM
@@ -1061,6 +1063,8 @@ Target overlays (`tools/image-targets/*/rootfs`) own the renderer binaries and h
 <details>
 <summary><b>Build your own image or OTA package</b></summary>
 
+The scripts under `tools/` are kept locally by the maintainer and are not part of the public repository, so the commands below do not run in a plain clone.
+
 **Overlay image** (bring your own BiasiLinux / PGenerator base):
 
 ```bash
@@ -1071,7 +1075,7 @@ sudo ./tools/build_pgenerator_plus_image.sh \
 
 The script copies the base image and overlays the repository's `etc/`, `usr/`, `var/` and `lib/` trees onto its root partition. It is an overlay build, not a from-scratch distro build: the base must already contain the BiasiLinux dependencies, the `pgenerator` account and the sudoers setup. The renderer binaries are taken from the repo as they are. Clear runtime state before publishing an image, and make sure `PGenerator.conf` is back on the SDR 1080p RGB 8-bit default. The script does not shrink or compress the image.
 
-The ArgyllCMS 3.5.0 armhf runtime is bundled. Its `colprof` comes from the PGenerator+ ICC v4.4/CICP fork. For on-device TI3 → CCSS conversion, import `ccxxmake` and its helpers with [tools/import_argyll_runtime.sh](tools/import_argyll_runtime.sh), or pass `--argyll-runtime-dir` to the image builder.
+The ArgyllCMS 3.5.0 armhf runtime is bundled. Its `colprof` comes from the PGenerator+ ICC v4.4/CICP fork. For on-device TI3 → CCSS conversion, import `ccxxmake` and its helpers with `tools/import_argyll_runtime.sh`, or pass `--argyll-runtime-dir` to the image builder.
 
 **OTA package:**
 
@@ -1139,4 +1143,4 @@ If this fork saves you time on your calibration bench, a coffee keeps the work g
 
 ## 📜 License
 
-GNU General Public License v3.0. See [COPYING](COPYING).
+GNU General Public License v3.0. See [LICENSE](LICENSE).
