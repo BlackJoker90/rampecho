@@ -1166,7 +1166,7 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 }
 
 /* Reticle, dark and light: flat. The original has no glow, no sheen and no dot grid, a 1 px line round a
-   surface, and smaller radii. The TV start screen still draws the corner glow every theme has. */
+   surface, and smaller radii. The TV start screen (src/bootscreen) is flat for both too. */
 :root[data-skin="glow"][data-theme-id^="reticle"]{
  --meso:"PGen Reticle","PGen Glow","Avenir Next","Segoe UI",system-ui,sans-serif;--glow-display:var(--meso);
  --r-xs:4px;--r-sm:8px;--r-md:10px;--r-lg:16px;

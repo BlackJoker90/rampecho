@@ -78,9 +78,10 @@ static struct {
 /* The ground of the Glow look (draw_ground), which every WebUI theme has
  * (webui-layout.css --glow-ground): Glow's own orange for "theme=glow" and
  * when there is no theme file (Glow is the default); the theme's accent for
- * every other "theme=<id>"; none for High Contrast (its --glow-ground is the
- * plain --bg) and for a file that names no theme. Nachhall (a port of the T3
- * Code theme) has a ground of its own, T3's halftone (draw_halftone). */
+ * every other "theme=<id>"; none for Reticle and Reticle Light, whose page is
+ * flat too (--glow-ground:var(--bg)), for a file left by the removed High
+ * Contrast theme, and for a file that names no theme. Nachhall (a port of the
+ * T3 Code theme) has a ground of its own, T3's halftone (draw_halftone). */
 enum { GROUND_NONE, GROUND_GLOW, GROUND_ACCENT, GROUND_HALFTONE };
 static int ground = GROUND_GLOW;
 
@@ -165,7 +166,8 @@ static void load_theme(const char *path)
 			const char *id = line + 6;
 			ground = !strcmp(id, "glow") ? GROUND_GLOW
 			       : !strcmp(id, "nachhall") ? GROUND_HALFTONE
-			       : (!*id || !strcmp(id, "contrast")) ? GROUND_NONE : GROUND_ACCENT;
+			       : (!*id || !strcmp(id, "contrast") || !strcmp(id, "reticle")
+			          || !strcmp(id, "reticle-light")) ? GROUND_NONE : GROUND_ACCENT;
 			continue;
 		}
 		char *eq = strchr(line, '=');

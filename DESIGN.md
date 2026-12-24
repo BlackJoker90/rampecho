@@ -420,8 +420,7 @@ text, an icon or a line of the interface: the accent there is a dark gold,
 #8c5e00. A warning is orange, not amber: amber is too near the yellow, which
 says "not applied yet". Letters are DM Sans ("PGen Reticle"); DM Sans has no
 tabular figures, so the digits stay Plus Jakarta Sans, at 93 % to match the
-capitals. The TV start screen still draws the dots and the corner glow, in the
-theme's accent.
+capitals. The TV start screen is flat in both themes too.
 
 The Glow look in parts, with Glow's own values:
 
