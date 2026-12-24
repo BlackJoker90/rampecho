@@ -102,6 +102,24 @@ button,input,select,textarea{font-family:inherit}
 --focus-ring:#e5e5e5;--selected-bg:#282828;--hover-bg:rgba(212,212,212,.08);--shadow:rgba(0,0,0,.6);
 --chart-bg:#0d0d0d;--chart-grid:#1f1f1f;--chart-axis:#3a3a3a;--chart-label:#adadad;--chart-tooltip:#1a1a1a;--chart-empty:#6b6b6b;--meter-bar-track:#141414;
 --scroll-track:#0a0a0a;--scroll-thumb:#2e2e2e;--scroll-thumb-border:#3a3a3a;--scroll-thumb-hover:#4a4a4a}
+/* Reticle: a port, dark and light. Neutral greys and one yellow, on flat surfaces.
+   The yellow (#fbd21f) has 1.46:1 on white, so in the light theme it only fills the button
+   that acts (webui-layout.css, "Reticle"); --accent and --accent-fill are its dark gold there.
+   A warning is orange: the original's amber is too near the yellow, which says "not applied yet". */
+[data-palette="reticle"]{--bg:#151515;--card:#212121;--panel:#212121;--border:#3b3c3e;--divider:#3b3c3e;--accent:#fbd21f;--accent2:#ffe15c;--accent-fill:#fbd21f;--accent-fill2:#e6bd0c;--on-accent:#191a1c;--text-inverse:#191a1c;
+--text:#f7f7f6;--text2:#b4b5b6;--text-primary:#f7f7f6;--text-secondary:#b4b5b6;--text-muted:#b4b5b6;--text-disabled:#7d7f82;
+--green:#8dd5b5;--red:#ffbbb3;--orange:#ffa45c;--dv:#c4b5fa;--status-success:#8dd5b5;--status-warning:#ffa45c;--status-error:#ffbbb3;--status-dv:#c4b5fa;--status-calibration:#fbd21f;--success-fill:#166447;--on-success:#fff;--danger-fill:#ffbbb3;--on-danger:#271210;--warning-text:#ffa45c;
+--surface-page:#151515;--surface-header:#151515;--surface-sidebar:#151515;--surface-card:#212121;--surface-drawer:#1b1b1b;--surface-modal:#272829;--surface-popover:#2c2d2e;--surface-inset:#1a1a1a;--surface-field:#1a1a1a;
+--focus-ring:#fbd21f;--selected-bg:#38393b;--hover-bg:rgba(247,247,246,.07);--shadow:rgba(0,0,0,.5);
+--chart-bg:#1a1a1a;--chart-grid:#2c2d2e;--chart-axis:#55575a;--chart-label:#b4b5b6;--chart-tooltip:#2c2d2e;--chart-empty:#909295;--meter-bar-track:#1a1a1a;
+--scroll-track:#151515;--scroll-thumb:#3b3c3e;--scroll-thumb-border:#55575a;--scroll-thumb-hover:#6e7072}
+[data-palette="reticle-light"]{--bg:#f7f7f6;--card:#ffffff;--panel:#ffffff;--border:#dedfdf;--divider:#dedfdf;--accent:#8c5e00;--accent2:#6f4a00;--accent-fill:#8c5e00;--accent-fill2:#6f4a00;--on-accent:#fff;--text-inverse:#fff;
+--text:#191a1c;--text2:#595b60;--text-primary:#191a1c;--text-secondary:#595b60;--text-muted:#595b60;--text-disabled:#77797d;
+--green:#166447;--red:#992421;--orange:#a03e00;--status-success:#166447;--status-warning:#a03e00;--status-error:#992421;--status-calibration:#8c5e00;--success-fill:#166447;--danger-fill:#992421;--warning-text:#a03e00;
+--surface-page:#f7f7f6;--surface-header:#f7f7f6;--surface-sidebar:#f7f7f6;--surface-card:#ffffff;--surface-drawer:#ffffff;--surface-modal:#ffffff;--surface-popover:#ffffff;--surface-inset:#f4f4f2;--surface-field:#ffffff;
+--focus-ring:#8c5e00;--selected-bg:#efefed;--hover-bg:rgba(25,26,28,.06);--shadow:rgba(25,26,28,.18);--neutral-fill:#efefed;
+--chart-bg:#ffffff;--chart-grid:#e9e9e8;--chart-axis:#a5a7aa;--chart-label:#595b60;--chart-tooltip:#ffffff;--chart-empty:#6b6d71;--meter-bar-track:#efefed;
+--scroll-track:#efefed;--scroll-thumb:#b9babc;--scroll-thumb-border:#a5a7aa;--scroll-thumb-hover:#8a8c90}
 [data-palette="volt"] .btn{border-radius:999px}
 [data-palette="nord"] #hdmiWarnBadge{color:var(--warning-text)}
 /* Natrium and the secondaries have light accents: text on them uses the dark foreground. */

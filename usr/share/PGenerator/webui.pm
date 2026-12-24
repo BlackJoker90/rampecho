@@ -19392,6 +19392,9 @@ my %_webui_font_assets = (
  "glow-OFL.txt" => "text/plain; charset=utf-8",
  "glow-display.woff2" => "font/woff2",
  "glow-display-OFL.txt" => "text/plain; charset=utf-8",
+ # The Reticle themes: DM Sans for letters.
+ "reticle.woff2" => "font/woff2",
+ "reticle-OFL.txt" => "text/plain; charset=utf-8",
 );
 
 # Returns (media type, bytes), or an empty list for an unknown name or a file

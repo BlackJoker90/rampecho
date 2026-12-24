@@ -6942,7 +6942,7 @@ function pgUpdateLayoutControls(){
 // theme; Glow's colours are its own (data-theme-id="glow") over the Dark
 // base and carry no data-palette. The inline script in webui.html holds the
 // same list and the same default.
-const PG_THEMES={glow:'dark',dark:'dark',light:'light',oled:'dark',graphite:'dark',nord:'dark',amber:'dark',paper:'light',natrium:'dark','natrium-light':'light',volt:'dark',scope:'dark',ultraviolet:'dark',nachhall:'dark'};
+const PG_THEMES={glow:'dark',dark:'dark',light:'light',oled:'dark',graphite:'dark',nord:'dark',amber:'dark',paper:'light',natrium:'dark','natrium-light':'light',volt:'dark',scope:'dark',ultraviolet:'dark',nachhall:'dark',reticle:'dark','reticle-light':'light'};
 const PG_THEME_DEFAULT='glow';
 let pgThemeId=PG_THEME_DEFAULT;
 function pgReadThemeMode(){

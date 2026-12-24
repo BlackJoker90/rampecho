@@ -1022,10 +1022,10 @@ body.layout-desktop .devinfo-card :is(.devinfo-vitals,.devinfo-facts:not(.update
 :root:not([data-palette]) :is(#lutCubeView,#ccssPreviewCanvas,#chartRGB,#chartDeltaE,#chartGammaValue,#chartEOTF,#chartGamma,#chartCubeView,#chartCIE,#chartColorDE){outline:0}
 /* Light: a secondary button is a key like any other, carried by its tone. */
 [data-theme="light"]:not([data-palette]) .btn-secondary,[data-theme="light"]:not([data-palette]) .ccss-file-input::file-selector-button{box-shadow:none}
-/* Paper and Natrium Light: a key is only a few code values off its card and a tile has the card's
+/* Paper, Natrium Light and Reticle Light: a key is only a few code values off its card and a tile has the card's
    tone on the desktop, so what is pressed keeps a line there as well. */
-:where([data-palette="paper"],[data-palette="natrium-light"]) :is(.pat-btn,.theme-swatch-btn,.meter-lg-rgb-bar,.meter-xyz-gear,.meter-pattern-insert-gear,.info-item),
-:where([data-palette="paper"],[data-palette="natrium-light"]) :is(.setting-tiles > .field,.status-bar){box-shadow:inset 0 0 0 1px var(--border)}
+:where([data-palette="paper"],[data-palette="natrium-light"],[data-palette="reticle-light"]) :is(.pat-btn,.theme-swatch-btn,.meter-lg-rgb-bar,.meter-xyz-gear,.meter-pattern-insert-gear,.info-item),
+:where([data-palette="paper"],[data-palette="natrium-light"],[data-palette="reticle-light"]) :is(.setting-tiles > .field,.status-bar){box-shadow:inset 0 0 0 1px var(--border)}
 
 /* ---- Motion: a key gives, nothing else moves ---- */
 .desktop-nav-btn,.tablet-nav-btn,.btn,.pat-btn,.theme-swatch-btn,.layout-switch-btn{transition:background-color .16s ease-out,color .16s ease-out,transform .12s ease-out}
@@ -1066,6 +1066,11 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 
 @font-face{font-family:"PGen Glow";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/glow.woff2") format("woff2")}
 @font-face{font-family:"PGen Glow Display";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/glow-display.woff2") format("woff2")}
+/* Reticle: letters from DM Sans (fonts/reticle.woff2, fonts/reticle-OFL.txt, SIL Open Font License 1.1). It has no
+   tabular figures, so the digits (U+0030-0039) are the Glow face's, which stay in columns; at 93 % they are as tall
+   as DM Sans' capitals. */
+@font-face{font-family:"PGen Reticle";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/glow.woff2") format("woff2");size-adjust:93%;unicode-range:U+0030-0039}
+@font-face{font-family:"PGen Reticle";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/reticle.woff2") format("woff2");unicode-range:U+0020-002F,U+003A-00FF,U+0131,U+0152-0153,U+02C6,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215}
 
 /* Every theme: the Glow look, its faces and shapes, with the colours of the
    theme. What Glow draws in its own greys and orange is derived here from
@@ -1158,6 +1163,16 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
  --glow-key:#1d1d1d;--glow-key-hi:#262626;--glow-key-ic:#1f1f1f;--glow-raised:#171717;
  --glow-accent-hi:#dc3328;--glow-accent-lo:#b3241b;--glow-accent-hover-hi:#dc3328;--glow-accent-hover-lo:#c52c22;--glow-accent-shadow:rgba(220,51,40,.45);--glow-pend:#ff6a5e;
  --switch-on:#dc3328;
+}
+
+/* Reticle, dark and light: flat. The original has no glow, no sheen and no dot grid, a 1 px line round a
+   surface, and smaller radii. The TV start screen still draws the corner glow every theme has. */
+:root[data-skin="glow"][data-theme-id^="reticle"]{
+ --meso:"PGen Reticle","PGen Glow","Avenir Next","Segoe UI",system-ui,sans-serif;--glow-display:var(--meso);
+ --r-xs:4px;--r-sm:8px;--r-md:10px;--r-lg:16px;
+ --glow-ground:var(--bg);--glow-ground-top:var(--bg);--glow-sheen:var(--card);
+ --glow-tint:var(--card);--glow-line:var(--divider);--glow-line2:color-mix(in srgb,var(--text-primary) 20%,var(--card));
+ --glow-accent-hi:#fbd21f;--glow-accent-lo:#e6bd0c;--glow-accent-hover-hi:#ffe15c;--glow-accent-hover-lo:#ffe15c;--glow-accent-shadow:transparent;
 }
 
 /* Everything below is the Glow look, in every theme. */
@@ -1463,6 +1478,8 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 /* EOTF and Primaries are tiles like the four values: the value in the display face, no field inside the tile. */
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select{width:100%;height:32px;min-height:0;padding:0 24px 0 0;border:0;border-radius:6px;background-color:transparent;color:var(--glow-lit);font-family:var(--glow-display);font-size:1.0625rem;font-weight:600;letter-spacing:-.01em;background-position:100% 50%}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field > select:focus{box-shadow:none;outline:0}
+/* The light themes fill every field with !important (their base rules above), which drew a grey box inside the tile. A disabled one keeps its box, as in the dark themes. */
+:root[data-skin="glow"][data-theme="light"] #hdrSignalFields > .field > :is(input,select):not(:disabled){background-color:transparent!important}
 :root[data-skin="glow"][data-theme] #hdrSignalFields > .field:has(select[data-pg-dd-open]){box-shadow:inset 0 0 0 1.5px var(--glow-open)}
 /* The curve while its values are not applied: an outline, and it says so. */
 .glow-pq.is-pending .pq-line{stroke-width:2;stroke-dasharray:1 7}
@@ -1636,6 +1653,22 @@ body.layout-desktop .status-bar:has(.status-diff){column-gap:12px}
 :root[data-skin="glow"][data-theme] .meter-fill{background:var(--text-primary)}
 /* "Update available" reads the same in the card as in the header: green and outlined, no pulse. Install Update is the orange thing. */
 :root[data-skin="glow"][data-theme] .fact-chip[data-state="available"]{color:color-mix(in oklab,var(--green) 78%,var(--glow-lit));background:color-mix(in srgb,var(--green) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 55%,transparent);animation:none}
+
+/* ---- Reticle: one yellow action on flat surfaces ----
+   A port, like Nachhall (DESIGN.md "Ported themes"). Yellow with dark text fills the button that acts, in the
+   light theme too; what is current or chosen is lit, as in every theme. */
+:root[data-skin="glow"][data-theme-id^="reticle"] .btn-primary:not(:disabled),
+:root[data-skin="glow"][data-theme-id^="reticle"] #applyBar .btn-primary:not(:disabled),
+:root[data-skin="glow"][data-theme-id^="reticle"] #meterReadSeriesBtn.btn-secondary:not(:disabled){background:var(--glow-accent-hi);color:#191a1c;box-shadow:none}
+/* One selector each, no :is() with an id in it: that would weigh more than the lit rule of a chosen series key, which is a .btn-primary too. */
+:root[data-skin="glow"][data-theme-id^="reticle"] .btn-primary:not(:disabled):hover,
+:root[data-skin="glow"][data-theme-id^="reticle"] #applyBar .btn-primary:not(:disabled):hover,
+:root[data-skin="glow"][data-theme-id^="reticle"] #meterReadSeriesBtn.btn-secondary:not(:disabled):hover{background:var(--glow-accent-hover-hi)}
+:root[data-skin="glow"][data-theme-id^="reticle"] .btn-primary:not(:disabled):active,
+:root[data-skin="glow"][data-theme-id^="reticle"] #applyBar .btn-primary:not(:disabled):active,
+:root[data-skin="glow"][data-theme-id^="reticle"] #meterReadSeriesBtn.btn-secondary:not(:disabled):active{background:var(--glow-accent-lo)}
+:root[data-skin="glow"][data-theme-id^="reticle"] .btn{border-radius:8px}
+:root[data-skin="glow"][data-theme-id^="reticle"] :is(.desktop-workspace-title,.dashboard > .card > h2,.selftest-title){font-weight:650;letter-spacing:-.02em}
 
 /* ---- Nachhall: T3's glass and its red action ----
    A theme that is a port keeps the look of its original (DESIGN.md "Ported

@@ -43,7 +43,9 @@ sample controls.
 The typefaces live in `fonts/`: `glow.woff2` (Plus Jakarta Sans,
 `glow-OFL.txt`) and `glow-display.woff2` (Sora, `glow-display-OFL.txt`) for
 the Glow look, and `meso.woff2` (Gabarito, `meso-OFL.txt`), the Mesopic
-layer's face, which the Glow look replaces in every theme (`--meso`). They are served by `webui.pm` at `/assets/fonts/<name>`, the
+layer's face, which the Glow look replaces in every theme (`--meso`).
+`reticle.woff2` (DM Sans, `reticle-OFL.txt`) draws the letters of the two
+Reticle themes. They are served by `webui.pm` at `/assets/fonts/<name>`, the
 address the stylesheet's relative `url("fonts/meso.woff2")` resolves to,
 because the stylesheet itself is served from `/assets/`. The names in
 `%_webui_font_assets` are the whole allowlist. A font is cached by the

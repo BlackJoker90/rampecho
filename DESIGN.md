@@ -67,6 +67,10 @@ typography:
     fontWeight: 400
     lineHeight: 1.5
     fontFeature: "tnum"
+  reticle-title:
+    fontFamily: "PGen Reticle, PGen Glow, Avenir Next, Segoe UI, system-ui, sans-serif"
+    fontWeight: 650
+    letterSpacing: "-0.02em"
   display:
     fontFamily: "PGen Mesopic, Avenir Next, Segoe UI, system-ui, sans-serif"
     fontSize: "1.75rem"
@@ -219,7 +223,9 @@ components:
      its colours. The Mesopic sections below still hold the tokens and
      rules the Glow look builds on.
      2026-11-29: the maintainer allowed a ported theme (Nachhall, from T3
-     Code) to keep its original's gradients; see "Ported themes" below. -->
+     Code) to keep its original's gradients; see "Ported themes" below.
+     2026-12-23: Reticle and Reticle Light, flat grey with one yellow action,
+     added as a second ported theme. -->
 
 ## Overview
 
@@ -403,6 +409,21 @@ that is on, a sheen on menus, a soft shadow under cards, and T3's halftone
 ground: grey dots lighting up toward the bottom right corner, no corner
 glow. The TV start screen draws the same ground. Calibration colours stay
 out of it: the ground lies behind opaque cards, as in every theme.
+
+Reticle and Reticle Light are neutral greys with one yellow, #fbd21f, on flat
+surfaces: no corner glow, no dot grid, no sheen on a card, no shadow under a
+button, a 1 px line round a surface, tighter radii (8 px on keys, 16 px on
+cards). Yellow with a dark label fills the button that acts (Apply & Restart,
+Run Full Test, Read Series), in both themes; what is current or chosen is lit,
+as everywhere. On white the yellow has 1.46:1, so in Reticle Light it is never
+text, an icon or a line of the interface: the accent there is a dark gold,
+#8c5e00. A warning is orange, not amber: amber is too near the yellow, which
+says "not applied yet". Letters are DM Sans ("PGen Reticle"); DM Sans has no
+tabular figures, so the digits stay Plus Jakarta Sans, at 93 % to match the
+capitals. The TV start screen still draws the dots and the corner glow, in the
+theme's accent.
+
+The Glow look in parts, with Glow's own values:
 
 - **Ground:** warm near-black #0b0a09 with a dot grid and the corner glow, as a fixed layer behind the page. The glow lies on the ground only; cards are opaque, so no calibration colour is ever under it.
 - **Cards and tiles:** card #191817 with a faint sheen and a line of white at 7 %; a tile is white at 2.5 % with a line at 14 %, radius 16 px, an icon tile top left, the name, then the value.
