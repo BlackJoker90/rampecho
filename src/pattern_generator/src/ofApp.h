@@ -154,7 +154,7 @@ class ofApp : public ofBaseApp{
   void setDoViBackground(int redbg, int greenbg, int bluebg);
   void doviPictureBackground(int redbg, int greenbg, int bluebg);
   void dovi_solid_create();
-  bool pictureFull10Shader();
+  bool pictureShader();
   void shader_begin(int is_image);
   void shader_end(int is_image);
   void YCbCr2RGB();
@@ -187,8 +187,8 @@ class ofApp : public ofBaseApp{
   void doviSetPg16Color(int red, int green, int blue);
   ofShader dovi_embed;
   ofShader dovi_solid; // one tunnel colour, for the background around a picture
-  ofShader picture_full10; // 8-bit pictures on 10-bit RGB (drawsPictureAsFull10)
-  unsigned long picture_full10_window=~0ul; // the window it was made in
+  ofShader picture_shader; // 8-bit pictures (pictureCodes)
+  unsigned long picture_shader_window=~0ul; // the window it was made in
   int dv_packet_words[32] = {0};
   /* Start sequence of PiTPG's form after a mode set (pitpgd
      dv_show@0x40d2c0; dovi::startSequence): the packet

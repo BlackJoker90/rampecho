@@ -137,12 +137,31 @@ inline bool usesYCbCrConversionShader() {
  return ofxRPI4Window::avi_info.output_format == 1 || ofxRPI4Window::avi_info.output_format == 2;
 }
 
-// An 8-bit picture on 10-bit RGB whose framebuffer takes full-range codes
-// (ofApp::pictureFull10Shader): RGB Full, and RGB Limited where the kernel
-// compresses. The passthrough draws texel * 4 instead (ofApp::image).
-inline bool drawsPictureAsFull10(int arr_bits) {
- return promotedEightBitPattern(arr_bits) && ofxRPI4Window::avi_info.output_format == 0 &&
-        !ofxRPI4Window::rgbLimitedPassthrough();
+// A picture with full-range codes on RGB Limited without the kernel's
+// compression (passthrough): the renderer turns them into Limited codes.
+inline bool compressesPicture(int source_range_mode) {
+ return ofxRPI4Window::rgbLimitedPassthrough() && source_range_mode != 1 && !usesDolbyVisionTransport();
+}
+
+/*
+ * The codes an 8-bit texture is drawn with when its tint does not give them
+ * (ofApp::image): texel v goes out as black + round(v * span / 255), once
+ * rounded (ofApp::pictureShader). span 0: the tint gives them.
+ */
+struct PictureCodes { int black, span; };
+inline PictureCodes pictureCodes(int arr_bits, int source_range_mode) {
+ PictureCodes codes={0,0};
+ if(compressesPicture(source_range_mode)) {
+  // BT.2100 Table 9, as limitedCodeFromFull.
+  const int shift=(ofxRPI4Window::bit_depth == 10) ? 2 : 0;
+  codes.black=16 << shift;
+  codes.span=219 << shift;
+ } else if(promotedEightBitPattern(arr_bits) && ofxRPI4Window::avi_info.output_format == 0 &&
+           !ofxRPI4Window::rgbLimitedPassthrough()) {
+  // 10-bit RGB Full, and RGB Limited where the kernel compresses.
+  codes.span=1023;
+ }
+ return codes;
 }
 
 // Any draw that has to go through ofxRPI4Window::shader (YCbCr conversion
@@ -737,12 +756,21 @@ void ofApp::image() {
    ofSetColor(255,255,255,255);
   /* Start Patch RPI P4 */
   ofApp::shader_begin(1); //set for image = 1
-  const bool full10=drawsPictureAsFull10(cur_op().bits) && pictureFull10Shader();
-  if (full10) picture_full10.begin();
+  const PictureCodes codes=pictureCodes(cur_op().bits,cur_op().source_range);
+  const bool own_shader=codes.span > 0 && pictureShader();
+  if (own_shader) {
+   picture_shader.begin();
+   picture_shader.setUniform1f("black",codes.black);
+   picture_shader.setUniform1f("span",codes.span);
+   picture_shader.setUniform1f("top",ofxRPI4Window::bit_depth == 10 ? 1023 : 255);
+  }
   /* End Patch RPI P4 */
-  img.draw(cur_op().posx,cur_op().posy,cur_op().dim1,cur_op().dim2); 
+  /* Without the shader the texels of a full-range picture would go out as
+     Limited codes: nothing is drawn rather than that. */
+  if (own_shader || !compressesPicture(cur_op().source_range))
+   img.draw(cur_op().posx,cur_op().posy,cur_op().dim1,cur_op().dim2); 
   /* Start Patch RPI P4 */
-  if (full10) picture_full10.end();
+  if (own_shader) picture_shader.end();
   ofApp::shader_end(1); //set for image = 1
   /* End Patch RPI P4 */
  
@@ -750,17 +778,18 @@ void ofApp::image() {
 }
 
 /*
- * The shader of drawsPictureAsFull10: v goes out as round(v * 1023 / 255),
- * a patch's code (scaleSourceToBitDepth). Texels and colours pass the Pi 4's
- * GPU as half floats, and drawn as v / 255 the values close to a half came
- * out one code off, 30 of the 256 (43, 120..143, 208..212, read back; a
- * float texture gave the same). Made once per window: a window setup makes
- * a new GL context.
+ * The shader that draws the codes of pictureCodes. Texels and colours pass
+ * the Pi 4's GPU as half floats: on 10-bit RGB Full, drawn as v / 255, the
+ * values close to a half came out one code off, 30 of the 256 (43, 120..143,
+ * 208..212, read back; a float texture gave the same). On RGB Limited the
+ * texels were compressed in 8 bits and drawn times 4 up to 3.0.34, one or
+ * two codes off for 192 of the 256 values (235: 872 for 871). Made once per
+ * window: a window setup makes a new GL context.
  */
-bool ofApp::pictureFull10Shader() {
-	if (picture_full10_window == ofxRPI4Window::window_generation)
-		return picture_full10.isLoaded();
-	picture_full10_window = ofxRPI4Window::window_generation;
+bool ofApp::pictureShader() {
+	if (picture_shader_window == ofxRPI4Window::window_generation)
+		return picture_shader.isLoaded();
+	picture_shader_window = ofxRPI4Window::window_generation;
 	ofShaderSettings settings;
 	settings.shaderSources[GL_VERTEX_SHADER] = R"(
 		#version 310 es
@@ -778,23 +807,26 @@ bool ofApp::pictureFull10Shader() {
 		precision highp float;
 		precision highp int;
 		uniform sampler2D tex0;
+		uniform float black;
+		uniform float span;
+		uniform float top;
 		in vec2 texCoordVarying;
 		out vec4 outputColor;
 		void main()
 		{
 			vec4 c = texture(tex0, texCoordVarying);
-			/* (v * 1023 + 127) / 255 in whole numbers: the half added
+			/* (v * span + 127) / 255 in whole numbers: the half added
 			   keeps the quotient 1/510 off every step, far more than
 			   float32 moves it. */
 			vec3 v = round(c.rgb * 255.0);
-			outputColor = vec4(floor((v * 1023.0 + 127.5) / 255.0) / 1023.0, c.a);
+			outputColor = vec4((black + floor((v * span + 127.5) / 255.0)) / top, c.a);
 		}
 	)";
 	settings.bindDefaults = true;
-	picture_full10.unload();
-	if (!picture_full10.setup(settings))
-		ofLogError() << "10-bit picture shader failed to build";
-	return picture_full10.isLoaded();
+	picture_shader.unload();
+	if (!picture_shader.setup(settings))
+		ofLogError() << "picture shader failed to build";
+	return picture_shader.isLoaded();
 }
 
 /*
@@ -1120,9 +1152,10 @@ int ofApp::normalizeSourceValue(int value, int source_range_mode) {
 
 /*
  * What normalizeImageSourcePixels (below) does to the texels of the picture
- * being drawn, with the output there is: 0 nothing, 1 full-range texels
- * compressed to studio codes, 2 studio texels expanded; +4 when the float
- * texture's texels are 10-bit codes. Pixels normalized under one value are
+ * being drawn, with the output there is: 0 nothing (also when the 8-bit
+ * texture's shader compresses them, pictureCodes), 1 full-range texels of the
+ * float texture compressed to studio codes, 2 studio texels expanded; +4 when
+ * the float texture's texels are 10-bit codes. Pixels normalized under one value are
  * the pixels of that value and of no other (picture_cache.h). Kept next to
  * that function, condition for condition; t/renderer_picture_cache.t runs
  * both over every state.
@@ -1136,7 +1169,7 @@ int ofApp::imageNormalization(int source_range_mode) {
   return 0;
  int codes10=(usesFloatImage() && cur_op().bits == 10) ? 4 : 0;
  if(ofxRPI4Window::rgbLimitedPassthrough())
-  return (source_range_mode == 1) ? 0 : 1 + codes10;
+  return (source_range_mode == 1 || !usesFloatImage()) ? 0 : 1 + codes10;
  if(source_range_mode != 1)
   return 0;
  return 2 + codes10;
@@ -1150,41 +1183,27 @@ void ofApp::normalizeImageSourcePixels(int source_range_mode) {
  if(ofxRPI4Window::avi_info.rgb_quant_range != 1)
   return;
  /* Passthrough: studio-range texels are already wire codes; full-range
-    texels are compressed here as vc4 no longer does it. */
+    texels are compressed as vc4 no longer does it, the float texture's here,
+    the 8-bit one's by its shader (pictureCodes). */
  if(ofxRPI4Window::rgbLimitedPassthrough()) {
-  if(source_range_mode == 1)
+  if(source_range_mode == 1 || !usesFloatImage())
    return;
-  if(usesFloatImage()) {
-   ofFloatPixels &pixels=float_img.getPixels();
-   int channels=pixels.getNumChannels();
-   int color_channels=(channels == 2) ? 1 : std::min(3,channels);
-   float *data=pixels.getData();
-   size_t pixel_count=(size_t)pixels.getWidth() * pixels.getHeight();
-   const bool codes10=(cur_op().bits == 10);
-   const float black=codes10 ? 64.0f : 16.0f;
-   const float span=codes10 ? 876.0f : 219.0f;
-   const float top=codes10 ? 1023.0f : 255.0f;
-   for(size_t pixel=0;pixel<pixel_count;pixel++) {
-    for(int channel=0;channel<color_channels;channel++) {
-     float value=ofClamp(data[pixel*channels+channel],0.0f,1.0f);
-     data[pixel*channels+channel]=(black + value * span) / top;
-    }
+  ofFloatPixels &pixels=float_img.getPixels();
+  int channels=pixels.getNumChannels();
+  int color_channels=(channels == 2) ? 1 : std::min(3,channels);
+  float *data=pixels.getData();
+  size_t pixel_count=(size_t)pixels.getWidth() * pixels.getHeight();
+  const bool codes10=(cur_op().bits == 10);
+  const float black=codes10 ? 64.0f : 16.0f;
+  const float span=codes10 ? 876.0f : 219.0f;
+  const float top=codes10 ? 1023.0f : 255.0f;
+  for(size_t pixel=0;pixel<pixel_count;pixel++) {
+   for(int channel=0;channel<color_channels;channel++) {
+    float value=ofClamp(data[pixel*channels+channel],0.0f,1.0f);
+    data[pixel*channels+channel]=(black + value * span) / top;
    }
-   float_img.update();
-  } else {
-   ofPixels &pixels=img.getPixels();
-   int channels=pixels.getNumChannels();
-   int color_channels=(channels == 2) ? 1 : std::min(3,channels);
-   unsigned char *data=pixels.getData();
-   size_t pixel_count=(size_t)pixels.getWidth() * pixels.getHeight();
-   for(size_t pixel=0;pixel<pixel_count;pixel++) {
-    for(int channel=0;channel<color_channels;channel++) {
-     int value=data[pixel*channels+channel];
-     data[pixel*channels+channel]=(unsigned char)(16 + (value * 219 + 127) / 255);
-    }
-   }
-   img.update();
   }
+  float_img.update();
   return;
  }
  if(source_range_mode != 1)
