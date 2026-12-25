@@ -41,8 +41,9 @@ case was checked against the Pi's python3.5 (t/data/py35_fixtures.json).
 stays the binding check.
 
 Test reminders skip files that hold no code a test runs (NO_TEST_SUFFIXES:
-CSS, HTML, Markdown, images); the release gate still runs every test,
-t/webui_called_functions.t on the HTML handlers included.
+CSS, HTML, Markdown, images) and the version number (VERSION_FILE); the
+release gate still runs every test, t/webui_called_functions.t on the HTML
+handlers included.
 
 An error of the hook itself goes to stderr (exit 1, non-blocking), so a
 broken hook never holds a turn; settings.json maps a missing hook file
@@ -54,6 +55,8 @@ WALK = ("usr", "src", "etc", ".claude/hooks", ".claude/skills/pi/scripts")
 CODE_PREFIXES = ("usr/", "src/", "etc/", ".claude/hooks/", ".claude/skills/pi/scripts/")
 SYNTAX_PREFIXES = ("usr/", "etc/", ".claude/hooks/", ".claude/skills/pi/scripts/")
 PI_PYTHON = (".claude/skills/pi/scripts/pi_state.py",)  # pgen-pi runs it on the Pi
+# The release writes the version number here after its own full suite.
+VERSION_FILE = "usr/share/PGenerator/version.pm"
 # Changed alone, these ask for no test run (review 2026-11-07: 5 of 13
 # reminders were for such files only).
 NO_TEST_SUFFIXES = (".css", ".html", ".htm", ".md", ".png", ".svg", ".jpg", ".jpeg", ".gif", ".ico",
@@ -570,6 +573,7 @@ def main():
     def stale_now():
         since = max(turn or start, last_run or 0)
         return [f for f in files if f.startswith(CODE_PREFIXES) and not f.lower().endswith(NO_TEST_SUFFIXES)
+                and f != VERSION_FILE
                 and os.path.getmtime(os.path.join(root, f)) > since]
     stale = stale_now()
     if stale and not errors:
