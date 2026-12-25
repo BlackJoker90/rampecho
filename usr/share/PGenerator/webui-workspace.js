@@ -22462,7 +22462,7 @@ function pgInitialRetry(name,fn,delays){
  // the page is at rest (pgWhenScrollIdle, pgScrollIdle): their redraws during
  // a touch scroll made iOS jump.
  setInterval(()=>pgWhenScrollIdle('autoCalRecovery',meterAutoCalBackendRecoveryWatchdog),15000);
- setInterval(()=>pgWhenScrollIdle('meterStatus',()=>meterCheckStatus(true)),10000);
+ pgVisiblePoll(()=>meterCheckStatus(true),10000);
  setInterval(meterIccRefreshCompanionPoll,5000);
 })();
 
