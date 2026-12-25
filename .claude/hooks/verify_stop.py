@@ -589,11 +589,13 @@ def main():
         repro = os.path.join(tools, "repro_old_new.sh")
         reasons.append(
             "code changed in this turn after the last test run: %s. "
-            "Run `bash %s` outside the Bash sandbox (the full suite as the release gate runs it; "
-            "in a worktree on a copy with the main checkout's t/ and tools/). For a fix "
-            "`bash %s t/<test>.t` (fails on the old code, passes on the new).%s "
+            "Run the tests that touch the change: `prove t/<test>.t` in the main checkout, "
+            "`bash %s t/<test>.t` in a worktree (for a fix it must fail on the old code and pass "
+            "on the new). Once the change is final, one `bash %s` outside the Bash sandbox (the "
+            "full suite as the release gate runs it; in a worktree on a copy with the main "
+            "checkout's t/ and tools/).%s "
             "If tests just ran or do not apply, say so in the reply and stop again."
-            % (listed(stale), os.path.join(tools, "run-tests.sh"), repro,
+            % (listed(stale), repro, os.path.join(tools, "run-tests.sh"),
                (" Perl, not parsed by this hook: `perl -I usr/share/PGenerator -c` for scripts, "
                 "pgen_release_check_runtime_syntax for modules: %s." % listed(perl)) if perl else ""))
     if reasons and not active:
