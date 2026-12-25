@@ -79,8 +79,8 @@ where the conf differs: the signal (up to three tries, the DV keys with it when
 the snapshot is in DV), then the mode and HDR metadata (mode_idx, mode_label,
 primaries, max/min_luma, max_cll, max_fall: the signal mode overwrites
 primaries, so they need their own POST), then pre_dv_*/sdr_colorimetry, then
-the DV keys outside DV. In DV every POST writes primaries=2, so there they go
-last and over port 85. It puts the pattern back and compares every key:
+the DV keys outside DV. In DV every POST writes its own primaries, so there they
+go last and over port 85. It puts the pattern back and compares every key:
 
 - exit 0: conf = snapshot, except DV keys the user never had (written on
   entering DV, read only in DV; printed as `note: … left`); closed.

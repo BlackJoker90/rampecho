@@ -3,7 +3,7 @@
 # before a test and gives it back afterwards, the way pi_hdmi_run.py does it
 # (tools/, give_back): the signal through partial /api/config bodies as the
 # WebUI sends them, then the side keys, then the DV keys, then the pattern.
-# Only what differs is sent: a POST in DV restarts the renderer.
+# Only what differs is sent: up to 3.0.36 every POST in DV restarts the renderer.
 #   python3 pi_state.py save LABEL      conf + pattern to /root/pgen-backups/state-LABEL/
 #   python3 pi_state.py diff LABEL      what the conf holds now that the saved one did not
 #   python3 pi_state.py restore LABEL   give it back; exit 0 only when the conf is
@@ -368,9 +368,11 @@ def give_back(d, user, label):
             out("WARNING: signal not given back: %s" % last_err)
     why = []
     # 2. The mode and the HDR metadata, where they differ (after the signal:
-    #    its signal_mode sets primaries). Not primaries in DV: step 5.
+    #    its signal_mode sets primaries, also where the user had none: ""
+    #    deletes them). Not primaries in DV: step 5.
     now = conf_now()
-    meta = dict((k, user[k]) for k in META_KEYS if user.get(k, "") != "" and (now or {}).get(k) != user[k])
+    meta = dict((k, user.get(k, "")) for k in META_KEYS
+                if (user.get(k, "") != "" or k == "primaries") and (now or {}).get(k, "") != user.get(k, ""))
     if target["signal_mode"] == "dv":
         meta.pop("primaries", None)
     if ok_signal and meta:
@@ -401,10 +403,9 @@ def give_back(d, user, label):
             post_config(dv)
         except Exception as e:
             why.append("%s: %s" % (", ".join(sorted(dv)), e))
-    # 5. primaries in DV, after the last POST: each one there writes 2, its
-    #    own value or not (webui_apply_config), and only a renderer start
-    #    makes it 1 again (normalize_dv_transport_conf). Without a display
-    #    that start waits.
+    # 5. primaries in DV, after the last POST: each one there writes its own
+    #    value, whatever is posted (webui_apply_config): 1, up to 3.0.36 2,
+    #    which only a renderer start made 1 again.
     now = conf_now()
     if ok_signal and now is not None and mode(now) == "dv" and now.get("primaries", "") != user.get("primaries", ""):
         try:

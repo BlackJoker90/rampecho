@@ -12689,7 +12689,7 @@ sub webui_apply_config (@) {
    $changes{"dv_status"}="1";
    $changes{"dv_interface"}=&pg_dv_transport_interface($requested_dv_transport);
    $changes{"eotf"}="2";
-   $changes{"primaries"}="2" if(!$pitpg);
+   $changes{"primaries"}="1" if(!$pitpg);
    $changes{"max_bpc"}=&pg_dv_transport_max_bpc($requested_dv_transport, $changes{"max_bpc"} || $pgenerator_conf{"max_bpc"}) if(!$pitpg_ll_rgb);
    $changes{"color_format"}=&pg_dv_transport_color_format($requested_dv_transport) if(!$pitpg_ll_rgb);
    $changes{"colorimetry"}=&pg_dv_transport_colorimetry($requested_dv_transport);
@@ -12842,7 +12842,9 @@ sub webui_apply_config (@) {
   $changes{"color_format"}=&pg_dv_transport_color_format($dv_transport) if(!$pitpg_ll_rgb);
   $changes{"colorimetry"}=&pg_dv_transport_colorimetry($dv_transport);
   $changes{"eotf"}="2";
-  $changes{"primaries"}="2" if(!$pitpg);
+  # 1 as a renderer start leaves it (normalize_dv_transport_conf): with any
+  # other value every setting saved here is a change that restarts the picture.
+  $changes{"primaries"}="1" if(!$pitpg);
   $changes{"rgb_quant_range"}=&pg_dv_transport_quant_range($dv_transport) if(!$pitpg_ll_rgb);
  # The container: BT.2020, or "Dolby Vision with Calman" while a Calman
  # session is open (command.pm dv_session_values). The packet form goes
@@ -12994,6 +12996,9 @@ sub webui_apply_config (@) {
   min_luma max_luma max_cll max_fall color_format max_bpc rgb_quant_range
     dv_status is_ll_dovi is_std_dovi dv_interface dv_profile dv_packet dv_metadata dv_color_space dv_map_mode dv_transport dv_ll_rgb
     dv_signal_range dv_pq_source);
+ # The renderer reads these at its start too, for the Dolby Vision packet
+ # alone (main.cpp; daemon.pm counts them the same way for Calman).
+ $restart_keys{$_}=1 foreach($dv_on ? qw(dv_minpq dv_maxpq dv_diagonal) : ());
 
   return {changes=>{%changes},conf=>{%pgenerator_conf}} if($opts->{plan});
   my @conf_writes=();
