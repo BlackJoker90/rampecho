@@ -87,11 +87,14 @@ made at the others in the same step.
 ## Verify after a change
 
 - `bash <main checkout>/tools/run-tests.sh`, run from the checkout under
-  test, outside the Bash sandbox (~2 min): the release gate's syntax check
-  and full `t/` suite; in a worktree on a copy with main's `t/`. It fails
-  on any test part that printed `sandbox:` or `skipped:`. For a fix,
-  `tools/repro_old_new.sh t/x.t …` must also say REPRODUCED (fails on the
-  old code, passes on the new); never stash in the shared checkout. `t/pg_v4l2_runtime.t` and
+  test, outside the Bash sandbox (~2 min; one suite at a time, a second
+  one says `Waiting:` and queues, so do not start `prove -r t` beside it):
+  the release gate's syntax check and full `t/` suite; in a worktree on a
+  copy with main's `t/`. It fails on any test part that printed `sandbox:`
+  or `skipped:`; `pending:` lines (code that is not merged yet) are only
+  listed. For a fix, `tools/repro_old_new.sh t/x.t …` must also say
+  REPRODUCED (fails on the old code, passes on the new); never stash in
+  the shared checkout. `t/pg_v4l2_runtime.t` and
   `t/pg_drm_player_runtime.t` run only in the pgen-build VM (`image-build`
   skill).
 - WebUI changes: look at the rendered page at phone (~390 px), tablet and
@@ -109,9 +112,19 @@ made at the others in the same step.
 - Earlier claims are hypotheses (a ticked box, a "checked" in a commit or
   report). Build on one only once a test in `t/` proves it; turn a check
   you rely on into such a test.
-- Removing code: prove with a test that no caller is left, indirect ones
-  included (HTML `on…=""` handlers, string-built names,
-  `&{"main::$name"}`, sudo actions, port-85 templates).
+- Removing code: prove that no caller is left, indirect ones included
+  (HTML `on…=""` handlers, string-built names, `&{"main::$name"}`, sudo
+  actions, port-85 templates), and name the proof in the commit. Do not
+  leave a test behind that only checks the old name stays away: it can
+  fail for no bug.
+- Tests in `t/` run in every checkout, and all of them at once on a busy
+  machine. A test file for code that is not on main yet starts with
+  `needs_tree`, new checks in a file that is there run as TODO with
+  `pending_change` (both in `t/lib/PGTestSandbox.pm`), or they are red in
+  every other session until the merge; never park checks of released code
+  with them. Wait for the event, not for a fixed time; a time limit lies
+  just under the time of the failure it is there to tell apart, and work
+  is limited by CPU time, not wall time.
 - Independent review before a code change is reported done: the
   `pgen-reviewer` agent gets the diff, the code it touches, this file and
   the reference for that area, and none of the reasoning behind the change.

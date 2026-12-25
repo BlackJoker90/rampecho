@@ -26,8 +26,9 @@ compresses with xz, copies the `.img.xz` and `_sha256.txt` to
    `git remote set-url --push origin PUSH-DISABLED`, then copy in the
    local-only `tools/`, `build/runtime-cache/` and `t/`.
 2. **Run the suite in the clone.** `t/` is not versioned: run the full
-   suite (`prove -j16 -Q --state=slow,save --statefile=t/.prove-state -r t`)
-   in the clone first. A red file there is acceptable only if it tests
+   suite (`bash <main checkout>/tools/run-tests.sh` from inside the clone,
+   outside the Bash sandbox) first. `pending:` lines are tests of code that
+   is not in the tag. A red file there is acceptable only if it tests
    code after the tag (birth time `stat -f %SB` after the release's
    `publishedAt`, and a later commit it belongs to); remove those from the
    clone's `t/` and name them. Any other red stops the build.
