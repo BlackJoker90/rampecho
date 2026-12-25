@@ -3,17 +3,19 @@
 # before a test and gives it back afterwards, the way pi_hdmi_run.py does it
 # (tools/, give_back): the signal through partial /api/config bodies as the
 # WebUI sends them, then the side keys, then the DV keys, then the pattern.
+# Only what differs is sent: a POST in DV restarts the renderer.
 #   python3 pi_state.py save LABEL      conf + pattern to /root/pgen-backups/state-LABEL/
 #   python3 pi_state.py diff LABEL      what the conf holds now that the saved one did not
 #   python3 pi_state.py restore LABEL   give it back; exit 0 only when the conf is
 #                                       the saved one again (every key) and the
-#                                       renderer came up
+#                                       renderer came up (runs, when nothing
+#                                       had to be sent)
 #   python3 pi_state.py show            the signal keys now
 # Exit 1: error or not back (the reasons are printed), 2: usage, 3: the
 # signal keys are back but other keys differ (printed; none of them is
 # written: they are not the signal, and the user decides about them).
 # PGEN_CONF, PGEN_API, PGEN_STATE_DIR, PGEN_OPS override the paths (tests).
-import json, os, re, shutil, signal, sys, time, urllib.request
+import glob, json, os, re, shutil, signal, socket, sys, time, urllib.request
 
 CONF = os.environ.get("PGEN_CONF", "/etc/PGenerator/PGenerator.conf")
 API = os.environ.get("PGEN_API", "http://127.0.0.1")
@@ -24,6 +26,10 @@ TEST_LOCK = "/tmp/pgen-signal-test.lock"
 DEPLOY_LOCK = "/tmp/pgen-deploy.lock"
 SELFTEST_STATE = "/tmp/pgen-selftest.json"
 DV_AB_STATE = "/root/dv_vsif_ab.state.json"
+HDMI_STATUS = "/sys/class/drm/card*-HDMI-A-*/status"
+VIDEO_RECORD = "/run/PGenerator_video/session"
+CMDLINES = "/proc/[0-9]*/cmdline"
+RENDERERS = ("/usr/sbin/PGeneratord", "/usr/sbin/PGeneratord.dv")
 # As pi_hdmi_run.py: the signal keys, the pre-DV values the WebUI stores on
 # entering DV and the SDR colorimetry it stores on leaving SDR, and the keys
 # written on entering DV and read only in DV (command.pm: dv_interface only
@@ -34,7 +40,8 @@ DV_KEYS = ("dv_profile", "dv_color_space", "dv_interface")
 # The rest of the signal (webui.pm @WEBUI_PRESET_KEYS): the mode and the
 # HDR metadata of the DRM infoframe. Given back after the signal POST (a
 # signal_mode sets primaries itself, webui_apply_config), only when they
-# differ. eotf follows the mode and is compared, not posted.
+# differ; in DV primaries go over port 85 (set_primaries). eotf follows the
+# mode and is compared, not posted.
 META_KEYS = ("mode_idx", "mode_label", "primaries", "max_luma", "min_luma", "max_cll", "max_fall")
 LABEL_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -218,6 +225,38 @@ def post_config(body):
     out("  set %s" % json.dumps(body, sort_keys=True))
 
 
+def set_primaries(value):
+    """primaries as a port 85 client sets them: the conf write alone, no
+    restart and no calibration session (daemon.pm). Port 85 does not ask
+    who holds the signal, /api/config does: asked here."""
+    info = json.loads(urllib.request.urlopen(API + "/api/info", timeout=10).read().decode())
+    if info["calibration"]["owns_signal"]:
+        raise Refused("a calibration client holds the signal")
+    end = b"\x02\r"
+    s = socket.create_connection(("127.0.0.1", 85), timeout=10)
+    try:
+        s.sendall(b"CMD:SET_PGENERATOR_CONF_PRIMARIES:" + value.encode() + end)
+        reply = b""
+        while not reply.endswith(end):
+            got = s.recv(1024)
+            if not got:
+                break
+            reply += got
+    finally:
+        s.close()
+    if not reply.startswith(b"OK:"):
+        raise RuntimeError("port 85 answered %r" % reply)
+    out("  set primaries=%s (port 85)" % value)
+
+
+def renderer_missing():
+    """A display is connected and no video owns the output, yet no renderer
+    runs (looked for as command.pm process_pid does)."""
+    if "connected" not in [read_text(p) for p in glob.glob(HDMI_STATUS)] or os.path.exists(VIDEO_RECORD):
+        return False
+    return not any(read_text(p).split("\0")[0] in RENDERERS for p in glob.glob(CMDLINES))
+
+
 def api_up(limit):
     t = time.monotonic()
     while True:
@@ -292,16 +331,25 @@ def give_back(d, user, label):
         except OSError as e:
             unread.append(str(e))
             return None
+
+    def lacks(body):
+        """Whether a setting of body is not in the conf (unreadable: yes)."""
+        now = conf_now()
+        return now is None or any(now.get(k, "") != v for k, v in body.items())
     # 1. The signal ("" deletes a key the user did not have). Leaving DV
     #    derives format and depth from pre_dv_*, so 4:2:2 or 12 bit need a
     #    second POST, and one refused POST a third. Into DV the DV keys go
-    #    with it (they are read at the renderer start).
+    #    with it (they are read at the renderer start). Left out when no
+    #    signal key differs, those the POST derives (eotf, the is_ flags,
+    #    dv_packet and the like) included.
     target = {"signal_mode": mode(user)}
     target.update((k, user.get(k, "")) for k in KEYS)
     if target["signal_mode"] == "dv":
         target.update((k, user[k]) for k in DV_KEYS if user.get(k, "") != "")
-    ok_signal, last_err = False, None
-    for i in range(3):
+    now, last_err = conf_now(), None
+    ok_signal = now is not None and not any(
+        x[0] in KEYS + ("mode", "signal_mode", "eotf") or x[0].startswith(("is_", "dv_")) for x in differences(now, user))
+    for i in range(0 if ok_signal else 3):
         if i and last_err is not None:
             api_up(60)
         try:
@@ -320,9 +368,11 @@ def give_back(d, user, label):
             out("WARNING: signal not given back: %s" % last_err)
     why = []
     # 2. The mode and the HDR metadata, where they differ (after the signal:
-    #    its signal_mode sets primaries).
+    #    its signal_mode sets primaries). Not primaries in DV: step 5.
     now = conf_now()
     meta = dict((k, user[k]) for k in META_KEYS if user.get(k, "") != "" and (now or {}).get(k) != user[k])
+    if target["signal_mode"] == "dv":
+        meta.pop("primaries", None)
     if ok_signal and meta:
         try:
             post_config(meta)
@@ -338,19 +388,30 @@ def give_back(d, user, label):
     if not ok_signal and (now is None or mode(now) == "dv"):
         side.update(pre_dv_rgb_quant_range=user.get("rgb_quant_range") or "2",
                     pre_dv_max_bpc=user.get("max_bpc") or "8", pre_dv_color_format=user.get("color_format") or "0")
-    try:
-        post_config(side)
-    except Exception as e:
-        why.append("%s: %s" % (", ".join(SIDE_KEYS), e))
+    if lacks(side):
+        try:
+            post_config(side)
+        except Exception as e:
+            why.append("%s: %s" % (", ".join(SIDE_KEYS), e))
     # 4. The DV keys outside DV: inert there, given back on their own.
     dv = dict((k, user[k]) for k in DV_KEYS if user.get(k, "") != "")
     now = conf_now() if dv else None
-    if now is not None and mode(now) != "dv":
+    if now is not None and mode(now) != "dv" and lacks(dv):
         try:
             post_config(dv)
         except Exception as e:
             why.append("%s: %s" % (", ".join(sorted(dv)), e))
-    # 5. The pattern (a renderer restart empties the running directory).
+    # 5. primaries in DV, after the last POST: each one there writes 2, its
+    #    own value or not (webui_apply_config), and only a renderer start
+    #    makes it 1 again (normalize_dv_transport_conf). Without a display
+    #    that start waits.
+    now = conf_now()
+    if ok_signal and now is not None and mode(now) == "dv" and now.get("primaries", "") != user.get("primaries", ""):
+        try:
+            set_primaries(user.get("primaries", ""))
+        except Exception as e:
+            why.append("primaries: %s" % e)
+    # 6. The pattern (a renderer restart empties the running directory).
     ops = os.path.join(d, "operations.txt")
     if os.path.isfile(ops):
         try:
@@ -365,6 +426,8 @@ def give_back(d, user, label):
         why.append("the renderer did not come up after the restore (%s)" % last_err)
     elif ok_signal and not renderer_up[0]:
         why.append("the renderer did not come up after its last restart")
+    elif renderer_missing():
+        why.append("a display is connected but no renderer runs (pgen-pi restart, then restore again)")
     if not ok_signal:
         why.append("signal not back")
     now = conf_now()
