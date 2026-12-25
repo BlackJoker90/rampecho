@@ -62,14 +62,12 @@ Scan again to fetch newer GitHub files.
   repository placeholders are protected from upload.
 - Existing Pi ownership and permissions are preserved.
 - Existing Pi files are backed up under `/root/pgen-backups/<timestamp>-github/`.
-- Downloaded Perl files receive a `perl -c` check before upload. It runs on the
-  computer hosting this dashboard, not on the Pi, so Perl must be installed
-  here and a file that `use`s a module missing locally will fail the check even
-  though the Pi has it.
+- Uploaded Perl files receive a `perl -c` check on the Pi before any existing
+  file is replaced. Modules are searched in the same upload first, then in the
+  Pi's `/usr/share/PGenerator`, so the computer running this dashboard needs no
+  Perl.
 - Uploading does not restart services. Use Restart daemon for Perl modules and
   Restart renderer for renderer-only changes.
 - The server binds only to `127.0.0.1`.
 - The last Pi address is saved in browser local storage. The standard SSH
   password is built into this private tool. GitHub tokens are never saved.
-
-This directory is excluded through `.git/info/exclude` and remains untracked.
