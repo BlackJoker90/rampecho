@@ -121,6 +121,12 @@ Report each change at its level, and name the levels still missing:
 implemented / tested locally / repro fails on the old code / independently
 reviewed / confirmed on the Pi.
 
+Run the full suite once per change, on the tree that gets committed, and
+again only after that tree changed. Until then run the tests that touch the
+change (`grep -l` the function or file in `t/`): `prove t/x.t` in the main
+checkout, `tools/repro_old_new.sh t/x.t` in a worktree. One full suite at a
+time: a second one beside it makes both take a third longer.
+
 ## Rules that bite
 
 - **TV remote**: `pgen_cec_remote.py` only forwards keys to
