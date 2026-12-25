@@ -1280,6 +1280,10 @@ sub webui_spawn_detached (@) {
   return 0 if(!defined $pid);
   if($pid == 0) {
    $SIG{ALRM}='DEFAULT';
+   # The alarm is the only way out of the probe, so it does not depend on the
+   # mask the fork inherited (macOS: two threads that fork at once leave every
+   # signal blocked in the whole process).
+   POSIX::sigprocmask(POSIX::SIG_UNBLOCK(),POSIX::SigSet->new(POSIX::SIGALRM()));
    alarm(1);
    # Every detached caller (apply, VSIF and PiTPG Granger) must release
    # inherited flock descriptions before the second fork/workload.
@@ -1288,8 +1292,12 @@ sub webui_spawn_detached (@) {
    alarm(0);
    my $worker=fork();
    if(defined $worker && $worker == 0) {
-    $work->();
-    exit(0);
+    # The worker ends here. exit() in a thread waits for the lock that
+    # threads->create holds, which a fork during one never gets (Pi 4,
+    # 2026-12-25: 94 of 499 workers stayed for good); a die would go on in
+    # the daemon's request loop, in this copy of it.
+    eval { $work->(); 1 } or &log("WebUI: forked worker died: $@");
+    POSIX::_exit(0);
    }
    # No global destruction here: the parent only needs the exit status.
    POSIX::_exit(defined $worker ? 0 : 1);
@@ -9923,8 +9931,7 @@ sub _webui_diag_run_zip_import (@) {
  if(defined($pid)) {
   if($pid == 0) {
    open(STDERR,">&STDOUT");
-   exec(@cmd);
-   exit 127;
+   exec(@cmd) or POSIX::_exit(127);
   }
   local $/;
   $output=<$pipe>;
