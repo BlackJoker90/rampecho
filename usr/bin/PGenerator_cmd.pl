@@ -309,6 +309,7 @@ sub ensure_wifi_conf(@) {
   return;
  }
  my $content=&read_from_file($wifi_conf);
+ my $was=$content;
  if($content!~/^ctrl_interface=/m) {
   $content="ctrl_interface=DIR=$dir_wpa GROUP=pgenerator\n".$content;
  } else {
@@ -317,6 +318,12 @@ sub ensure_wifi_conf(@) {
  if($content!~/^update_config=/m) {
   $content.="\n" if($content!~/\n$/);
   $content.="update_config=1\n";
+ }
+ # Runs with every status poll and WiFi scan, several times a minute: a file
+ # that is right already is not written to the SD card again.
+ if($content eq $was) {
+  chmod(0600,$wifi_conf) if((((stat($wifi_conf))[2] // 0) & 07777) != 0600);
+  return;
  }
  &write_wifi_conf($content);
 }
