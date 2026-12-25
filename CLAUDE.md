@@ -118,13 +118,14 @@ made at the others in the same step.
   leave a test behind that only checks the old name stays away: it can
   fail for no bug.
 - Tests in `t/` run in every checkout, and all of them at once on a busy
-  machine. A test file for code that is not on main yet starts with
-  `needs_tree`, new checks in a file that is there run as TODO with
-  `pending_change` (both in `t/lib/PGTestSandbox.pm`), or they are red in
-  every other session until the merge; never park checks of released code
-  with them. Wait for the event, not for a fixed time; a time limit lies
-  just under the time of the failure it is there to tell apart, and work
-  is limited by CPU time, not wall time.
+  machine. Tests for code that is not on main yet wait for the merge with
+  `needs_tree` (the branch brings a new file) or `pending_change` (it
+  changes one that is there), both in `t/lib/PGTestSandbox.pm`, or they
+  are red in every other session. A new test file waits as a whole; in a
+  file that is there only the new checks do, never those of released code.
+  Wait for the event, not for a fixed time; a time limit lies just under
+  the time of the failure it is there to tell apart, and work is limited
+  by CPU time, not wall time.
 - Independent review before a code change is reported done: the
   `pgen-reviewer` agent gets the diff, the code it touches, this file and
   the reference for that area, and none of the reasoning behind the change.
