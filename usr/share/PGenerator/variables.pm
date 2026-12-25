@@ -216,6 +216,10 @@ $bootloader_file="/boot/firmware/$bootloader_config_file" if(!-f $bootloader_fil
 $pg_cmd_env="PG_CMD";
 
 $sleep_info=5;
+# Info loop (info.pm): a WiFi scan every this many passes, about a minute,
+# and the seconds PGenerator_cmd.pl wifi_scan waits for its result.
+$info_wifi_scan_every=6;
+$wifi_scan_wait=3;
 
 $distro_programs_info="/var/lib/BiasiLinux";
 
