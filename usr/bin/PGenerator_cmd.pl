@@ -534,7 +534,7 @@ sub wifi_scan (@) {
   }
  }
  &pgen_system_quiet($wpa_cli,"-i",$interface,"scan");
- sleep(3);
+ sleep($wifi_scan_wait);
  $response=&pgen_capture($wpa_cli,"-i",$interface,"scan_results");
  if($response=~/^FAIL/m || $response eq "") {
   print "PGEN_ERROR=WiFi scan failed\n$response";

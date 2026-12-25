@@ -24,11 +24,24 @@ sub device_info (@) {
  my $cmd = "";
  mkdir("$info_dir") if (!-d "$info_dir");
  &remove_files($info_dir,"\.info\$");
+ my ($pass,$next_scan,$found)=(0,0,1);
  while(1) {
+  # The WiFi scan is a root helper that scans on the air and waits
+  # $wifi_scan_wait seconds: every $info_wifi_scan_every passes, or when its
+  # answer is missing (a client would then wait for a live scan). A pass
+  # without it sleeps those seconds, so the other answers keep their pace.
+  my $scan=($pass >= $next_scan || !-f "$info_dir/GET_WIFI_NET.info") ? 1 : 0;
   foreach $cmd (@list_info_cmd) {
+   next if($cmd eq "GET_WIFI_NET" && !$scan);
    $response=&write_info($cmd);
+   next if($cmd ne "GET_WIFI_NET");
+   # No network, or a failed scan ("FAIL"): once more in the next pass.
+   my $was=$found;
+   $found=($response ne "" && $response ne "RkFJTA==") ? 1 : 0;
+   $next_scan=$pass+(($was && !$found) ? 1 : $info_wifi_scan_every);
   }
-  sleep($sleep_info);
+  $pass++;
+  sleep($sleep_info+($scan ? 0 : $wifi_scan_wait));
  }
 }
 
