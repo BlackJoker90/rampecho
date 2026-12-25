@@ -876,6 +876,9 @@ sub calman_render_rgb_pattern (@) {
  }
  if($calman_special_pattern{$full_key} ne "" && -f "$pattern_templates/$calman_special_pattern{$full_key}") {
   $record_patch->($calman_win_size,$current_bg);
+  # Codes without a BITS= line are 8 bit, as in PGenerator 1.6 and as for a
+  # port 85 client's template (TESTTEMPLATE).
+  local $bits_default=8;
   # A template that is refused leaves the previous patch: NAK, as for a
   # pattern that could not be written (send_key_to_client).
   $pattern_write_failed=1 if(&get_pattern("TESTTEMPLATE","$calman_special_pattern{$full_key}","","TESTTEMPLATE:$calman_special_pattern{$full_key}") ne $ok_response);
@@ -1448,6 +1451,24 @@ sub legacy_external_scale_dv_triplet (@) {
   $value=&legacy_external_scale_dv_value($value,$source_bits);
  }
  return join(",",@values);
+}
+
+# Why a port 85 draw's codes are refused (pattern_codes_refused), looked at as
+# the client sent them: Standard DV scales them to 12 bit, which would make
+# white of a code its depth does not have.
+sub legacy_external_draw_refused (@) {
+ my ($draw,$rgb,$bg,$text)=@_;
+ my $bits=&legacy_external_source_bits(undef,$draw);
+ $bits=(&pattern_draw_depth($draw,$bg,$text,1))[1] if(&legacy_external_dv_source_max() != 4095);
+ return &pattern_codes_refused($bits,$rgb,$bg);
+}
+
+# A template's in Standard DV. Else its own text can name the depth, and
+# get_pattern looks.
+sub legacy_external_template_refused (@) {
+ my @fields=split(/;/,shift // "",-1);
+ return "" if(&legacy_external_dv_source_max() != 4095);
+ return &pattern_codes_refused(&legacy_external_source_bits($fields[8],$fields[2]),$fields[0],$fields[1]);
 }
 
 sub legacy_external_prepare_dv_pattern (@) {
@@ -3935,6 +3956,7 @@ sub pattern_daemon {
       &legacy_external_set_status($connection,"DeviceControl");
      }
       last if(&signal_refuse_patch($connection,"Pattern TESTTEMPLATE"));
+      last if(&port85_codes_refused($connection,&legacy_external_template_refused($payload)));
       my $source_max=0;
       if($2 eq "HCFR") {
        ($payload,$source_max)=&legacy_external_prepare_hcfr_dv_template_payload($payload);
@@ -3970,12 +3992,13 @@ sub pattern_daemon {
        &legacy_external_set_status($connection,"DeviceControl");
       }
       last if(&signal_refuse_patch($connection,"Pattern TESTPATTERN"));
+      local $bits_default=8;
+      last if(&port85_codes_refused($connection,&legacy_external_draw_refused($draw,$rgb)));
       my $source_max=0;
       my $unused_bg;
       ($draw,$rgb,$unused_bg,$source_max)=&legacy_external_prepare_dv_pattern($draw,$rgb,undef,undef);
      $pname_file=$1;
      &clean_pattern_files();
-      local $bits_default=8;
       $response="$ok_response:".&create_pattern_file($draw,$3,$4,$rgb,"","","","",1,"TESTPATTERN",$source_range,$source_max);
      &send_key_to_client($connection,$response);
      last;
@@ -4042,6 +4065,8 @@ sub pattern_daemon {
        &legacy_external_set_status($connection,"DeviceControl");
       }
       my $source_max=0;
+      local $bits_default=8;
+      my $codes_why=&legacy_external_draw_refused($draw,$rgb,$bg,$text);
       ($draw,$rgb,$bg,$source_max)=&legacy_external_prepare_dv_pattern($draw,$rgb,$bg,undef);
      $command_found=1;
      if($hcfr_marker_text) {
@@ -4052,11 +4077,11 @@ sub pattern_daemon {
       last;
      }
      last if(&signal_refuse_patch($connection,"Pattern RGB"));
+     last if(&port85_codes_refused($connection,$codes_why));
      &clean_pattern_files();
      $log_string="Received rgb triplet request command";
      $log_string.=" ($key)" if($key ne "");
      &log($log_string);
-    local $bits_default=8;
     &create_pattern_file($draw,"$dim",$res,"$rgb","$bg","$position","$text","",1,"RGB",$source_range,$source_max);
      &send_key_to_client($connection,$ok_response);
      last;
@@ -4161,6 +4186,15 @@ sub signal_refuse_patch (@) {
  } else {
   &send_key_to_client($connection,"$error_response:Refused: $reason");
  }
+ return 1;
+}
+
+# A port 85 pattern whose codes are refused ($why, "" when they are not): the
+# client is told and the pattern before stays. Returns 1 when refused.
+sub port85_codes_refused (@) {
+ my ($connection,$why)=@_;
+ return 0 if($why eq "");
+ &send_key_to_client($connection,&error("$error_response:Refused: $why"));
  return 1;
 }
 

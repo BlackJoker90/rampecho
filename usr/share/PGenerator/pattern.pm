@@ -40,6 +40,61 @@ sub pattern_bits_unnamed (@) {
  return $bits_default;
 }
 
+# Shape and depth of a draw as a client names it ($simple): RECTANGLE10bit is a
+# RECTANGLE in 10-bit codes, RECTANGLE one in the depth of codes without one.
+sub pattern_draw_depth (@) {
+ my ($draw,$bg,$text,$simple)=@_;
+ return ($1,$2) if($simple && $draw=~/([A-Z]+)(\d+)bit/);
+ return ($draw,&pattern_bits_unnamed($draw eq "IMAGE" ? "DRAW=$draw\nBG=".(($bg // "") eq "" ? $bg_default : $bg)."\nIMAGE=".($text // "")."\n" : ""));
+}
+
+# The highest code of a depth.
+sub pattern_code_max (@) {
+ my $bits=shift;
+ return $bits > 8 ? (1 << $bits) - 1 : 255;
+}
+
+# Why a port 85 client's codes are refused, "" when they are not: one that the
+# depth of its pattern does not have. PGenerator 1.6 answers OK all the same
+# and draws white (a template) or nothing, so the pattern before stays: a meter
+# reads that as the one asked for. This departs from 1.6 (maintainer,
+# 2026-12-24). Looked at are the three values the renderer reads; a background
+# may be negative (-1: none). "nan" is a number to the Pi's Perl, and no
+# comparison with it is true.
+sub pattern_codes_refused (@) {
+ my ($bits,$rgb,$bg)=@_;
+ my $max=&pattern_code_max($bits);
+ my @three=map { [grep { defined($_) } (split(/,/,$_ // ""))[0..2]] } ($rgb,$bg);
+ my ($code)=((grep { !($_ >= 0 && $_ <= $max) } @{$three[0]}),(grep { !($_ <= $max) } @{$three[1]}));
+ return "" if(!defined($code));
+ $code=($code=~/^\s*[+-]?\d+\s*\z/) ? $code+0 : "\"".(substr($code,0,20)=~s/[^\w.+-]/?/gr)."\"";
+ my $why="code $code does not fit $bits bit (0-$max), the depth of this pattern";
+ &log("Pattern: refused, $why");
+ return $why;
+}
+
+# The same for a template's final text, read as the renderer reads it: BITS=
+# counts until the next one, a value other than 8 or 10 is passed over (then
+# the depth is that of the pattern before, not known here), and a draw takes
+# what holds at its END=. Looked at are the codes the client sent, $rgb (which
+# went out as $drawn, lut.txt applied) and $bg, not the template's own. A
+# picture has no use for RGB=. With SOURCE_MAX= the codes are not in the depth
+# of BITS=.
+sub pattern_text_codes_refused (@) {
+ my ($text,$rgb,$drawn,$bg)=@_;
+ return "" if($text=~/^SOURCE_MAX=/m);
+ my ($bits,%at)=(0,DRAW=>"",RGB=>"",BG=>"");
+ while($text=~/^(BITS|DRAW|RGB|BG|END)=([^=\n]*)/mg) {
+  my ($key,$value)=($1,$2);
+  if($key eq "BITS") { $bits=$1 if($value=~/^\+?0*(8|10)\z/); next; }
+  if($key ne "END") { $at{$key}=$value; next; }
+  next if(!$bits);
+  my $why=&pattern_codes_refused($bits,$at{DRAW} ne "IMAGE" && $at{RGB} eq $drawn ? $rgb : "",$at{BG} eq $bg ? $bg : "");
+  return $why if($why ne "");
+ }
+ return "";
+}
+
 ###############################################
 #       Create Pattern File Function          #
 ###############################################
@@ -114,21 +169,13 @@ sub create_pattern_file (@) {
  # thread last read: $max_x/$max_y are per thread, $w_s/$h_s are shared, so
  # after a mode change in another thread they differ.
  my $scaling_disabled=($requested_by=~/^(?:RGB|lightspace|resolve|calman|play_video)\z/) ? 1 : 0;
- my ($min_rgb,$max_rgb)=(0,255);
  my @el_rgb=split(",",$rgb);
- my $bits="";
- my $draw_type="";
  my $new_rgb="";
  my $pattern_string="";
  return if($#el_rgb != 2);
  # HCFR, DeviceControl Simple Template,reference flow
- if($simple) {
-  ($draw_type,$bits)=$draw=~/([A-Z]+)(\d+)bit/;
-  $draw=$draw_type             if($draw_type ne "");
-  ($min_rgb,$max_rgb)=(0,1023) if($bits == 10);
- }
- $bits=&pattern_bits_unnamed($draw eq "IMAGE" ? "DRAW=$draw\nBG=".($bg eq "" ? $bg_default : $bg)."\nIMAGE=$text\n" : "") if($bits eq "");
- $max_rgb=(1 << $bits) - 1 if($bits > 8);
+ ($draw,my $bits)=&pattern_draw_depth($draw,$bg,$text,$simple);
+ my ($min_rgb,$max_rgb)=(0,&pattern_code_max($bits));
  $source_max=0 if($source_max != 255 && $source_max != 1023 && $source_max != 4095);
  $max_rgb=$source_max if($source_max > 0);
  for(@el_rgb) {
@@ -789,6 +836,7 @@ sub get_pattern (@) {
  my $macro;
  my $bits_open=0;
  my %var=();
+ my ($client_rgb,$client_drawn,$client_bg)=("","","");
  my $pattern_dir = $pattern_templates;
  my $scaling_disabled=0;
  #
@@ -807,6 +855,8 @@ sub get_pattern (@) {
   $bits=$el[8] if($el[8] ne "");
   $scaling_disabled=1;
  }
+ ($client_rgb,$client_drawn)=($rgb,&lut($rgb)) if($rgb ne "");
+ $client_bg=$bg if($bg ne "");
  #
  # Read Pattern
  #
@@ -1044,6 +1094,8 @@ sub get_pattern (@) {
   &log("Pattern: template $pattern refused (nothing in it is drawn)");
   return &error("$error_response:".&pattern_draws_nothing_why());
  }
+ my $codes_why=&pattern_text_codes_refused($head.$str,$client_rgb,$client_drawn,$client_bg);
+ return &error("$error_response:Refused: $codes_why") if($codes_why ne "");
  my $locked=&output_pattern_begin($requested_by);
  if(!&pattern_file_write($head.$str)) { &output_pattern_end($locked);return &error("pattern not written"); }
  &load_new_pattern_file("$requested_by");
