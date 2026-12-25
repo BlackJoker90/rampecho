@@ -414,7 +414,9 @@ sub resolve_float (@) {
 
 # A code at a finer precision. Studio codes keep their place (white 235 is
 # 940, BT.2100 Table 9), full-range codes their share of the scale (255 is
-# 1023): the renderer's rule for a code that is not at the output's depth.
+# 1023), as the renderer does it on RGB Full. On a YCbCr link the renderer then
+# compresses the full-range result: a second rounding, which it spares codes
+# that reach it in their own depth (126: 496 here, 497 there).
 sub resolve_code_at_bits (@) {
  my ($code,$from,$to)=@_;
  return $code if($from == $to);

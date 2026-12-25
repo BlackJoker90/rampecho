@@ -93,7 +93,8 @@ inline bool usesDolbyVisionTransport() {
  * An 8-bit pattern on a 10 or 12 bpc link (G1 plates, diagnostic images):
  * an 8-bit plane leaves the 8 -> 10 bit step to the HVS, which replicates
  * the top bits (235 -> 943, 128 -> 514). Draw it in the 10-bit framebuffer
- * instead, with the codes the 8-bit pattern has on an 8 bpc link times 4.
+ * instead: Limited codes times 4, the codes of an 8 bpc link; full-range
+ * codes as BT.2100 Table 9 gives them for 10 bits (sourceToOutputCode).
  * This holds for SDR, HDR10/HLG and Low Latency DV (12 bpc wire, 10-bit
  * surface). Standard DV tunnels 8-bit RGB on the 8-bit surface whatever
  * BITS says: its shader takes the 12-bit codes from SOURCE_MAX, and the
@@ -981,10 +982,12 @@ static int limitedCodeFromFull(int value, int full, int target_max) {
 
 /*
  * A pattern's source code as the code it is drawn with. Full-range codes
- * deeper than an RGB Limited output without the CSC (passthrough) are
- * quantized once, straight into the Limited codes: scaling them to the
+ * of another depth than an RGB Limited output without the CSC (passthrough)
+ * are quantized once, straight into the Limited codes: scaling them to the
  * output depth first and compressing after it rounded twice and moved
- * about one code in five by one. Everything else is scaled to the output
+ * about one code in five by one (deeper codes, and up to 3.0.35 the 8-bit
+ * codes on a 10-bit output: 126 went out as 496 instead of 497, while a
+ * picture has 497, pictureCodes). Everything else is scaled to the output
  * depth (scaleSourceToBitDepth), then brought to its range
  * (normalizeSourceValue).
  */
@@ -1023,7 +1026,8 @@ void ofApp::doviSetPg16Color(int red, int green, int blue) {
 int ofApp::sourceToOutputCode(int value) {
  int source_max=cur_op().source_max;
  int target_max=(ofxRPI4Window::bit_depth == 10) ? 1023 : 255;
- if(value >= 0 && source_max > target_max && cur_op().source_range != 1 &&
+ bool promoted=(source_max == 255 && promotedEightBitPattern(cur_op().bits));
+ if(value >= 0 && (source_max > target_max || promoted) && cur_op().source_range != 1 &&
     ofxRPI4Window::avi_info.output_format == 0 && ofxRPI4Window::avi_info.rgb_quant_range == 1 &&
     !ofxRPI4Window::isDoVi && !ofxRPI4Window::is_std_DoVi && ofxRPI4Window::rgbLimitedPassthrough()) {
   if(value > source_max)
@@ -1038,9 +1042,10 @@ int ofApp::sourceToOutputCode(int value) {
  * 12-bit codes of a standard-DV pattern still loaded when the signal
  * switches to SDR/HDR10) are scaled down instead of being clipped: clipping
  * turned patch and background into the same white and showed a full field.
- * Shallower codes are left alone, as before (patterns without SOURCE_MAX
- * default to 255). Standard Dolby Vision keeps its source codes for the
- * tunnel shader.
+ * The codes of an 8-bit pattern on the 10-bit framebuffer are brought to it,
+ * other shallower codes are left alone (patterns without SOURCE_MAX default
+ * to 255). Standard Dolby Vision keeps its source codes for the tunnel
+ * shader.
  */
 int ofApp::scaleSourceToBitDepth(int value) {
  if(ofxRPI4Window::is_std_DoVi)
@@ -1063,11 +1068,13 @@ int ofApp::scaleSourceToBitDepth(int value) {
   int full=(source_max == 255 && cur_op().bits == 10) ? 1023 : (source_max > 0 ? source_max : 255);
   if(value > full)
    value=full;
-  /* Deeper than the output (finer Resolve codes, 12-bit codes on a 10-bit
-     output): one rounding, straight into the output's studio codes.
-     Compressing in the source depth and scaling down after it rounded
-     twice: 10-bit white 1023 went out as 234 instead of 235 on 8 bit. */
-  if(full > target_max)
+  /* Another depth than the output's: one rounding, straight into the
+     output's studio codes. Compressing in the source depth and scaling
+     after it rounded twice. Deeper codes (finer Resolve codes, 12-bit codes
+     on a 10-bit output): 10-bit white 1023 went out as 234 instead of 235
+     on 8 bit. 8-bit codes on a 10-bit output, up to 3.0.35: 1 went out as
+     68 instead of 67. */
+  if(full > target_max || promotedEightBitPattern(cur_op().bits))
    return limitedCodeFromFull(value,full,target_max);
   int black=16 * (full + 1) / 256;
   int span=219 * (full + 1) / 256;
@@ -1075,8 +1082,9 @@ int ofApp::scaleSourceToBitDepth(int value) {
  }
  /* 8-bit pattern drawn in the 10-bit framebuffer (effectivePatternBits):
     RGB Limited wire codes go out times 4; full-range values take the
-    8 -> 10 bit step that keeps 255 at 1023, so the later Limited
-    compression lands on the 8 bpc code times 4 as well. */
+    8 -> 10 bit step that keeps 255 at 1023 (RGB Full, Low Latency DV in
+    RGB, and RGB Limited where the kernel compresses; sourceToOutputCode
+    and the YCbCr branch above have the rest). */
  if(cur_op().bits == 8 && ofxRPI4Window::bit_depth == 10 && source_max == 255 && value >= 0) {
   if(value > 255)
    value=255;
@@ -1199,8 +1207,13 @@ void ofApp::normalizeImageSourcePixels(int source_range_mode) {
   const float top=codes10 ? 1023.0f : 255.0f;
   for(size_t pixel=0;pixel<pixel_count;pixel++) {
    for(int channel=0;channel<color_channels;channel++) {
-    float value=ofClamp(data[pixel*channels+channel],0.0f,1.0f);
-    data[pixel*channels+channel]=(black + value * span) / top;
+    float code=black + ofClamp(data[pixel*channels+channel],0.0f,1.0f) * span;
+    /* A whole code of the 10-bit framebuffer: the GPU reads the texel as a
+       half float, which moved the codes close to a half by one, 78 of the
+       1024 values up to 3.0.35 (80: 132 for 133, read back). */
+    if(codes10)
+     code=std::floor(code + 0.5f);
+    data[pixel*channels+channel]=code / top;
    }
   }
   float_img.update();
