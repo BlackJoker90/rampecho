@@ -35,9 +35,9 @@ sub device_info (@) {
    next if($cmd eq "GET_WIFI_NET" && !$scan);
    $response=&write_info($cmd);
    next if($cmd ne "GET_WIFI_NET");
-   # No network, or a failed scan ("FAIL"): once more in the next pass.
+   # No network, or a failed scan: once more in the next pass.
    my $was=$found;
-   $found=($response ne "" && $response ne "RkFJTA==") ? 1 : 0;
+   $found=($response ne "") ? 1 : 0;
    $next_scan=$pass+(($was && !$found) ? 1 : $info_wifi_scan_every);
   }
   $pass++;

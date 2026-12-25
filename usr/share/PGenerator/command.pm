@@ -3607,6 +3607,9 @@ sub get_cmd_generic(@) {
   while($doing_wifi_scan) { usleep(500000); }
   $doing_wifi_scan=1;
   $wifi=&wpa_cli("WIFI_SCAN");
+  # A failed scan: the helper's error line, then wpa_cli's own ("FAIL"),
+  # which is not a network's name.
+  $wifi="" if($wifi=~/^PGEN_ERROR=/);
   $response="";
   my @el=split("\n",$wifi);
   shift(@el);
